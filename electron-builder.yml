@@ -1,0 +1,41 @@
+appId: com.danielberlanga.electron-sub-app
+productName: Electron Sub App
+directories:
+  buildResources: build
+  output: dist
+files:
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!tests/*'
+  - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!{eslint.config.mjs,vitest.config.ts,playwright.config.ts}'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  - '!{.nvmrc,AGENTS.md,CLAUDE.md,GEMINI.md,README.md}'
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  category: public.app-category.video
+  notarize: false
+dmg:
+  artifactName: ${name}-${version}-${arch}.${ext}
+win:
+  executableName: electron-sub-app
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  artifactName: ${name}-${version}-setup.${ext}
+  shortcutName: ${productName}
+  uninstallDisplayName: ${productName}
+  createDesktopShortcut: always
+linux:
+  target:
+    - AppImage
+    - deb
+  category: AudioVideo
+appImage:
+  artifactName: ${name}-${version}.${ext}
+npmRebuild: false

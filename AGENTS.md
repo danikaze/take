@@ -1,0 +1,160 @@
+# AGENTS.md — electron-sub-app
+
+Single source of truth for ALL coding agents (Claude, Codex, Gemini, Cursor, …) and humans
+working on this repository. `CLAUDE.md` and `GEMINI.md` only point here. **Update this file
+whenever specs, conventions, or architecture change** — it must always reflect reality.
+
+## What this project is
+
+A cross-platform Electron desktop app that manipulates media files (video/audio/subtitle
+streams) through `ffmpeg` and `ffprobe`, which will be bundled with the app and invoked from
+the main process.
+
+Initial feature scope:
+
+- Load a media file (`.mp4`, `.mkv`, …) and list its streams (via `ffprobe`).
+- Add or remove streams (e.g. extra subtitle tracks).
+- Extract streams into separate files (e.g. `ffmpeg -map`).
+
+The design must keep **actions pluggable**: future actions include merging two subtitle
+sources into one bilingual track (both languages visible at once, plain-text stacking per
+cue like subtitletools.com's merge — SRT output is fine, no ASS positioning needed), and
+subtitle synchronization (global delay, per-line time/duration edits).
+
+## Roadmap / current status
+
+1. ✅ Boilerplate hello-world (this step — done)
+2. ⏳ Code guidelines: lint rules provided by the owner, git hooks (pre-push: lint), etc.
+3. ⏳ Mock UI to settle UX, action organization, look & feel
+4. ⏳ Bundle `ffmpeg`/`ffprobe` binaries per platform (extraResources), invoked from main
+5. ⏳ Real application API (jobs) callable from the renderer
+6. ⏳ Implement real actions
+
+## Stack
+
+- **Electron** + **electron-vite** (dev/build) + **electron-builder** (packaging)
+- **React 19** + **TypeScript** (strict) + **Tailwind CSS 4** + **@headlessui/react**
+- **npm** as package manager (Node version pinned via `.nvmrc` and `engines` — kept in
+  sync with Electron's bundled Node, see "Updating dependencies" below)
+- **eslint** (flat config) — intended as a pre-push check
+- **vitest** for unit tests, **@playwright/test** (`_electron`) for e2e
+
+## Updating dependencies
+
+**When bumping the `electron` version, also check its bundled Node.js version and update
+`.nvmrc`, `engines.node` (package.json), and `@types/node` to match.** Find the bundled
+version either on the [Electron releases page](https://releases.electronjs.org) or
+empirically:
+
+```sh
+ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron -e "console.log(process.versions.node)"
+```
+
+Why this matters despite Electron shipping its own Node: there are two distinct Node
+runtimes involved, and it's easy to conflate them.
+
+- **Electron's bundled Node** — embedded in the downloaded Electron binary, runs
+  `src/main/**`/`src/preload/**` once the app is built and launched. Not affected by nvm,
+  `.nvmrc`, or `engines` at all — it's whatever version that Electron release ships.
+- **Host Node** (what nvm/`.nvmrc`/`engines.node` actually control) — runs `npm install`,
+  `electron-vite`/`vite`/`tsc`/`eslint`, and critically **vitest unit tests**, which execute
+  `src/main`/`src/shared` source directly under the host Node, not Electron's embedded one.
+
+So `.nvmrc` isn't redundant with Electron's embedded runtime — it governs a different
+process. Pinning it (and `engines.node`) to the *same* version Electron bundles is a
+deliberate choice to close the gap between "unit tests passed under host Node" and "the
+shipped app runs under Electron's Node": without that alignment, a Node-version-specific
+bug could pass unit tests yet only surface once the app actually runs (e2e tests, which
+launch the real Electron binary, would still catch it — but not until then). `@types/node`
+should track the same major for the same reason: it's the type surface main/preload code
+is actually validated against.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Dev mode with HMR (Vite dev server + Electron) |
+| `npm run typecheck` | Typechecks node (main/preload/shared/tests) and web (renderer) projects |
+| `npm run lint` | eslint over the whole repo |
+| `npm test` | vitest unit tests (`tests/unit`) |
+| `npm run test:e2e` | Playwright Electron e2e (`tests/e2e`) — **requires `npm run build` first** |
+| `npm run build` | typecheck + `electron-vite build` → `out/` |
+| `npm run build:mac` / `build:win` / `build:linux` | build + package distributables → `dist/` |
+
+Packaging note: each platform build should run on its native OS (or CI matrix). Cross-building
+Windows from macOS/Linux is unreliable (signing, native deps). Per-platform builds also mean
+each distributable only bundles the binaries that platform actually uses.
+
+## Project structure
+
+```
+src/
+  main/       Electron main process (Node). index.ts = entry, api.ts = API implementations
+  preload/    Preload script — bridges the allowlisted API via contextBridge, nothing else
+  renderer/   React web app (browser context, NO Node access)
+    src/api.ts    Typed wrappers components call (never touch IPC directly)
+  shared/     Code shared by both sides. api.ts = THE API contract (types + allowlist)
+tests/
+  unit/       vitest — pure logic (bridge mapping, later: ffmpeg command building)
+  e2e/        Playwright Electron — drives the built app in out/
+out/          electron-vite build output (gitignored)
+dist/         electron-builder distributables (gitignored)
+```
+
+## IPC / application API pattern (IMPORTANT)
+
+Security invariants — never weaken these in `BrowserWindow.webPreferences`:
+`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`. The renderer never sees
+`ipcRenderer`; only the typed, allowlisted bridge (`window.appApi`). The renderer's CSP lives
+in `src/renderer/index.html`.
+
+The API is **typed end-to-end at compile time**. React components call plain async functions
+(`const info = await getAppInfo()`) with no knowledge of IPC.
+
+### Adding a new API method (follow exactly)
+
+1. **`src/shared/api.ts`** — add the method signature to the `AppApi` type (+ any
+   payload types) and add its name to `API_METHOD_NAMES`. A compile-time guard fails the
+   typecheck if you forget the allowlist entry.
+2. **`src/main/api.ts`** — implement it in the `handlers: AppApi` object (missing/mistyped
+   implementation = compile error). Registration is automatic (loops over the allowlist).
+3. **`src/renderer/src/api.ts`** — add the one-line typed re-export:
+   `export const myMethod: AppApi['myMethod'] = (...) => bridge().myMethod(...)`.
+4. The preload needs **no changes** — it builds the bridge from the allowlist.
+5. Add/extend unit tests in `tests/unit` when the method carries logic worth testing.
+
+Treat IPC arguments as untrusted at runtime (validate in main-process handlers once real
+file-system/ffmpeg operations land).
+
+## Product principles (apply to all future actions)
+
+- **Jobs, not calls.** Every ffmpeg operation is an async job with an `id`, `status`, and
+  `progress`, started via the API and reported back to the UI (progress events, cancellation,
+  queueing). Everything is async; the UI renders job state.
+- **Never re-encode unless explicitly requested.** Stream operations default to remux
+  (`-c copy`) so they are fast and lossless.
+- **Never overwrite the source.** Outputs default to a new file next to the source.
+- **Actions are pluggable.** Each action declares its inputs (streams/files and accepted
+  formats); new actions must not require reworking the app shell.
+
+## Conventions
+
+- **[CODING_STANDARDS.md](./CODING_STANDARDS.md)** holds directives more granular than
+  fit here (e.g. `type` vs `interface`) and grows over time — check it too when editing
+  code, and add to it when a new directive comes up.
+- TypeScript strict everywhere; two tsconfig projects: `tsconfig.node.json`
+  (main/preload/shared/configs/tests) and `tsconfig.web.json` (renderer/shared).
+- No default-exported anonymous helpers; shared types live in `src/shared`.
+- Renderer alias `@renderer/*` → `src/renderer/src/*` (declared in both
+  `electron.vite.config.ts` and `tsconfig.web.json` — keep them in sync).
+- Owner-provided code guidelines and git hooks arrive in roadmap step 2 — expect
+  `eslint.config.mjs` to grow; don't fight it with inline disables.
+- Deliverables/decisions that change how the repo works get reflected HERE, same commit.
+
+## Known TODOs / deferred decisions
+
+- App icons + macOS entitlements (`build/` buildResources dir) — before first real release.
+- ffmpeg build variant (GPL full-codec vs LGPL) and per-platform binary sourcing — step 4.
+- State management for job tracking in the renderer (likely jotai; decide in step 3).
+- CI workflow (lint + typecheck + test on push) — once a remote exists.
+- Runtime validation of IPC payloads (e.g. zod) — before real file operations.

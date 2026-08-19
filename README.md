@@ -1,0 +1,80 @@
+# electron-sub-app
+
+Desktop UI to manipulate media files (video/audio/subtitle streams) through bundled
+`ffmpeg`/`ffprobe`. Electron + React + TypeScript + Tailwind + headless-ui.
+
+Project specs, architecture, and conventions: see **[AGENTS.md](./AGENTS.md)**.
+
+## Quick start
+
+```sh
+nvm use          # Node version from .nvmrc
+npm install       # postinstall fetches the Electron binary (see note below)
+npm run dev      # Electron + Vite dev server with HMR
+```
+
+> Since Electron 42, the package no longer downloads its binary via a classic
+> `postinstall` script (that was a supply-chain attack vector); it now fetches
+> lazily on first run of the `electron` CLI instead. `electron-vite` doesn't
+> trigger that lazy download itself, so this repo's own `postinstall` script
+> runs `install-electron` explicitly. If `npm run dev` ever fails with
+> `Error: Electron uninstall`, re-run `npm install` (or `npx install-electron`).
+
+## Checks
+
+```sh
+npm run typecheck
+npm run lint
+```
+
+## Testing
+
+There are two independent test suites — pick the one that matches what you're checking.
+
+### Unit tests (Vitest)
+
+Run against the source directly (no build step, no Electron process). Use these for
+day-to-day logic changes.
+
+```sh
+npm test          # run once
+npm run test:watch # watch mode while iterating
+```
+
+### E2e tests (Playwright)
+
+Boot the real, packaged Electron app and drive it through the UI, verifying the renderer
+mounts and the IPC bridge (preload ⇄ main) works end to end.
+
+```sh
+npm run build      # required first — see note below
+npm run test:e2e
+```
+
+> **The app must be built before running e2e tests.** `npm run test:e2e` launches
+> `out/` as a finished app (`electron.launch({ args: ['.'] })`), but `out/renderer/`
+> (the React UI bundle) is only ever emitted by `npm run build`. `npm run dev` does
+> **not** produce it — in dev mode the renderer is served live by Vite's dev server
+> instead of being bundled to disk. If `out/renderer/` is missing or stale (e.g. you
+> ran `npm run dev` but never `npm run build`, or you edited source after the last
+> build), the launched window has nothing to load and e2e tests fail with errors like
+> `toBeVisible` timing out on the app's root elements. Re-run `npm run build` whenever
+> renderer/main/preload source changes before re-running `test:e2e`.
+
+## Packaging
+
+```sh
+npm run build:unpacked # unpacked app for the current platform, no installer
+npm run build:mac      # dmg + zip (arm64, x64)
+npm run build:win      # nsis installer (x64)
+npm run build:linux    # AppImage + deb
+```
+
+`build:unpacked` skips installer creation (no dmg/zip/nsis/AppImage/deb) and just emits a
+runnable app for whichever platform/arch you're on — e.g.
+`dist/mac-arm64/Electron Sub App.app`, `dist/win-unpacked/electron-sub-app.exe`, or
+`dist/linux-unpacked/electron-sub-app`. Useful for a quick local sanity check without
+waiting on notarization or installer packaging.
+
+Run `build:mac`/`build:win`/`build:linux` each on its native platform (or CI) —
+distributables land in `dist/`.
