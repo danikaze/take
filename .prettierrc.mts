@@ -1,0 +1,33 @@
+import { type Config } from "prettier";
+
+const config: Config = {
+  plugins: ["@trivago/prettier-plugin-sort-imports"],
+
+  printWidth: 80,
+  tabWidth: 2,
+  useTabs: false,
+
+  semi: true,
+  singleQuote: true,
+  quoteProps: "consistent",
+  trailingComma: "es5",
+
+  bracketSpacing: true,
+  bracketSameLine: false,
+
+  arrowParens: "always",
+  proseWrap: "preserve",
+  htmlWhitespaceSensitivity: "css",
+  endOfLine: "lf",
+  embeddedLanguageFormatting: "auto",
+  singleAttributePerLine: false,
+
+  importOrder: ["<BUILTIN_MODULES>", "<THIRD_PARTY_MODULES>", "^@/"],
+  importOrderSeparation: true,
+  importOrderSortSpecifiers: false,
+  importOrderGroupNamespaceSpecifiers: false,
+  importOrderCaseInsensitive: false,
+  importOrderParserPlugins: ["typescript", "jsx"],
+};
+
+export default config;

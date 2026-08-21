@@ -1,0 +1,21 @@
+root = true
+
+[*]
+
+# Indentation
+indent_style = space
+indent_size = 2
+tab_width = 2
+
+# Line endings
+end_of_line = lf
+
+# Character encoding
+charset = utf-8
+
+# Whitespace handling
+trim_trailing_whitespace = false
+insert_final_newline = true
+
+# Line length (no enforced default, but explicitly undefined behavior)
+max_line_length = 90
