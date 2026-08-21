@@ -31,6 +31,7 @@
     "react-dom": "^19.2.8"
   },
   "devDependencies": {
+    "@electron/devtron": "^2.1.1",
     "@eslint-community/eslint-plugin-eslint-comments": "^4.7.2",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.62.1",

@@ -126,6 +126,17 @@ The API is **typed end-to-end at compile time**. React components call plain asy
 Treat IPC arguments as untrusted at runtime (validate in main-process handlers once real
 file-system/ffmpeg operations land).
 
+### Debugging IPC traffic
+
+`@electron/devtron` (devDependency) adds a "Devtron" tab to DevTools that logs every
+`ipcMain`/`ipcRenderer` message (channel, direction, args). It's installed in
+`src/main/index.ts` — gated on `!app.isPackaged` so it never ships in packaged builds — and
+must run before any window/session is created, or early IPC events are missed. `npm run dev`
+also auto-opens DevTools for this reason. On the very first launch of a fresh user-data dir,
+expect a one-time `Failed to start Devtron service-worker ... trying again` warning in the
+terminal — this is Devtron's own documented first-run workaround, not an error; it resolves
+itself once the extension's service worker registers.
+
 ## Product principles (apply to all future actions)
 
 - **Jobs, not calls.** Every ffmpeg operation is an async job with an `id`, `status`, and

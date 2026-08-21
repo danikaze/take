@@ -2,6 +2,12 @@ import { app, shell, BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { registerAppApi } from './api'
 
+/** Dev-only IPC inspector (adds a "Devtron" tab to DevTools). Never loaded in packaged builds. */
+async function installDevtron(): Promise<void> {
+  const { devtron } = await import('@electron/devtron')
+  await devtron.install()
+}
+
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
     width: 1024,
@@ -31,12 +37,20 @@ function createWindow(): void {
   const rendererUrl = process.env['ELECTRON_RENDERER_URL']
   if (!app.isPackaged && rendererUrl) {
     void mainWindow.loadURL(rendererUrl)
+    mainWindow.webContents.openDevTools()
   } else {
     void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
 }
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
+  // Must install before any window/session is created, or early IPC events are missed.
+  if (!app.isPackaged) {
+    await installDevtron().catch((error: unknown) => {
+      console.error('Failed to install Devtron:', error)
+    })
+  }
+
   registerAppApi()
   createWindow()
 
