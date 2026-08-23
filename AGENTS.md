@@ -23,9 +23,12 @@ subtitle synchronization (global delay, per-line time/duration edits).
 
 ## Roadmap / current status
 
-1. ✅ Boilerplate hello-world (this step — done)
+1. ✅ Boilerplate hello-world (done)
 2. ⏳ Code guidelines: lint rules provided by the owner, git hooks (pre-push: lint), etc.
-3. ⏳ Mock UI to settle UX, action organization, look & feel
+3. 🔄 Mock UI (in progress). The UX blueprint is **approved**: `docs/ui-wireframe.html`
+   (interactive wireframe, v4) — treat it as the reference for screens, panels, and flows.
+   Implementation order within this step: first the reusable component library
+   (`components/ui`, then `components/shared`), then the screens composing them.
 4. ⏳ Bundle `ffmpeg`/`ffprobe` binaries per platform (extraResources), invoked from main
 5. ⏳ Real application API (jobs) callable from the renderer
 6. ⏳ Implement real actions
@@ -92,7 +95,9 @@ src/
   main/       Electron main process (Node). index.ts = entry, api.ts = API implementations
   preload/    Preload script — bridges the allowlisted API via contextBridge, nothing else
   renderer/   React web app (browser context, NO Node access)
-    src/api.ts    Typed wrappers components call (never touch IPC directly)
+    src/api.ts        Typed wrappers components call (never touch IPC directly)
+    src/components/   ui/ · shared/ · screens/ — see "UI architecture" below
+    src/state/        jotai atoms + the custom hooks wrapping them
   shared/     Code shared by both sides. api.ts = THE API contract (types + allowlist)
 tests/
   unit/       vitest — pure logic (bridge mapping, later: ffmpeg command building)
@@ -137,11 +142,78 @@ expect a one-time `Failed to start Devtron service-worker ... trying again` warn
 terminal — this is Devtron's own documented first-run workaround, not an error; it resolves
 itself once the extension's service worker registers.
 
+## UI architecture (renderer)
+
+### Component layers — strict dependency direction `screens → shared → ui`
+
+```
+src/renderer/src/components/
+  ui/        Generic building blocks. App-agnostic: MUST NOT import domain types,
+             state, or the app API. Could in principle be extracted as a design system.
+             e.g. button, checkbox, radio-button, select (headless-ui Listbox), input,
+             textarea, tooltip, modal, card, tag, code, execution-log, progress-bar,
+             badge, stepper, filter-chip, volume-bar, time-bar, empty-state, spinner
+    icons/   One component per icon, named SEMANTICALLY by role, never by glyph:
+             WorkspaceIcon, JobsIcon (not StopwatchIcon), SettingsIcon, VideoStreamIcon,
+             AudioStreamIcon, SubtitleStreamIcon, AddIcon, ExtractIcon, RemoveIcon,
+             PlayIcon, … The rendering (emoji, heroicons, custom SVG) can change freely
+             without renaming — the component name is the stable interface.
+  shared/    Domain-aware but PURE presentational components: props in, events out.
+             MUST NOT import state (jotai) or the app API — that keeps them trivially
+             testable and reusable across screens. e.g. panel-video, panel-subtitle,
+             panel-streams, stream-list-item, timeline, cue-table, job-card (+ per-type
+             cards, see factory below), settings-group, app-top-bar, app-nav-bar,
+             app-status-bar
+  screens/   One component per screen: workspace-screen, jobs-screen, settings-screen.
+             Stateful/logical: they consume state hooks and the app API, and compose
+             shared components. Screen-only child components live in the screen's
+             private/ folder; promote them to shared/ the moment a second screen needs
+             them.
+```
+
+### Component anatomy (every component, all layers)
+
+- Each component lives in its own kebab-case folder.
+- `index.ts` is the ONLY public surface: it re-exports the component, its `Props` type,
+  and any deliberately public constants. Nothing else.
+- Every internal file (helpers, sub-components, internal types/constants) goes in the
+  component's `private/` subfolder. Importing from another component's `private/` is
+  forbidden — enforced by an eslint rule (step 2), conceptually like `protected` in Java.
+- Component names and exports in PascalCase; folders/files kebab-case.
+
+### Job cards — factory pattern
+
+`JobCard` is a factory/dispatcher: it renders the shared shell (title, status tag, ffmpeg
+command, collapsible log) and switches on `job.type` to a per-type body component
+(`extract-stream-job`, `add-stream-job`, `remove-stream-job`, `merge-subtitles-job`, …),
+each declaring its own per-status actions (pending: Run/Discard · running: Cancel · done:
+type-specific, e.g. Show in folder, Open in editor · failed: Retry + error excerpt).
+
+### State management — jotai (decided)
+
+- Atoms live in `src/renderer/src/state/`, grouped per domain (jobs, workspace/streams,
+  subtitle-editing, settings). Components never import atoms directly: each domain
+  exposes custom hooks (`useJobs()`, `useJob(id)`, `useStreams()`, `useSetting(key)`, …).
+- Only `screens/` (and their `private/` children) may use those hooks; `shared/` and `ui/`
+  are props-only (see layers above).
+- Why jotai over React context: job progress events arrive over IPC several times per
+  second; context would re-render every consumer under the provider, while per-job atoms
+  (`atomFamily(jobId)`) re-render only the affected card. IPC event listeners write to
+  atoms through the jotai store from outside React.
+- React context is not used for app state (only where a library mandates a provider).
+
 ## Product principles (apply to all future actions)
 
 - **Jobs, not calls.** Every ffmpeg operation is an async job with an `id`, `status`, and
   `progress`, started via the API and reported back to the UI (progress events, cancellation,
   queueing). Everything is async; the UI renders job state.
+- **Jobs are pending by default.** Every action — including extract — is created as a
+  `pending` job (first ffmpeg reads of a file can be slow); the user runs jobs one by one
+  or in batch ("Run all"). A setting flips the default ("add as pending" vs "run
+  immediately"). At run time the queue runner compiles compatible structural jobs
+  (add/remove stream, metadata edits on the same source) into ONE `-c copy` remux command
+  producing one new file; independent jobs (extract, export) run as their own commands,
+  bounded by the "max parallel jobs" setting.
 - **Never re-encode unless explicitly requested.** Stream operations default to remux
   (`-c copy`) so they are fast and lossless.
 - **Never overwrite the source.** Outputs default to a new file next to the source.
@@ -160,12 +232,14 @@ itself once the extension's service worker registers.
   `electron.vite.config.ts` and `tsconfig.web.json` — keep them in sync).
 - Owner-provided code guidelines and git hooks arrive in roadmap step 2 — expect
   `eslint.config.mjs` to grow; don't fight it with inline disables.
+- eslint rules to add in step 2 for the UI architecture: forbid imports from another
+  component's `private/` folder, and enforce the layer direction (`ui` must not import
+  `shared`/`screens`/state/api; `shared` must not import `screens`/state/api).
 - Deliverables/decisions that change how the repo works get reflected HERE, same commit.
 
 ## Known TODOs / deferred decisions
 
 - App icons + macOS entitlements (`build/` buildResources dir) — before first real release.
 - ffmpeg build variant (GPL full-codec vs LGPL) and per-platform binary sourcing — step 4.
-- State management for job tracking in the renderer (likely jotai; decide in step 3).
 - CI workflow (lint + typecheck + test on push) — once a remote exists.
 - Runtime validation of IPC payloads (e.g. zod) — before real file operations.
