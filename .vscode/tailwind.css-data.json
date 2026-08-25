@@ -1,0 +1,45 @@
+{
+  "version": 1.1,
+  "atDirectives": [
+    {
+      "name": "@theme",
+      "description": "Tailwind CSS: define design tokens as CSS custom properties."
+    },
+    {
+      "name": "@apply",
+      "description": "Tailwind CSS: inline existing utility classes into custom CSS."
+    },
+    {
+      "name": "@layer",
+      "description": "Tailwind CSS: assign styles to a cascade layer (base/components/utilities)."
+    },
+    {
+      "name": "@custom-variant",
+      "description": "Tailwind CSS: define a custom variant."
+    },
+    {
+      "name": "@variant",
+      "description": "Tailwind CSS: apply a variant within a rule."
+    },
+    {
+      "name": "@plugin",
+      "description": "Tailwind CSS: load a JS plugin."
+    },
+    {
+      "name": "@config",
+      "description": "Tailwind CSS: load a JS config file."
+    },
+    {
+      "name": "@utility",
+      "description": "Tailwind CSS: define a custom utility."
+    },
+    {
+      "name": "@source",
+      "description": "Tailwind CSS: register additional content sources."
+    },
+    {
+      "name": "@reference",
+      "description": "Tailwind CSS: import theme definitions without emitting output."
+    }
+  ]
+}

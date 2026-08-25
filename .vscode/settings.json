@@ -16,5 +16,6 @@
   },
   "editor.minimap.maxColumn": 85,
   "editor.rulers": [80, 100],
-  "js/ts.tsdk.path": "node_modules/typescript/lib"
+  "js/ts.tsdk.path": "node_modules/typescript/lib",
+  "css.customData": [".vscode/tailwind.css-data.json"]
 }
