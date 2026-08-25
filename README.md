@@ -20,6 +20,14 @@ npm run dev      # Electron + Vite dev server with HMR
 > runs `install-electron` explicitly. If `npm run dev` ever fails with
 > `Error: Electron uninstall`, re-run `npm install` (or `npx install-electron`).
 
+## Component library (Storybook)
+
+```sh
+npm run storybook   # browse and manually test components/ui at http://localhost:6006
+```
+
+The theme toolbar (top) switches the stories between light and dark.
+
 ## Checks
 
 ```sh

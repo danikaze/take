@@ -1,0 +1,122 @@
+import { ChevronDownIcon } from '../../icons';
+import {
+  Listbox,
+  ListboxButton,
+  ListboxOption,
+  ListboxOptions,
+} from '@headlessui/react';
+import { clsx } from 'clsx';
+import type { JSX } from 'react';
+
+/**
+ * One entry of a {@link Select}.
+ *
+ * @typeParam T - Union of the values the select can hold.
+ */
+export type SelectOption<T extends string = string> = {
+  /** The value this option represents. */
+  value: T;
+  /** Human-readable text shown for this option. */
+  label: string;
+  /** Renders the option grayed out and unselectable. */
+  disabled?: boolean;
+};
+
+/**
+ * Props for {@link Select}.
+ *
+ * @typeParam T - Union of the values the select can hold.
+ */
+export type SelectProps<T extends string = string> = {
+  /** Currently selected value, or `null` when nothing is selected yet. */
+  value: T | null;
+  /** Called with the newly selected value. */
+  onChange: (value: T) => void;
+  /** The selectable entries, in display order. */
+  options: ReadonlyArray<SelectOption<T>>;
+  /** Muted text shown while `value` is `null`. */
+  placeholder?: string;
+  /** Disables interaction and dims the control. */
+  disabled?: boolean;
+  /** Size preset. `md` (default) for forms, `sm` for dense toolbars. */
+  size?: 'sm' | 'md';
+  /** Extra classes for the closed button. */
+  className?: string;
+};
+
+/**
+ * Custom-styled select (headless-ui `Listbox`): both the closed button AND
+ * the expanded options panel render with our own styles, unlike a native
+ * `<select>` whose popup is unstylable.
+ *
+ * @param props - {@link SelectProps}.
+ * @returns The rendered select control.
+ * @example
+ * ```tsx
+ * <Select
+ *   value={audioTrack}
+ *   onChange={setAudioTrack}
+ *   options={[
+ *     { value: 'a1', label: '#1 aac · jpn 5.1' },
+ *     { value: 'a2', label: '#2 ac3 · eng 2.0' },
+ *   ]}
+ *   placeholder="Audio track…"
+ * />
+ * ```
+ */
+export const Select = <T extends string = string>({
+  value,
+  onChange,
+  options,
+  placeholder = 'Select…',
+  disabled,
+  size = 'md',
+  className,
+}: SelectProps<T>): JSX.Element => {
+  const selected = options.find((option) => option.value === value) ?? null;
+
+  return (
+    <Listbox value={value ?? undefined} onChange={onChange} disabled={disabled}>
+      <ListboxButton
+        className={clsx(
+          'relative rounded-md border border-line bg-panel text-left text-ink',
+          'focus:outline-none data-focus:border-accent data-hover:border-ink-soft',
+          'data-disabled:cursor-not-allowed data-disabled:opacity-40',
+          size === 'sm'
+            ? 'py-0.5 pr-6 pl-2 text-xs'
+            : 'py-1.5 pr-8 pl-2.5 text-sm',
+          className
+        )}
+      >
+        {selected ? (
+          selected.label
+        ) : (
+          <span className="text-ink-soft">{placeholder}</span>
+        )}
+        <ChevronDownIcon
+          size={12}
+          className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-ink-soft"
+        />
+      </ListboxButton>
+      <ListboxOptions
+        anchor="bottom start"
+        className="z-50 w-(--button-width) rounded-md border border-line bg-panel p-1 shadow-lg [--anchor-gap:4px] focus:outline-none"
+      >
+        {options.map((option) => (
+          <ListboxOption
+            key={option.value}
+            value={option.value}
+            disabled={option.disabled}
+            className={clsx(
+              'cursor-pointer rounded px-2 py-1 text-sm text-ink',
+              'data-focus:bg-accent-soft data-selected:font-semibold',
+              'data-disabled:cursor-not-allowed data-disabled:opacity-40'
+            )}
+          >
+            {option.label}
+          </ListboxOption>
+        ))}
+      </ListboxOptions>
+    </Listbox>
+  );
+};

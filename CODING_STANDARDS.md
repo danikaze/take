@@ -18,3 +18,87 @@ Enforced by `@typescript-eslint/consistent-type-definitions` in
 [eslint.config.mjs](eslint.config.mjs) (`npm run lint`). The `env.d.ts` exception carries an
 inline `eslint-disable-next-line` with its justification — any other `interface` should be
 treated as a lint error, not a style choice.
+
+## React
+
+### Import from `react`, never reach through the `React` namespace
+
+Import everything needed from `react` by name — `import { useState, type FC, type ReactNode } from 'react';`
+(split `import`/`import type` however `verbatimModuleSyntax` prefers) — instead of a default
+`import React from 'react'` used only to reach through it (`React.FC`, `React.ReactNode`,
+`React.JSX.Element`, `React.StrictMode`).
+
+```ts
+// Bad
+import React from 'react';
+function Button(props: ButtonProps): React.JSX.Element { ... }
+
+// Good
+import type { FC } from 'react';
+const Button: FC<ButtonProps> = (props) => { ... };
+```
+
+Why: with the modern JSX transform, a default `React` import exists only to hang namespaced
+lookups off of — every one of those (`React.FC`, `React.JSX.Element`, `React.StrictMode`, ...)
+has a named equivalent exported directly from `react`. Naming the import makes the actual
+dependency explicit and lets unused-import lint rules do their job.
+
+### Components are `const` arrow functions typed with `FC`, not `function` declarations
+
+```ts
+// Bad
+export function Button({ variant, children }: ButtonProps): React.JSX.Element { ... }
+
+// Good
+export const Button: FC<ButtonProps> = ({ variant, children }) => { ... };
+```
+
+`FC<Props>` already types the parameter and return value, so no separate `: JSX.Element`
+annotation is needed on the function body.
+
+**Exception — generic components.** `FC` cannot express a type parameter, so a component
+generic over its props (e.g. `Select<T>`, `RadioGroup<T>`) keeps a plain generic arrow
+function with an explicit return type instead:
+
+```ts
+import type { JSX } from 'react';
+
+export const Select = <T extends string = string>({
+  value,
+  onChange,
+}: SelectProps<T>): JSX.Element => { ... };
+```
+
+A component with no props (a story helper, `App`) uses `FC` with no type argument:
+`const App: FC = () => { ... };`.
+
+Why: a `const` bound to `FC<Props>` reads the same way at every call site (name, colon,
+type, arrow) regardless of whether the component takes props, is generic, or returns
+`null` conditionally, and keeps the component's type declaration next to its name instead
+of trailing after the parameter list.
+
+## Comments / TSDoc
+
+Every exported function, React component, hook, and utility carries a TSDoc block
+(`/** … */`) — even when it feels verbose. Required contents:
+
+- A one-or-two sentence description of what it does and when to use it.
+- One `@param` tag per parameter. For React components, that is the destructured
+  `props` parameter — link its type (e.g. `@param props - {@link ButtonProps}.`).
+- A `@returns` tag describing the return value. **Omit it only when the function
+  returns `void`.**
+- An `@example` tag (with a fenced code block) whenever usage is not obvious from
+  the signature — multi-part components (`RadioGroup` + `RadioButton`), generics,
+  factories, non-trivial callbacks.
+- `@typeParam` for generic type parameters.
+
+Every prop in a component's `Props` type gets its own `/** … */` line — including
+"obvious" ones like `className` and `children` — so IDEs surface the documentation
+while writing code. The same applies to every field of any exported type, and the
+type itself gets a block linking back to its component (`/** Props for {@link X}. */`).
+
+Non-exported helpers follow the same rules when they have parameters or a return
+value worth explaining; a plain one-line description is fine for trivial ones.
+
+Why: IDE hover/autocomplete becomes self-documenting, and future maintainers (human
+or agent) don't need to open a component's source to use it correctly.

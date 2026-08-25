@@ -27,8 +27,11 @@ subtitle synchronization (global delay, per-line time/duration edits).
 2. ⏳ Code guidelines: lint rules provided by the owner, git hooks (pre-push: lint), etc.
 3. 🔄 Mock UI (in progress). The UX blueprint is **approved**: `docs/ui-wireframe.html`
    (interactive wireframe, v4) — treat it as the reference for screens, panels, and flows.
-   Implementation order within this step: first the reusable component library
-   (`components/ui`, then `components/shared`), then the screens composing them.
+   - 3.1 ✅ Storybook installed (`npm run storybook`) — the `components/ui` library is
+     browsable/testable there; theme toolbar switches light/dark.
+   - 3.2 ✅ `components/ui` implemented (20 components + `ui/icons` set), each with
+     colocated stories.
+   - Next: `components/shared` (panels, job cards, app bars), then the screens.
 4. ⏳ Bundle `ffmpeg`/`ffprobe` binaries per platform (extraResources), invoked from main
 5. ⏳ Real application API (jobs) callable from the renderer
 6. ⏳ Implement real actions
@@ -64,7 +67,7 @@ runtimes involved, and it's easy to conflate them.
   `src/main`/`src/shared` source directly under the host Node, not Electron's embedded one.
 
 So `.nvmrc` isn't redundant with Electron's embedded runtime — it governs a different
-process. Pinning it (and `engines.node`) to the *same* version Electron bundles is a
+process. Pinning it (and `engines.node`) to the _same_ version Electron bundles is a
 deliberate choice to close the gap between "unit tests passed under host Node" and "the
 shipped app runs under Electron's Node": without that alignment, a Node-version-specific
 bug could pass unit tests yet only surface once the app actually runs (e2e tests, which
@@ -74,15 +77,17 @@ is actually validated against.
 
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| `npm run dev` | Dev mode with HMR (Vite dev server + Electron) |
-| `npm run typecheck` | Typechecks node (main/preload/shared/tests) and web (renderer) projects |
-| `npm run lint` | eslint over the whole repo |
-| `npm test` | vitest unit tests (`tests/unit`) |
-| `npm run test:e2e` | Playwright Electron e2e (`tests/e2e`) — **requires `npm run build` first** |
-| `npm run build` | typecheck + `electron-vite build` → `out/` |
-| `npm run build:mac` / `build:win` / `build:linux` | build + package distributables → `dist/` |
+| Command                                           | What it does                                                               |
+| ------------------------------------------------- | -------------------------------------------------------------------------- |
+| `npm run dev`                                     | Dev mode with HMR (Vite dev server + Electron)                             |
+| `npm run typecheck`                               | Typechecks node (main/preload/shared/tests) and web (renderer) projects    |
+| `npm run lint`                                    | eslint over the whole repo                                                 |
+| `npm test`                                        | vitest unit tests (`tests/unit`)                                           |
+| `npm run test:e2e`                                | Playwright Electron e2e (`tests/e2e`) — **requires `npm run build` first** |
+| `npm run storybook`                               | Storybook dev server (port 6006) — browse/test `components/ui`             |
+| `npm run build-storybook`                         | Static Storybook build → `storybook-static/` (gitignored)                  |
+| `npm run build`                                   | typecheck + `electron-vite build` → `out/`                                 |
+| `npm run build:mac` / `build:win` / `build:linux` | build + package distributables → `dist/`                                   |
 
 Packaging note: each platform build should run on its native OS (or CI matrix). Cross-building
 Windows from macOS/Linux is unreliable (signing, native deps). Per-platform builds also mean
@@ -180,6 +185,13 @@ src/renderer/components/
   component's `private/` subfolder. Importing from another component's `private/` is
   forbidden — enforced by an eslint rule (step 2), conceptually like `protected` in Java.
 - Component names and exports in PascalCase; folders/files kebab-case.
+- **Colocation (decided):** stories live at the component folder's root as
+  `<name>.stories.tsx` — never in a parallel `__stories__/` tree. The component folder is
+  the grouping unit (`index.ts` + story + `private/`), so everything about a component
+  moves/renames together. Stories are never part of the app bundle (nothing in the app
+  import graph reaches them; only Storybook's glob does). When component-level tests
+  arrive, colocate them the same way (`<name>.test.tsx`); the top-level `tests/unit/`
+  stays for cross-cutting logic (IPC bridge, ffmpeg command building, …).
 
 ### Job cards — factory pattern
 
@@ -232,9 +244,19 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   `electron.vite.config.ts` and `tsconfig.web.json` — keep them in sync).
 - Owner-provided code guidelines and git hooks arrive in roadmap step 2 — expect
   `eslint.config.mjs` to grow; don't fight it with inline disables.
-- eslint rules to add in step 2 for the UI architecture: forbid imports from another
-  component's `private/` folder, and enforce the layer direction (`ui` must not import
-  `shared`/`screens`/state/api; `shared` must not import `screens`/state/api).
+- Both UI-architecture eslint rules are ACTIVE: `no-restricted-imports` forbids importing
+  another component's `private/` folder, and `boundaries/dependencies` enforces the layer
+  direction (`ui` → nothing domain-y; `shared` → not screens/state/api; `lib` → nothing).
+  If a new import is rejected, restructure — don't disable the rule.
+- Design tokens live in `src/renderer/assets/main.css` (`@theme` + `.dark` override).
+  Components use only semantic utilities (`bg-panel`, `text-ink-soft`, `border-line`,
+  `bg-accent`, …) — never raw palette colors — so light/dark theming is automatic.
+- Every `components/ui` component has a colocated `<name>.stories.tsx`; add/update the
+  story whenever a component's API changes. Browse with `npm run storybook`.
+- TSDoc is mandatory on every exported function/component and on every prop/field of
+  exported types (`@param` for all params, `@returns` unless void, `@example` when
+  usage isn't obvious) — full rules in
+  [CODING_STANDARDS.md](./CODING_STANDARDS.md#comments--tsdoc).
 - Deliverables/decisions that change how the repo works get reflected HERE, same commit.
 
 ## Known TODOs / deferred decisions

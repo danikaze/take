@@ -14,6 +14,7 @@ export default tseslint.config(
       'coverage/**',
       'playwright-report/**',
       'test-results/**',
+      'storybook-static/**',
     ],
   },
   js.configs.recommended,
@@ -66,14 +67,73 @@ export default tseslint.config(
     },
   },
   {
-    // TODO(roadmap step 2): define real elements/element-types once module
-    // boundaries are settled — currently a no-op placeholder.
+    // Layer direction for the renderer (see AGENTS.md "UI architecture"):
+    // screens → shared → ui. `ui` stays app-agnostic; `shared` stays pure.
     plugins: { boundaries },
     settings: {
-      'boundaries/elements': [{}],
+      'import/resolver': {
+        typescript: {
+          project: ['tsconfig.web.json', 'tsconfig.node.json'],
+          noWarnOnMultipleProjects: true,
+        },
+      },
+      'boundaries/elements': [
+        { type: 'ui', pattern: 'src/renderer/components/ui' },
+        { type: 'shared', pattern: 'src/renderer/components/shared' },
+        { type: 'screens', pattern: 'src/renderer/components/screens' },
+        { type: 'state', pattern: 'src/renderer/state' },
+        { type: 'lib', pattern: 'src/renderer/lib' },
+      ],
+      'boundaries/files': [
+        { category: 'renderer-api', pattern: 'src/renderer/api.ts' },
+      ],
     },
     rules: {
-      'boundaries/element-types': ['error', {}],
+      'boundaries/dependencies': [
+        'error',
+        {
+          // Fail closed: anything not explicitly allowed below is blocked,
+          // so a new element type starts with zero cross-layer access.
+          default: 'disallow',
+          policies: [
+            {
+              from: { element: { type: 'ui' } },
+              allow: [{ to: { element: { types: { anyOf: ['ui', 'lib'] } } } }],
+            },
+            {
+              from: { element: { type: 'shared' } },
+              allow: [
+                {
+                  to: {
+                    element: { types: { anyOf: ['shared', 'ui', 'lib'] } },
+                  },
+                },
+              ],
+            },
+            {
+              from: { element: { type: 'screens' } },
+              allow: [
+                {
+                  to: {
+                    element: {
+                      types: { anyOf: ['ui', 'shared', 'state', 'lib'] },
+                    },
+                  },
+                },
+                { to: { file: { categories: 'renderer-api' } } },
+              ],
+            },
+            {
+              from: { element: { type: 'lib' } },
+              allow: [{ to: { element: { type: 'lib' } } }],
+            },
+            {
+              from: { element: { type: 'state' } },
+              allow: [{ to: { element: { type: 'state' } } }],
+            },
+          ],
+        },
+      ],
     },
   },
   {

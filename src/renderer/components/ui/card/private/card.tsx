@@ -1,0 +1,73 @@
+import { clsx } from 'clsx';
+import type { FC, ReactNode } from 'react';
+
+/** Props for {@link Card}. */
+export type CardProps = {
+  /** Small uppercase heading in the header. */
+  title?: ReactNode;
+  /** Muted text next to the title (truncates when narrow). */
+  subtitle?: ReactNode;
+  /** Header controls, right-aligned. */
+  actions?: ReactNode;
+  /** Remove body padding (for lists/tables that manage their own). */
+  flush?: boolean;
+  /** Extra classes for the outer container. */
+  className?: string;
+  /** The card body. */
+  children: ReactNode;
+};
+
+/**
+ * The base container for panels, job cards, and settings groups. Renders a
+ * header row only when `title`, `subtitle`, or `actions` is provided.
+ *
+ * @param props - {@link CardProps}.
+ * @returns The rendered card section.
+ * @example
+ * ```tsx
+ * <Card title="Streams" actions={<Button size="sm">+ Add</Button>} flush>
+ *   <StreamList … />
+ * </Card>
+ * ```
+ */
+export const Card: FC<CardProps> = ({
+  title,
+  subtitle,
+  actions,
+  flush,
+  className,
+  children,
+}) => {
+  const hasHeader =
+    title !== undefined || subtitle !== undefined || actions !== undefined;
+
+  return (
+    <section
+      className={clsx(
+        'flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-panel',
+        className
+      )}
+    >
+      {hasHeader && (
+        <header className="flex flex-none items-center gap-2 border-b border-line-soft px-3 py-2">
+          {title !== undefined && (
+            <h3 className="text-xs font-semibold tracking-wider whitespace-nowrap text-ink uppercase">
+              {title}
+            </h3>
+          )}
+          {subtitle !== undefined && (
+            <span className="min-w-0 truncate text-xs text-ink-soft">
+              {subtitle}
+            </span>
+          )}
+          {actions !== undefined && (
+            <div className="ml-auto flex flex-none items-center gap-1.5">
+              {actions}
+            </div>
+          )}
+        </header>
+      )}
+      <div className={clsx('min-h-0 flex-1', !flush && 'p-3')}>{children}</div>
+    </section>
+  );
+};

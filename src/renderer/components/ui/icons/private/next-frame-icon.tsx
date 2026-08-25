@@ -1,0 +1,18 @@
+import { IconBase, type IconProps } from './icon-base';
+import type { FC } from 'react';
+
+/**
+ * Step one frame forward.
+ *
+ * @param props - Standard icon props ({@link IconProps}): `size` (px,
+ *   default 18), `className`, and an accessible `title`.
+ * @returns The rendered SVG icon.
+ */
+export const NextFrameIcon: FC<IconProps> = (props) => {
+  return (
+    <IconBase {...props}>
+      <path d="M17 5.5v13" />
+      <path d="M7 6.5 13.5 12 7 17.5v-11z" fill="currentColor" stroke="none" />
+    </IconBase>
+  );
+};
