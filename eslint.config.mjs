@@ -42,6 +42,8 @@ export default tseslint.config(
 
       // require kebab-case in file names for consistency
       'unicorn/filename-case': ['error', { case: 'kebabCase' }],
+      // require the `node:` protocol prefix when importing Node.js builtins
+      'unicorn/prefer-node-protocol': 'error',
 
       'no-restricted-imports': [
         'error',
