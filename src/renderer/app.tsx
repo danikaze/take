@@ -1,20 +1,21 @@
-import { useEffect, useState } from 'react'
-import { Button, Field, Input, Label } from '@headlessui/react'
-import type { AppInfo, PingResult } from '../../shared/api'
-import { getAppInfo, ping } from './api'
+import type { AppInfo, PingResult } from '../shared/api';
+import { getAppInfo, ping } from './api';
+import { Button, Field, Input, Label } from '@headlessui/react';
+import { useEffect, useState } from 'react';
+import type { FC } from 'react';
 
-export default function App(): React.JSX.Element {
-  const [info, setInfo] = useState<AppInfo | null>(null)
-  const [message, setMessage] = useState('Hello from the renderer!')
-  const [pong, setPong] = useState<PingResult | null>(null)
+const App: FC = () => {
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [message, setMessage] = useState('Hello from the renderer!');
+  const [pong, setPong] = useState<PingResult | null>(null);
 
   useEffect(() => {
-    getAppInfo().then(setInfo).catch(console.error)
-  }, [])
+    getAppInfo().then(setInfo).catch(console.error);
+  }, []);
 
   const sendPing = (): void => {
-    ping(message).then(setPong).catch(console.error)
-  }
+    ping(message).then(setPong).catch(console.error);
+  };
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-8 bg-slate-950 p-8 text-slate-100">
@@ -71,11 +72,16 @@ export default function App(): React.JSX.Element {
           Ping the main process
         </Button>
         {pong && (
-          <p data-testid="ping-result" className="mt-4 text-sm text-emerald-400">
+          <p
+            data-testid="ping-result"
+            className="mt-4 text-sm text-emerald-400"
+          >
             Echoed “{pong.echoed}” at {pong.receivedAt}
           </p>
         )}
       </section>
     </div>
-  )
-}
+  );
+};
+
+export default App;

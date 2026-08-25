@@ -1,5 +1,5 @@
-import { contextBridge, ipcRenderer } from 'electron'
-import { createApiBridge } from '../shared/api'
+import { createApiBridge } from '../shared/api';
+import { contextBridge, ipcRenderer } from 'electron';
 
 /**
  * Exposes the typed application API to the renderer as `window.appApi`.
@@ -10,4 +10,4 @@ import { createApiBridge } from '../shared/api'
 contextBridge.exposeInMainWorld(
   'appApi',
   createApiBridge((channel, ...args) => ipcRenderer.invoke(channel, ...args))
-)
+);

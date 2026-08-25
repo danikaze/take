@@ -1,7 +1,7 @@
 /**
  * Single source of truth for the renderer-callable application API.
  *
- * Every function the web UI can call lives in the `AppApi` type, and every
+ * Every function the web UI can call lives in the `AppApi` interface, and every
  * method must also appear in the `API_METHOD_NAMES` allowlist (a compile-time
  * guard below enforces this). The preload script only bridges allowlisted
  * methods, so nothing else ever crosses the IPC boundary.

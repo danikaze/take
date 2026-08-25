@@ -95,9 +95,9 @@ src/
   main/       Electron main process (Node). index.ts = entry, api.ts = API implementations
   preload/    Preload script — bridges the allowlisted API via contextBridge, nothing else
   renderer/   React web app (browser context, NO Node access)
-    src/api.ts        Typed wrappers components call (never touch IPC directly)
-    src/components/   ui/ · shared/ · screens/ — see "UI architecture" below
-    src/state/        jotai atoms + the custom hooks wrapping them
+    api.ts        Typed wrappers components call (never touch IPC directly)
+    components/   ui/ · shared/ · screens/ — see "UI architecture" below
+    state/        jotai atoms + the custom hooks wrapping them
   shared/     Code shared by both sides. api.ts = THE API contract (types + allowlist)
 tests/
   unit/       vitest — pure logic (bridge mapping, later: ffmpeg command building)
@@ -123,7 +123,7 @@ The API is **typed end-to-end at compile time**. React components call plain asy
    typecheck if you forget the allowlist entry.
 2. **`src/main/api.ts`** — implement it in the `handlers: AppApi` object (missing/mistyped
    implementation = compile error). Registration is automatic (loops over the allowlist).
-3. **`src/renderer/src/api.ts`** — add the one-line typed re-export:
+3. **`src/renderer/api.ts`** — add the one-line typed re-export:
    `export const myMethod: AppApi['myMethod'] = (...) => bridge().myMethod(...)`.
 4. The preload needs **no changes** — it builds the bridge from the allowlist.
 5. Add/extend unit tests in `tests/unit` when the method carries logic worth testing.
@@ -147,7 +147,7 @@ itself once the extension's service worker registers.
 ### Component layers — strict dependency direction `screens → shared → ui`
 
 ```
-src/renderer/src/components/
+src/renderer/components/
   ui/        Generic building blocks. App-agnostic: MUST NOT import domain types,
              state, or the app API. Could in principle be extracted as a design system.
              e.g. button, checkbox, radio-button, select (headless-ui Listbox), input,
@@ -191,7 +191,7 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
 
 ### State management — jotai (decided)
 
-- Atoms live in `src/renderer/src/state/`, grouped per domain (jobs, workspace/streams,
+- Atoms live in `src/renderer/state/`, grouped per domain (jobs, workspace/streams,
   subtitle-editing, settings). Components never import atoms directly: each domain
   exposes custom hooks (`useJobs()`, `useJob(id)`, `useStreams()`, `useSetting(key)`, …).
 - Only `screens/` (and their `private/` children) may use those hooks; `shared/` and `ui/`
@@ -228,7 +228,7 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
 - TypeScript strict everywhere; two tsconfig projects: `tsconfig.node.json`
   (main/preload/shared/configs/tests) and `tsconfig.web.json` (renderer/shared).
 - No default-exported anonymous helpers; shared types live in `src/shared`.
-- Renderer alias `@renderer/*` → `src/renderer/src/*` (declared in both
+- Renderer alias `@renderer/*` → `src/renderer/*` (declared in both
   `electron.vite.config.ts` and `tsconfig.web.json` — keep them in sync).
 - Owner-provided code guidelines and git hooks arrive in roadmap step 2 — expect
   `eslint.config.mjs` to grow; don't fight it with inline disables.

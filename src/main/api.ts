@@ -1,6 +1,6 @@
-import { app, ipcMain } from 'electron'
-import { API_METHOD_NAMES, apiChannel } from '../shared/api'
-import type { AppApi } from '../shared/api'
+import { API_METHOD_NAMES, apiChannel } from '../shared/api';
+import type { AppApi } from '../shared/api';
+import { app, ipcMain } from 'electron';
 
 /**
  * Implementations of every renderer-callable API method.
@@ -11,7 +11,7 @@ import type { AppApi } from '../shared/api'
  */
 const handlers: AppApi = {
   async ping(message) {
-    return { echoed: message, receivedAt: new Date().toISOString() }
+    return { echoed: message, receivedAt: new Date().toISOString() };
   },
 
   async getAppInfo() {
@@ -20,15 +20,17 @@ const handlers: AppApi = {
       electronVersion: process.versions.electron ?? 'unknown',
       chromeVersion: process.versions.chrome ?? 'unknown',
       nodeVersion: process.versions.node,
-      platform: process.platform
-    }
-  }
-}
+      platform: process.platform,
+    };
+  },
+};
 
 /** Registers one `ipcMain.handle` per allowlisted API method. */
 export function registerAppApi(): void {
   for (const name of API_METHOD_NAMES) {
-    const handler = handlers[name] as (...args: unknown[]) => Promise<unknown>
-    ipcMain.handle(apiChannel(name), (_event, ...args: unknown[]) => handler(...args))
+    const handler = handlers[name] as (...args: unknown[]) => Promise<unknown>;
+    ipcMain.handle(apiChannel(name), (_event, ...args: unknown[]) =>
+      handler(...args)
+    );
   }
 }
