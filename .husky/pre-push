@@ -1,0 +1,3 @@
+# Unit tests before code leaves the machine. The e2e suite is deliberately not
+# here: it requires `npm run build` first and takes far too long for a hook.
+npm test

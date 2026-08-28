@@ -24,7 +24,9 @@ subtitle synchronization (global delay, per-line time/duration edits).
 ## Roadmap / current status
 
 1. ✅ Boilerplate hello-world (done)
-2. ⏳ Code guidelines: lint rules provided by the owner, git hooks (pre-push: lint), etc.
+2. ✅ Code guidelines: owner-provided lint rules + git hooks via **husky** and
+   **lint-staged** (pre-commit: typecheck + lint · pre-push: unit tests) — see
+   "Git hooks" below.
 3. 🔄 Mock UI (in progress). The UX blueprint is **approved**: `docs/ui-wireframe.html`
    (interactive wireframe, v4) — treat it as the reference for screens, panels, and flows.
    - 3.1 ✅ Storybook installed (`npm run storybook`) — the `components/ui` library is
@@ -42,8 +44,9 @@ subtitle synchronization (global delay, per-line time/duration edits).
 - **React 19** + **TypeScript** (strict) + **Tailwind CSS 4** + **@headlessui/react**
 - **npm** as package manager (Node version pinned via `.nvmrc` and `engines` — kept in
   sync with Electron's bundled Node, see "Updating dependencies" below)
-- **eslint** (flat config) — intended as a pre-push check
+- **eslint** (flat config) — enforced on pre-commit (see "Git hooks")
 - **vitest** for unit tests, **@playwright/test** (`_electron`) for e2e
+- **husky** + **lint-staged** for git hooks
 
 ## Updating dependencies
 
@@ -93,6 +96,32 @@ Packaging note: each platform build should run on its native OS (or CI matrix). 
 Windows from macOS/Linux is unreliable (signing, native deps). Per-platform builds also mean
 each distributable only bundles the binaries that platform actually uses.
 
+## Git hooks (husky + lint-staged)
+
+Hooks live in `.husky/` and are installed by the `prepare` script on every `npm install`
+(`core.hooksPath` → `.husky/_`). No manual setup step for a fresh clone.
+
+| Hook         | Runs                                     | Why                                             |
+| ------------ | ---------------------------------------- | ----------------------------------------------- |
+| `pre-commit` | `npx lint-staged` → `typecheck` + `lint` | Nothing broken or unlinted enters history       |
+| `pre-push`   | `npm test` (vitest)                      | Unit tests green before code leaves the machine |
+
+`lint-staged.config.mjs` deliberately runs the **whole-project** npm scripts rather than
+per-file commands: `tsc` can only typecheck a project (a staged file can break a module
+that isn't staged), and `npm run lint` is `eslint .`. The task is a function that ignores
+the matched file list, so each script runs exactly once per commit however many files are
+staged. The glob (`*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}`, `tsconfig*.json`, `package.json`)
+only decides _whether_ they run — doc- or asset-only commits skip both checks. Because
+lint-staged stashes unstaged changes first, the checks see exactly what is being committed.
+
+The e2e suite is intentionally in neither hook: it requires `npm run build` first and is
+far too slow for a hook — it belongs in CI (still a TODO, no remote yet).
+
+Escape hatches for genuine emergencies (WIP commits on a private branch, etc.):
+`git commit --no-verify` / `git push --no-verify`, or `HUSKY=0` to disable hooks for a
+whole session. Don't make a habit of it, and never use it to land red code on a shared
+branch.
+
 ## Project structure
 
 ```
@@ -107,6 +136,7 @@ src/
 tests/
   unit/       vitest — pure logic (bridge mapping, later: ffmpeg command building)
   e2e/        Playwright Electron — drives the built app in out/
+.husky/       Git hooks (pre-commit, pre-push); `_/` is husky's own, self-ignored
 out/          electron-vite build output (gitignored)
 dist/         electron-builder distributables (gitignored)
 ```
@@ -242,8 +272,9 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
 - No default-exported anonymous helpers; shared types live in `src/shared`.
 - Renderer alias `@renderer/*` → `src/renderer/*` (declared in both
   `electron.vite.config.ts` and `tsconfig.web.json` — keep them in sync).
-- Owner-provided code guidelines and git hooks arrive in roadmap step 2 — expect
-  `eslint.config.mjs` to grow; don't fight it with inline disables.
+- Owner-provided code guidelines are in force and `eslint.config.mjs` keeps growing —
+  don't fight it with inline disables. Git hooks now enforce them on every commit
+  (see "Git hooks"), so a red typecheck or lint blocks the commit rather than the review.
 - Both UI-architecture eslint rules are ACTIVE: `no-restricted-imports` forbids importing
   another component's `private/` folder, and `boundaries/dependencies` enforces the layer
   direction (`ui` → nothing domain-y; `shared` → not screens/state/api; `lib` → nothing).

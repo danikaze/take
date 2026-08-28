@@ -35,6 +35,18 @@ npm run typecheck
 npm run lint
 ```
 
+### Git hooks
+
+`npm install` installs them automatically (husky, via the `prepare` script) — nothing to
+set up by hand:
+
+- **pre-commit** — `npm run typecheck` + `npm run lint`, run through lint-staged so they
+  only fire when the commit actually touches code, tsconfig, or `package.json`.
+- **pre-push** — `npm test` (vitest unit suite).
+
+lint-staged stashes unstaged work first, so the checks see exactly what you're committing.
+In a real emergency, `--no-verify` on the commit/push (or `HUSKY=0`) skips them.
+
 ## Testing
 
 There are two independent test suites — pick the one that matches what you're checking.

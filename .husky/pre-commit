@@ -1,0 +1,3 @@
+# Checks what is actually being committed: lint-staged stashes unstaged changes,
+# then runs `npm run typecheck` + `npm run lint` (see lint-staged.config.mjs).
+npx lint-staged
