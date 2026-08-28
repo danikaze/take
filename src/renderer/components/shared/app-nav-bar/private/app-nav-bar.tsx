@@ -1,11 +1,12 @@
+import { clsx } from 'clsx';
+import type { FC } from 'react';
+
 import { Badge } from '@renderer/components/ui/badge';
 import {
   JobsIcon,
   SettingsIcon,
   WorkspaceIcon,
 } from '@renderer/components/ui/icons';
-import { clsx } from 'clsx';
-import type { FC } from 'react';
 
 /**
  * A navigable screen, as the nav rail knows it. Structurally identical to the

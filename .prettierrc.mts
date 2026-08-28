@@ -1,7 +1,7 @@
-import { type Config } from "prettier";
+import { type Config } from 'prettier';
 
 const config: Config = {
-  plugins: ["@trivago/prettier-plugin-sort-imports"],
+  plugins: ['@trivago/prettier-plugin-sort-imports'],
 
   printWidth: 80,
   tabWidth: 2,
@@ -9,25 +9,31 @@ const config: Config = {
 
   semi: true,
   singleQuote: true,
-  quoteProps: "consistent",
-  trailingComma: "es5",
+  quoteProps: 'consistent',
+  trailingComma: 'es5',
 
   bracketSpacing: true,
   bracketSameLine: false,
 
-  arrowParens: "always",
-  proseWrap: "preserve",
-  htmlWhitespaceSensitivity: "css",
-  endOfLine: "lf",
-  embeddedLanguageFormatting: "auto",
+  arrowParens: 'always',
+  proseWrap: 'preserve',
+  htmlWhitespaceSensitivity: 'css',
+  endOfLine: 'lf',
+  embeddedLanguageFormatting: 'auto',
   singleAttributePerLine: false,
 
-  importOrder: ["<BUILTIN_MODULES>", "<THIRD_PARTY_MODULES>", "^@/"],
+  importOrder: [
+    '<BUILTIN_MODULES>',
+    '<THIRD_PARTY_MODULES>',
+    '^@(main|renderer|shared)/', // aliases
+    '^\\.(?!.*\\.s?css$)', // local files but styles
+    '\\.s?css$', // styles
+  ],
   importOrderSeparation: true,
   importOrderSortSpecifiers: false,
   importOrderGroupNamespaceSpecifiers: false,
   importOrderCaseInsensitive: false,
-  importOrderParserPlugins: ["typescript", "jsx"],
+  importOrderParserPlugins: ['typescript', 'jsx'],
 };
 
 export default config;

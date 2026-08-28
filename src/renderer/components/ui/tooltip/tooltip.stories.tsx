@@ -1,8 +1,10 @@
-import { Button } from '../button';
-import { FilterChip } from '../filter-chip';
-import { VideoStreamIcon } from '../icons';
-import { Tooltip } from './index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+
+import { Button } from '@renderer/components/ui/button';
+import { FilterChip } from '@renderer/components/ui/filter-chip';
+import { VideoStreamIcon } from '@renderer/components/ui/icons';
+
+import { Tooltip } from './index';
 
 const meta = {
   title: 'ui/Tooltip',

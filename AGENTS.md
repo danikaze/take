@@ -25,8 +25,8 @@ subtitle synchronization (global delay, per-line time/duration edits).
 
 1. ✅ Boilerplate hello-world (done)
 2. ✅ Code guidelines: owner-provided lint rules + git hooks via **husky** and
-   **lint-staged** (pre-commit: typecheck + lint · pre-push: unit tests) — see
-   "Git hooks" below.
+   **lint-staged** (pre-commit: prettier + typecheck + lint · pre-push: unit
+   tests) — see "Git hooks" below.
 3. 🔄 Mock UI (in progress). The UX blueprint is **approved**: `docs/ui-wireframe.html`
    (interactive wireframe, v4) — treat it as the reference for screens, panels, and flows.
    - 3.1 ✅ Storybook installed (`npm run storybook`) — the `components/ui` library is
@@ -36,9 +36,14 @@ subtitle synchronization (global delay, per-line time/duration edits).
    - 3.3 🔄 `components/shared` in progress: the app-shell bars are done
      (`app-top-bar`, `app-nav-bar`, `app-status-bar`, both file-displaying bars
      rendering through `ui/file-info`), and jotai is installed with the navigation
-     atom (`state/navigation.ts` — see "State management" below).
-   - Next: the rest of `components/shared` (panels, stream list, job cards), then
-     the screens + wiring the shell in `app.tsx`.
+     atom (`state/navigation.ts` — see "State management" below). The streams
+     panel is done: `stream-list-item` (defines the presentational
+     `StreamDescriptor`/`StreamType`/`StreamStagedState` types — the mock-UI
+     stand-in for the ffprobe types arriving in step 5) and `panel-streams`
+     (filter chips, add action, staged add/remove visuals).
+   - Next: the rest of `components/shared` (`panel-video` preview + transport,
+     `panel-subtitle` + `cue-table` + `timeline`, job cards), then the screens +
+     wiring the shell in `app.tsx`.
 4. ⏳ Bundle `ffmpeg`/`ffprobe` binaries per platform (extraResources), invoked from main
 5. ⏳ Real application API (jobs) callable from the renderer
 6. ⏳ Implement real actions
@@ -90,6 +95,8 @@ is actually validated against.
 | `npm run dev`                                     | Dev mode with HMR (Vite dev server + Electron)                             |
 | `npm run typecheck`                               | Typechecks node (main/preload/shared/tests) and web (renderer) projects    |
 | `npm run lint`                                    | eslint over the whole repo                                                 |
+| `npm run format:all` / `format:check`             | prettier `--write` / `--check` over the whole repo (see `.prettierignore`) |
+| `npm run format -- <paths>`                       | prettier `--write` on specific paths (what the pre-commit hook calls)      |
 | `npm test`                                        | vitest unit tests (`tests/unit`)                                           |
 | `npm run test:e2e`                                | Playwright Electron e2e (`tests/e2e`) — **requires `npm run build` first** |
 | `npm run storybook`                               | Storybook dev server (port 6006) — browse/test `components/ui`             |
@@ -106,16 +113,27 @@ each distributable only bundles the binaries that platform actually uses.
 Hooks live in `.husky/` and are installed by the `prepare` script on every `npm install`
 (`core.hooksPath` → `.husky/_`). No manual setup step for a fresh clone.
 
-| Hook         | Runs                                     | Why                                             |
-| ------------ | ---------------------------------------- | ----------------------------------------------- |
-| `pre-commit` | `npx lint-staged` → `typecheck` + `lint` | Nothing broken or unlinted enters history       |
-| `pre-push`   | `npm test` (vitest)                      | Unit tests green before code leaves the machine |
+| Hook         | Runs                                              | Why                                             |
+| ------------ | ------------------------------------------------- | ----------------------------------------------- |
+| `pre-commit` | `npx lint-staged` → prettier, `typecheck`, `lint` | Nothing broken, unlinted, or unformatted lands  |
+| `pre-push`   | `npm test` (vitest)                               | Unit tests green before code leaves the machine |
 
-`lint-staged.config.mjs` deliberately runs the **whole-project** npm scripts rather than
-per-file commands: `tsc` can only typecheck a project (a staged file can break a module
-that isn't staged), and `npm run lint` is `eslint .`. The task is a function that ignores
-the matched file list, so each script runs exactly once per commit however many files are
-staged. The glob (`*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}`, `tsconfig*.json`, `package.json`)
+The hook passes `--concurrent false` so the two lint-staged groups run in order:
+**prettier first** (`npm run format -- <staged files>` — lint-staged appends the paths
+and re-stages the result), then the checks validate the formatted content. Repo-wide
+formatting is scoped by `.prettierignore` (build outputs, `package-lock.json`, and
+`docs/ui-wireframe.html` — the approved UX reference stays byte-identical). Heads-up:
+the config is `.prettierrc.mts`, and a TypeScript config only loads on a Node with type
+stripping (≥ 22.18 / 23.6) — so prettier, and therefore **every commit**, fails from a
+shell on an older Node with `Unknown file extension ".mts"`. The fix is `nvm use` (the
+`.nvmrc` version qualifies), not touching the hook.
+
+Unlike prettier, `lint-staged.config.mjs` deliberately runs the checks as
+**whole-project** npm scripts rather than per-file commands: `tsc` can only typecheck a
+project (a staged file can break a module that isn't staged), and `npm run lint` is
+`eslint .`. Their task is a function that ignores the matched file list, so each script
+runs exactly once per commit however many files are staged. The check glob
+(`*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}`, `tsconfig*.json`, `package.json`)
 only decides _whether_ they run — doc- or asset-only commits skip both checks. Because
 lint-staged stashes unstaged changes first, the checks see exactly what is being committed.
 
@@ -137,7 +155,14 @@ src/
     api.ts        Typed wrappers components call (never touch IPC directly)
     components/   ui/ · shared/ · screens/ — see "UI architecture" below
     state/        jotai atoms + the custom hooks wrapping them
-  shared/     Code shared by both sides. api.ts = THE API contract (types + allowlist)
+    utils/        Renderer-SPECIFIC pure helpers (DOM/browser-touching only — currently
+                  empty). Environment-agnostic pure helpers belong in src/shared/utils.
+  shared/     Code shared by both sides. api.ts = THE API contract (types + allowlist),
+              types = unit aliases (Seconds, Bytes, …), utils/ = environment-agnostic
+              pure helpers, one folder per topic with the same private/ + index.ts
+              anatomy as components (e.g. utils/format — the formatters behind
+              ui/detail-line; pure functions over ffmpeg data, usable from any process
+              and unit-tested without tsconfig gymnastics)
 tests/
   unit/       vitest — pure logic (bridge mapping, later: ffmpeg command building)
   e2e/        Playwright Electron — drives the built app in out/
@@ -292,15 +317,66 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
 - TypeScript strict everywhere; two tsconfig projects: `tsconfig.node.json`
   (main/preload/shared/configs/tests) and `tsconfig.web.json` (renderer/shared).
 - No default-exported anonymous helpers; shared types live in `src/shared`.
-- Renderer alias `@renderer/*` → `src/renderer/*` (declared in both
-  `electron.vite.config.ts` and `tsconfig.web.json` — keep them in sync).
+- Path aliases: `@main/*` → `src/main/*`, `@renderer/*` → `src/renderer/*`, and
+  `@shared/*` → `src/shared/*`. Always use the path alias (`@shared/types`) instead of
+  climbing directories (`../../shared/types`) unless the imported file is part of the
+  same logical code than the file where it's being imported from — use the alias. This
+  applies to test files too. "Same logical code" means the same component/topic folder:
+  a story imports the component it shows via `./index` (never its own alias path), an
+  `index.ts` re-exports from `./private/…`, and private files import their siblings
+  relatively. Anything reaching into a DIFFERENT component or tree goes through the
+  alias. Each alias is declared once per tool that resolves it —
+  keep them in sync:
+  - `@renderer`: `electron.vite.config.ts` (renderer section), `tsconfig.web.json`,
+    `.storybook/main.ts` (viteFinal). Deliberately NOT in `tsconfig.node.json` — the
+    node project (main/preload/tests) must never import renderer code; put
+    environment-agnostic helpers in `src/shared` instead.
+  - `@shared`: both tsconfigs, all three `electron.vite.config.ts` sections, and
+    `.storybook/main.ts`.
+  - `@main`: `tsconfig.node.json` and `electron.vite.config.ts` (main/preload sections).
+  - `vitest.config.ts` maintains NO alias copy: it reads `tsconfig.node.json`'s `paths`
+    via the `vite-tsconfig-paths` plugin, scoped to that project on purpose — so tests
+    resolve exactly what the node project resolves, nothing more.
 - Owner-provided code guidelines are in force and `eslint.config.mjs` keeps growing —
   don't fight it with inline disables. Git hooks now enforce them on every commit
   (see "Git hooks"), so a red typecheck or lint blocks the commit rather than the review.
-- Both UI-architecture eslint rules are ACTIVE: `no-restricted-imports` forbids importing
-  another component's `private/` folder, and `boundaries/dependencies` enforces the layer
-  direction (`ui` → nothing domain-y; `shared` → not screens/state/api; `lib` → nothing).
+- The structural eslint rules are ACTIVE. `no-restricted-imports` forbids:
+  - importing another component's `private/` folder (everywhere);
+  - `@headlessui/*` outside `src/renderer/components/ui` — every headless-ui primitive
+    gets wrapped in a `ui` component before the rest of the app touches it;
+  - `@storybook/*`/`storybook` outside `*.stories.tsx` (and `.storybook/`), and
+    `@playwright/*`/`playwright` outside `*.spec.ts` (and `playwright.config.ts`) —
+    both guard against IDE auto-import accidents.
+
+  Flat-config note: rule entries REPLACE (never merge) for a matching file, so the
+  config builds each scope's full pattern list via the `restrictedImports()` helper —
+  extend the helper's call sites, don't add a bare `no-restricted-imports` block.
+
+  `boundaries/dependencies` enforces two kinds of boundaries:
+  - Renderer layer direction: `ui` → nothing domain-y; `shared` → not screens/state/api;
+    `utils` → only other utils (and `src/shared`).
+  - Process boundaries: `src/shared` (`shared-code` element) may import only itself —
+    never process-specific code; `main`/`preload` may import only themselves plus
+    `src/shared`, never the renderer. (Alias-based violations like `@renderer` from main
+    are additionally unresolvable in `tsconfig.node.json`, so they die at typecheck;
+    the eslint rule catches the relative-path route.)
+
   If a new import is rejected, restructure — don't disable the rule.
+
+- **Structured data over preformatted strings.** Components accept the fields the
+  rendered text is _formatted from_ (`duration: Seconds`, `sampleRate: Hertz`), never a
+  prebuilt display string — a raw string could be formed differently by different call
+  sites even for the same data. Rule of thumb: most display data comes from parsed
+  ffmpeg/ffprobe output, and **every parseable atom of that output is its own typed
+  field**, not part of a combined string. This holds all the way into the rendering
+  component: `ui/detail-line` takes a typed `MediaDetails` object (never a list of
+  prejoined strings) and owns the field→formatter mapping, the canonical field order,
+  and the `·` joining — so the same data can never render differently in two places.
+  The formatters themselves are pure functions in `@shared/utils/format`, one file
+  per data kind (`formatDuration(duration: Seconds | undefined): string`, `''` for
+  `undefined`) — add new formatters there, never inline in a component. When
+  rendering/formatting code would be repeated across components, extract it into a
+  smaller shared component like that instead of duplicating it.
 - Design tokens live in `src/renderer/assets/main.css` (`@theme` + `.dark` override).
   Components use only semantic utilities (`bg-panel`, `text-ink-soft`, `border-line`,
   `bg-accent`, …) — never raw palette colors — so light/dark theming is automatic.

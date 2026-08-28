@@ -1,5 +1,6 @@
-import { createApiBridge } from '../shared/api';
 import { contextBridge, ipcRenderer } from 'electron';
+
+import { createApiBridge } from '@shared/api';
 
 /**
  * Exposes the typed application API to the renderer as `window.appApi`.

@@ -1,10 +1,11 @@
+import { describe, expect, it, vi } from 'vitest';
+
 import {
   API_CHANNEL_PREFIX,
   API_METHOD_NAMES,
   apiChannel,
   createApiBridge,
-} from '../../src/shared/api';
-import { describe, expect, it, vi } from 'vitest';
+} from '@shared/api';
 
 describe('apiChannel', () => {
   it('prefixes method names with the API channel prefix', () => {

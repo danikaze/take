@@ -1,5 +1,6 @@
-import { Spinner } from './index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+
+import { Spinner } from './index';
 
 const meta = {
   title: 'ui/Spinner',

@@ -1,5 +1,6 @@
-import { ExecutionLog } from './index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+
+import { ExecutionLog } from './index';
 
 const meta = {
   title: 'ui/ExecutionLog',

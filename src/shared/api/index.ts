@@ -10,49 +10,60 @@
  */
 
 export type AppInfo = {
-  appVersion: string
-  electronVersion: string
-  chromeVersion: string
-  nodeVersion: string
-  platform: string
-}
+  appVersion: string;
+  electronVersion: string;
+  chromeVersion: string;
+  nodeVersion: string;
+  platform: string;
+};
 
 export type PingResult = {
-  echoed: string
-  receivedAt: string
-}
+  echoed: string;
+  receivedAt: string;
+};
 
 export type AppApi = {
   /** Echo a message through the main process (hello-world IPC round-trip). */
-  ping(message: string): Promise<PingResult>
+  ping(message: string): Promise<PingResult>;
   /** Static information about the running application. */
-  getAppInfo(): Promise<AppInfo>
-}
+  getAppInfo(): Promise<AppInfo>;
+};
 
-export type ApiMethodName = keyof AppApi
+export type ApiMethodName = keyof AppApi;
 
 /** Explicit allowlist of bridged methods — the preload exposes these and nothing else. */
-export const API_METHOD_NAMES = ['ping', 'getAppInfo'] as const satisfies readonly ApiMethodName[]
+export const API_METHOD_NAMES = [
+  'ping',
+  'getAppInfo',
+] as const satisfies readonly ApiMethodName[];
 
 /**
  * Compile-time guard: if a method is added to `AppApi` but not to
  * `API_METHOD_NAMES`, this constant stops typechecking.
  */
-type MissingFromAllowlist = Exclude<ApiMethodName, (typeof API_METHOD_NAMES)[number]>
-type AssertAllMethodsListed =
-  MissingFromAllowlist extends never
-    ? true
-    : ['These AppApi methods are missing from API_METHOD_NAMES:', MissingFromAllowlist]
-export const ALL_API_METHODS_LISTED: AssertAllMethodsListed = true
+type MissingFromAllowlist = Exclude<
+  ApiMethodName,
+  (typeof API_METHOD_NAMES)[number]
+>;
+type AssertAllMethodsListed = MissingFromAllowlist extends never
+  ? true
+  : [
+      'These AppApi methods are missing from API_METHOD_NAMES:',
+      MissingFromAllowlist,
+    ];
+export const ALL_API_METHODS_LISTED: AssertAllMethodsListed = true;
 
-export const API_CHANNEL_PREFIX = 'app-api:'
+export const API_CHANNEL_PREFIX = 'app-api:';
 
 /** IPC channel name for a given API method. */
 export function apiChannel(name: ApiMethodName): string {
-  return `${API_CHANNEL_PREFIX}${name}`
+  return `${API_CHANNEL_PREFIX}${name}`;
 }
 
-export type InvokeFn = (channel: string, ...args: unknown[]) => Promise<unknown>
+export type InvokeFn = (
+  channel: string,
+  ...args: unknown[]
+) => Promise<unknown>;
 
 /**
  * Builds the object exposed to the renderer via `contextBridge`.
@@ -61,9 +72,11 @@ export type InvokeFn = (channel: string, ...args: unknown[]) => Promise<unknown>
  * name to IPC channel is unit-testable without an Electron runtime.
  */
 export function createApiBridge(invoke: InvokeFn): AppApi {
-  const bridge: Partial<Record<ApiMethodName, (...args: unknown[]) => Promise<unknown>>> = {}
+  const bridge: Partial<
+    Record<ApiMethodName, (...args: unknown[]) => Promise<unknown>>
+  > = {};
   for (const name of API_METHOD_NAMES) {
-    bridge[name] = (...args: unknown[]) => invoke(apiChannel(name), ...args)
+    bridge[name] = (...args: unknown[]) => invoke(apiChannel(name), ...args);
   }
-  return bridge as unknown as AppApi
+  return bridge as unknown as AppApi;
 }

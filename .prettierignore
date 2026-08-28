@@ -1,0 +1,18 @@
+# Build / tool output (mirrors eslint ignores)
+out/
+dist/
+coverage/
+test-results/
+playwright-report/
+storybook-static/
+
+# env
+.claude
+.prettierignore
+.husky
+
+# Machine-generated
+package-lock.json
+
+# Approved UX reference (v4) — hand-authored artifact, keep byte-identical
+docs/ui-wireframe.html

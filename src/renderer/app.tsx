@@ -1,8 +1,9 @@
-import type { AppInfo, PingResult } from '../shared/api';
-import { getAppInfo, ping } from './api';
-import { Button, Field, Input, Label } from '@headlessui/react';
 import { useEffect, useState } from 'react';
 import type { FC } from 'react';
+
+import type { AppInfo, PingResult } from '@shared/api';
+
+import { getAppInfo, ping } from './api';
 
 const App: FC = () => {
   const [info, setInfo] = useState<AppInfo | null>(null);
@@ -55,22 +56,23 @@ const App: FC = () => {
         <h2 className="mb-4 text-sm font-semibold tracking-widest text-slate-400 uppercase">
           IPC round-trip
         </h2>
-        <Field className="flex flex-col gap-2">
-          <Label className="text-sm text-slate-400">Message</Label>
-          <Input
+        <label className="flex flex-col gap-2">
+          <span className="text-sm text-slate-400">Message</span>
+          <input
             data-testid="ping-input"
             value={message}
             onChange={(event) => setMessage(event.target.value)}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm outline-none data-focus:border-sky-500"
+            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm outline-none focus:border-sky-500"
           />
-        </Field>
-        <Button
+        </label>
+        <button
+          type="button"
           data-testid="ping-button"
           onClick={sendPing}
-          className="mt-4 w-full rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white data-hover:bg-sky-500 data-active:bg-sky-700"
+          className="mt-4 w-full rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500 active:bg-sky-700"
         >
           Ping the main process
-        </Button>
+        </button>
         {pong && (
           <p
             data-testid="ping-result"

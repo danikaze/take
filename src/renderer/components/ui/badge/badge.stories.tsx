@@ -1,5 +1,6 @@
-import { Badge } from './index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+
+import { Badge } from './index';
 
 const meta = {
   title: 'ui/Badge',

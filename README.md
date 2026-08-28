@@ -40,8 +40,9 @@ npm run lint
 `npm install` installs them automatically (husky, via the `prepare` script) — nothing to
 set up by hand:
 
-- **pre-commit** — `npm run typecheck` + `npm run lint`, run through lint-staged so they
-  only fire when the commit actually touches code, tsconfig, or `package.json`.
+- **pre-commit** — prettier formats the staged files (fixes are re-staged
+  automatically), then `npm run typecheck` + `npm run lint` run when the commit touches
+  code, tsconfig, or `package.json`.
 - **pre-push** — `npm test` (vitest unit suite).
 
 lint-staged stashes unstaged work first, so the checks see exactly what you're committing.

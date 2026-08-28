@@ -1,8 +1,10 @@
-import { VolumeIcon } from '../icons';
-import { VolumeBar } from './index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import type { FC } from 'react';
+
+import { VolumeIcon } from '@renderer/components/ui/icons';
+
+import { VolumeBar } from './index';
 
 const meta = {
   title: 'ui/VolumeBar',

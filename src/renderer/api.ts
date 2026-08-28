@@ -1,4 +1,4 @@
-import type { AppApi } from '../shared/api'
+import type { AppApi } from '@shared/api';
 
 /**
  * Typed application API for React components.
@@ -14,10 +14,12 @@ import type { AppApi } from '../shared/api'
 
 function bridge(): AppApi {
   if (!window.appApi) {
-    throw new Error('window.appApi is not available — was the preload script loaded?')
+    throw new Error(
+      'window.appApi is not available — was the preload script loaded?'
+    );
   }
-  return window.appApi
+  return window.appApi;
 }
 
-export const ping: AppApi['ping'] = (message) => bridge().ping(message)
-export const getAppInfo: AppApi['getAppInfo'] = () => bridge().getAppInfo()
+export const ping: AppApi['ping'] = (message) => bridge().ping(message);
+export const getAppInfo: AppApi['getAppInfo'] = () => bridge().getAppInfo();

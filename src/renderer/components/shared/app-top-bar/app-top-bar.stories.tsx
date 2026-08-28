@@ -1,5 +1,6 @@
-import { AppTopBar } from './index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+
+import { AppTopBar } from './index';
 
 const meta = {
   title: 'shared/AppTopBar',

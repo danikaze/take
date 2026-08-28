@@ -1,5 +1,6 @@
-import { FileInfo } from './index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+
+import { FileInfo } from './index';
 
 const meta = {
   title: 'ui/FileInfo',

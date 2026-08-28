@@ -1,7 +1,8 @@
-import { Stepper } from './index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import type { FC } from 'react';
+
+import { Stepper } from './index';
 
 const meta = {
   title: 'ui/Stepper',

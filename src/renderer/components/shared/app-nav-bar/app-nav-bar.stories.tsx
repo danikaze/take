@@ -1,7 +1,8 @@
-import { AppNavBar, type AppNavBarScreen } from './index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import type { FC } from 'react';
+
+import { AppNavBar, type AppNavBarScreen } from './index';
 
 const meta = {
   title: 'shared/AppNavBar',

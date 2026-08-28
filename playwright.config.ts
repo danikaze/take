@@ -1,4 +1,4 @@
-import { defineConfig } from '@playwright/test'
+import { defineConfig } from '@playwright/test';
 
 /**
  * End-to-end tests drive the BUILT app (out/) with Playwright's Electron
@@ -11,6 +11,6 @@ export default defineConfig({
   workers: 1,
   reporter: [['list']],
   use: {
-    trace: 'retain-on-failure'
-  }
-})
+    trace: 'retain-on-failure',
+  },
+});

@@ -1,5 +1,6 @@
-import { Code } from './index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+
+import { Code } from './index';
 
 const meta = {
   title: 'ui/Code',

@@ -1,7 +1,8 @@
-import { Select } from './index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import type { FC } from 'react';
+
+import { Select } from './index';
 
 const meta = {
   title: 'ui/Select',

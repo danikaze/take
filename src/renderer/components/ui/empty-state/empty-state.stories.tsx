@@ -1,7 +1,9 @@
-import { Button } from '../button';
-import { JobsIcon, OpenMediaIcon } from '../icons';
-import { EmptyState } from './index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+
+import { Button } from '@renderer/components/ui/button';
+import { JobsIcon, OpenMediaIcon } from '@renderer/components/ui/icons';
+
+import { EmptyState } from './index';
 
 const meta = {
   title: 'ui/EmptyState',

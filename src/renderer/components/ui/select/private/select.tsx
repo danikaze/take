@@ -1,4 +1,3 @@
-import { ChevronDownIcon } from '../../icons';
 import {
   Listbox,
   ListboxButton,
@@ -7,6 +6,8 @@ import {
 } from '@headlessui/react';
 import { clsx } from 'clsx';
 import type { JSX } from 'react';
+
+import { ChevronDownIcon } from '@renderer/components/ui/icons';
 
 /**
  * One entry of a {@link Select}.

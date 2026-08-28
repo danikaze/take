@@ -1,11 +1,13 @@
-import { app, shell, BrowserWindow } from 'electron'
-import { join } from 'node:path'
-import { registerAppApi } from './api'
+import { join } from 'node:path';
+
+import { app, shell, BrowserWindow } from 'electron';
+
+import { registerAppApi } from './api';
 
 /** Dev-only IPC inspector (adds a "Devtron" tab to DevTools). Never loaded in packaged builds. */
 async function installDevtron(): Promise<void> {
-  const { devtron } = await import('@electron/devtron')
-  await devtron.install()
+  const { devtron } = await import('@electron/devtron');
+  await devtron.install();
 }
 
 function createWindow(): void {
@@ -19,27 +21,27 @@ function createWindow(): void {
       // Secure defaults — do not weaken these. See AGENTS.md.
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
-    }
-  })
+      sandbox: true,
+    },
+  });
 
   mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
-  })
+    mainWindow.show();
+  });
 
   // Open external links in the system browser, never inside the app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url)
-    return { action: 'deny' }
-  })
+    void shell.openExternal(url);
+    return { action: 'deny' };
+  });
 
   // Dev: load the Vite dev server (HMR). Prod: load the built renderer.
-  const rendererUrl = process.env['ELECTRON_RENDERER_URL']
+  const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
   if (!app.isPackaged && rendererUrl) {
-    void mainWindow.loadURL(rendererUrl)
-    mainWindow.webContents.openDevTools()
+    void mainWindow.loadURL(rendererUrl);
+    mainWindow.webContents.openDevTools();
   } else {
-    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'));
   }
 }
 
@@ -47,19 +49,19 @@ void app.whenReady().then(async () => {
   // Must install before any window/session is created, or early IPC events are missed.
   if (!app.isPackaged) {
     await installDevtron().catch((error: unknown) => {
-      console.error('Failed to install Devtron:', error)
-    })
+      console.error('Failed to install Devtron:', error);
+    });
   }
 
-  registerAppApi()
-  createWindow()
+  registerAppApi();
+  createWindow();
 
   app.on('activate', () => {
     // macOS: re-create a window when the dock icon is clicked and none exist.
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
-})
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
-})
+  if (process.platform !== 'darwin') app.quit();
+});

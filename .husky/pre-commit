@@ -1,3 +1,5 @@
 # Checks what is actually being committed: lint-staged stashes unstaged changes,
-# then runs `npm run typecheck` + `npm run lint` (see lint-staged.config.mjs).
-npx lint-staged
+# formats the staged files with prettier (re-staging the result), then runs
+# `npm run typecheck` + `npm run lint` (see lint-staged.config.mjs).
+# --concurrent false keeps that order: format first, then validate.
+npx lint-staged --concurrent false

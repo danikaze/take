@@ -1,7 +1,9 @@
-import { Button } from '../button';
-import { FilterChip } from '../filter-chip';
-import { Card } from './index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+
+import { Button } from '@renderer/components/ui/button';
+import { FilterChip } from '@renderer/components/ui/filter-chip';
+
+import { Card } from './index';
 
 const meta = {
   title: 'ui/Card',

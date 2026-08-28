@@ -15,7 +15,10 @@ const config: StorybookConfig = {
     mergeConfig(viteConfig, {
       plugins: [tailwindcss()],
       resolve: {
-        alias: { '@renderer': resolve(here, '../src/renderer') },
+        alias: {
+          '@renderer': resolve(here, '../src/renderer'),
+          '@shared': resolve(here, '../src/shared'),
+        },
       },
     }),
 };

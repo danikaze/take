@@ -17,7 +17,8 @@
     "useDefineForClassFields": true,
     "noEmit": true,
     "paths": {
-      "@renderer/*": ["./src/renderer/*"]
+      "@renderer/*": ["./src/renderer/*"],
+      "@shared/*": ["./src/shared/*"]
     }
   },
   "include": ["src/renderer/**/*", "src/shared/**/*", ".storybook/**/*"]

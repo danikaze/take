@@ -1,5 +1,6 @@
-import { AppStatusBar } from './index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+
+import { AppStatusBar } from './index';
 
 const meta = {
   title: 'shared/AppStatusBar',

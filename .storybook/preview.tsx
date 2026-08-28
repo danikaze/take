@@ -1,5 +1,6 @@
-import '@renderer/assets/main.css';
 import type { Decorator, Preview } from '@storybook/react-vite';
+
+import '@renderer/assets/main.css';
 
 /**
  * Applies the selected theme (toolbar) the same way the app does: a `dark`

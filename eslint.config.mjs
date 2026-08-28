@@ -5,6 +5,54 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import unicorn from 'eslint-plugin-unicorn';
 import tseslint from 'typescript-eslint';
 
+// ---- no-restricted-imports building blocks -------------------------------
+// A rule entry REPLACES the previous one for a matching file (flat config
+// does not merge rule options), so every override block below re-declares
+// the full pattern list for its scope via restrictedImports().
+
+// Forbid importing from "private" folders outside their owning directory.
+// This enforces encapsulation, simulating something similar to "protected" exports.
+const noPrivateImports = {
+  group: [
+    '**/private/**/*',
+    // Allow local relative access
+    '!./private/**',
+  ],
+  message: 'Do not import from a private folder outside its owning directory.',
+};
+
+// headless-ui is an implementation detail of the ui layer: every primitive
+// gets wrapped in a components/ui component before the rest of the app uses it.
+const noHeadlessUi = {
+  group: ['@headlessui/*'],
+  message:
+    'Wrap headless-ui primitives in a components/ui component instead of importing them directly.',
+};
+
+// Keeps IDE auto-imports from dragging Storybook into app code.
+const noStorybook = {
+  group: ['@storybook/*', 'storybook', 'storybook/*'],
+  message: 'Storybook imports belong only in *.stories.tsx files.',
+};
+
+// Keeps IDE auto-imports from dragging Playwright into app or unit-test code.
+const noPlaywright = {
+  group: ['@playwright/*', 'playwright', 'playwright/*'],
+  message:
+    'Playwright imports belong only in *.spec.ts files (and playwright.config.ts).',
+};
+
+/**
+ * The complete `no-restricted-imports` entry for one scope: the private-folder
+ * ban plus whichever package bans apply there.
+ */
+const restrictedImports = (...patterns) => ({
+  'no-restricted-imports': [
+    'error',
+    { patterns: [noPrivateImports, ...patterns] },
+  ],
+});
+
 export default tseslint.config(
   {
     ignores: [
@@ -46,29 +94,41 @@ export default tseslint.config(
       // require the `node:` protocol prefix when importing Node.js builtins
       'unicorn/prefer-node-protocol': 'error',
 
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            // Forbid importing from "private" folders outside their owning directory.
-            // This enforces encapsulation, simulating something similar to "protected" exports.
-            {
-              group: [
-                '**/private/**/*',
-                // Allow local relative access
-                '!./private/**',
-              ],
-              message:
-                'Do not import from a private folder outside its owning directory.',
-            },
-          ],
-        },
-      ],
+      // Default for every file: all package bans active. The blocks below
+      // re-open exactly what each scope legitimately needs.
+      ...restrictedImports(noHeadlessUi, noStorybook, noPlaywright),
     },
   },
   {
-    // Layer direction for the renderer (see AGENTS.md "UI architecture"):
-    // screens → shared → ui. `ui` stays app-agnostic; `shared` stays pure.
+    // The ui layer wraps headless-ui, so it may import it.
+    files: ['src/renderer/components/ui/**'],
+    rules: restrictedImports(noStorybook, noPlaywright),
+  },
+  {
+    // Stories may import Storybook (but only ui stories may use headless-ui).
+    files: ['**/*.stories.tsx'],
+    rules: restrictedImports(noHeadlessUi, noPlaywright),
+  },
+  {
+    files: ['src/renderer/components/ui/**/*.stories.tsx'],
+    rules: restrictedImports(noPlaywright),
+  },
+  {
+    // E2e specs and the Playwright config may import Playwright.
+    files: ['**/*.spec.ts', 'playwright.config.ts'],
+    rules: restrictedImports(noHeadlessUi, noStorybook),
+  },
+  {
+    // Storybook's own config imports Storybook, obviously.
+    files: ['.storybook/**'],
+    rules: restrictedImports(noHeadlessUi, noPlaywright),
+  },
+  {
+    // Two kinds of boundaries (see AGENTS.md):
+    // - Renderer layer direction ("UI architecture"): screens → shared → ui.
+    //   `ui` stays app-agnostic; `shared` stays pure.
+    // - Process boundaries: src/shared is importable by everyone but imports
+    //   nothing process-specific; main/preload never reach into the renderer.
     plugins: { boundaries },
     settings: {
       'import/resolver': {
@@ -78,11 +138,18 @@ export default tseslint.config(
         },
       },
       'boundaries/elements': [
+        { type: 'main', pattern: 'src/main' },
+        { type: 'preload', pattern: 'src/preload' },
+        // src/shared — cross-process code; distinct from the renderer's
+        // `shared` components layer below.
+        { type: 'shared-code', pattern: 'src/shared' },
         { type: 'ui', pattern: 'src/renderer/components/ui' },
         { type: 'shared', pattern: 'src/renderer/components/shared' },
         { type: 'screens', pattern: 'src/renderer/components/screens' },
         { type: 'state', pattern: 'src/renderer/state' },
-        { type: 'lib', pattern: 'src/renderer/lib' },
+        // Renderer-SPECIFIC (DOM-touching) helpers only; environment-agnostic
+        // helpers live in src/shared/utils (= shared-code).
+        { type: 'utils', pattern: 'src/renderer/utils' },
       ],
       'boundaries/files': [
         { category: 'renderer-api', pattern: 'src/renderer/api.ts' },
@@ -97,15 +164,51 @@ export default tseslint.config(
           default: 'disallow',
           policies: [
             {
+              from: { element: { type: 'main' } },
+              allow: [
+                {
+                  to: {
+                    element: { types: { anyOf: ['main', 'shared-code'] } },
+                  },
+                },
+              ],
+            },
+            {
+              from: { element: { type: 'preload' } },
+              allow: [
+                {
+                  to: {
+                    element: { types: { anyOf: ['preload', 'shared-code'] } },
+                  },
+                },
+              ],
+            },
+            {
+              from: { element: { type: 'shared-code' } },
+              allow: [{ to: { element: { type: 'shared-code' } } }],
+            },
+            {
               from: { element: { type: 'ui' } },
-              allow: [{ to: { element: { types: { anyOf: ['ui', 'lib'] } } } }],
+              allow: [
+                {
+                  to: {
+                    element: {
+                      types: { anyOf: ['ui', 'utils', 'shared-code'] },
+                    },
+                  },
+                },
+              ],
             },
             {
               from: { element: { type: 'shared' } },
               allow: [
                 {
                   to: {
-                    element: { types: { anyOf: ['shared', 'ui', 'lib'] } },
+                    element: {
+                      types: {
+                        anyOf: ['shared', 'ui', 'utils', 'shared-code'],
+                      },
+                    },
                   },
                 },
               ],
@@ -116,7 +219,15 @@ export default tseslint.config(
                 {
                   to: {
                     element: {
-                      types: { anyOf: ['ui', 'shared', 'state', 'lib'] },
+                      types: {
+                        anyOf: [
+                          'ui',
+                          'shared',
+                          'state',
+                          'utils',
+                          'shared-code',
+                        ],
+                      },
                     },
                   },
                 },
@@ -124,12 +235,29 @@ export default tseslint.config(
               ],
             },
             {
-              from: { element: { type: 'lib' } },
-              allow: [{ to: { element: { type: 'lib' } } }],
+              from: { element: { type: 'utils' } },
+              allow: [
+                {
+                  to: {
+                    element: { types: { anyOf: ['utils', 'shared-code'] } },
+                  },
+                },
+              ],
             },
             {
               from: { element: { type: 'state' } },
-              allow: [{ to: { element: { type: 'state' } } }],
+              allow: [
+                {
+                  to: {
+                    element: { types: { anyOf: ['state', 'shared-code'] } },
+                  },
+                },
+              ],
+            },
+            {
+              // The typed API wrappers re-export the src/shared contract.
+              from: { file: { categories: 'renderer-api' } },
+              allow: [{ to: { element: { type: 'shared-code' } } }],
             },
           ],
         },

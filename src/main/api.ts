@@ -1,6 +1,7 @@
-import { API_METHOD_NAMES, apiChannel } from '../shared/api';
-import type { AppApi } from '../shared/api';
 import { app, ipcMain } from 'electron';
+
+import { API_METHOD_NAMES, apiChannel } from '@shared/api';
+import type { AppApi } from '@shared/api';
 
 /**
  * Implementations of every renderer-callable API method.

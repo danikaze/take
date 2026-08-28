@@ -1,6 +1,7 @@
-import type { Bytes, Seconds } from '../../../../../shared/types';
 import { clsx } from 'clsx';
 import type { FC } from 'react';
+
+import type { Bytes, Seconds } from '@shared/types';
 
 /**
  * A file described by structured metadata. The single source of truth for

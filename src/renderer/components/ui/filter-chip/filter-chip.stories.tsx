@@ -1,8 +1,14 @@
-import { AudioStreamIcon, SubtitleStreamIcon, VideoStreamIcon } from '../icons';
-import { FilterChip } from './index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import type { FC } from 'react';
+
+import {
+  AudioStreamIcon,
+  SubtitleStreamIcon,
+  VideoStreamIcon,
+} from '@renderer/components/ui/icons';
+
+import { FilterChip } from './index';
 
 const meta = {
   title: 'ui/FilterChip',

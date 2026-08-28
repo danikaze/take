@@ -1,6 +1,7 @@
-import * as icons from './index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { FC } from 'react';
+
+import * as icons from './index';
 
 const meta = {
   title: 'ui/Icons',

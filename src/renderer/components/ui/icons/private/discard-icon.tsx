@@ -1,5 +1,6 @@
-import { IconBase, type IconProps } from './icon-base';
 import type { FC } from 'react';
+
+import { IconBase, type IconProps } from './icon-base';
 
 /**
  * Discard a pending job or staged change.
