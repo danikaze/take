@@ -19,6 +19,30 @@ Enforced by `@typescript-eslint/consistent-type-definitions` in
 inline `eslint-disable-next-line` with its justification — any other `interface` should be
 treated as a lint error, not a style choice.
 
+### Unit-bearing values: alias types, not name suffixes
+
+Don't encode a value's unit in the property name (`durationSeconds`, `sizeBytes`,
+`delayMs`); name the property for what it is and carry the unit in its type, using the
+aliases from [src/shared/types](src/shared/types/index.ts):
+
+```ts
+// Bad
+durationSeconds?: number;
+sizeBytes?: number;
+
+// Good
+duration?: Seconds;
+size?: Bytes;
+```
+
+Add new aliases there as new units appear (`Milliseconds`, `Pixels`, …) instead of
+declaring them locally.
+
+Why: call sites read naturally (`file.duration`) while hover/autocomplete still states
+the unit, and the unit is documented once (on the alias) instead of re-encoded in every
+property name. The aliases are structural, not nominal — a plain `number` still
+assigns — so this is a readability convention, not type-level unit safety.
+
 ## React
 
 ### Import from `react`, never reach through the `React` namespace

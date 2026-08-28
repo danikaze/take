@@ -1,0 +1,27 @@
+import { AppTopBar } from './index';
+import type { Meta, StoryObj } from '@storybook/react-vite';
+
+const meta = {
+  title: 'shared/AppTopBar',
+  component: AppTopBar,
+} satisfies Meta<typeof AppTopBar>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const NoFileLoaded: Story = {
+  args: { onOpenMedia: () => undefined },
+};
+
+export const FileLoaded: Story = {
+  args: {
+    file: {
+      name: 'sample.mkv',
+      container: 'mkv',
+      duration: 1452,
+      size: 373293056,
+    },
+    onOpenMedia: () => undefined,
+    onCloseFile: () => undefined,
+  },
+};

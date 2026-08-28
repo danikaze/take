@@ -1,0 +1,57 @@
+import { Button } from '@renderer/components/ui/button';
+import {
+  FileInfo,
+  type FileDescriptor,
+} from '@renderer/components/ui/file-info';
+import { CloseIcon, OpenMediaIcon } from '@renderer/components/ui/icons';
+import type { FC } from 'react';
+
+/** Props for {@link AppTopBar}. */
+export type AppTopBarProps = {
+  /** The loaded file; omitted when no file is open (chip is hidden). */
+  file?: FileDescriptor;
+  /** Called when the "Open media…" button is clicked. */
+  onOpenMedia: () => void;
+  /** Called when the file chip's close button is clicked. */
+  onCloseFile?: () => void;
+};
+
+/**
+ * The app's top bar: identity (logo), the loaded-file chip, and the
+ * "Open media…" action. Navigation deliberately lives in the nav rail
+ * ({@link import('../../app-nav-bar').AppNavBar}), not here.
+ *
+ * @param props - {@link AppTopBarProps}.
+ * @returns The rendered top bar.
+ */
+export const AppTopBar: FC<AppTopBarProps> = ({
+  file,
+  onOpenMedia,
+  onCloseFile,
+}) => {
+  return (
+    <header className="flex items-center gap-2.5 border-b border-line bg-panel px-3 py-2">
+      <span className="text-sm font-bold tracking-wide text-ink">
+        ▚ Media Tools App
+      </span>
+      {file && (
+        <span className="inline-flex items-center gap-2 rounded-md border border-dashed border-line px-2.5 py-0.5 text-xs">
+          <FileInfo file={file} />
+          <Button
+            variant="ghost"
+            size="sm"
+            title="Close file"
+            onClick={onCloseFile}
+          >
+            <CloseIcon size={13} />
+          </Button>
+        </span>
+      )}
+      <span className="grow" />
+      <Button onClick={onOpenMedia}>
+        <OpenMediaIcon size={15} />
+        Open media…
+      </Button>
+    </header>
+  );
+};

@@ -33,7 +33,12 @@ subtitle synchronization (global delay, per-line time/duration edits).
      browsable/testable there; theme toolbar switches light/dark.
    - 3.2 ✅ `components/ui` implemented (20 components + `ui/icons` set), each with
      colocated stories.
-   - Next: `components/shared` (panels, job cards, app bars), then the screens.
+   - 3.3 🔄 `components/shared` in progress: the app-shell bars are done
+     (`app-top-bar`, `app-nav-bar`, `app-status-bar`, both file-displaying bars
+     rendering through `ui/file-info`), and jotai is installed with the navigation
+     atom (`state/navigation.ts` — see "State management" below).
+   - Next: the rest of `components/shared` (panels, stream list, job cards), then
+     the screens + wiring the shell in `app.tsx`.
 4. ⏳ Bundle `ffmpeg`/`ffprobe` binaries per platform (extraResources), invoked from main
 5. ⏳ Real application API (jobs) callable from the renderer
 6. ⏳ Implement real actions
@@ -187,7 +192,10 @@ src/renderer/components/
              state, or the app API. Could in principle be extracted as a design system.
              e.g. button, checkbox, radio-button, select (headless-ui Listbox), input,
              textarea, tooltip, modal, card, tag, code, execution-log, progress-bar,
-             badge, stepper, filter-chip, volume-bar, time-bar, empty-state, spinner
+             badge, stepper, filter-chip, volume-bar, time-bar, empty-state, spinner,
+             file-info (file name + details formatted from a structured FileDescriptor
+             — THE way files are labeled anywhere in the app; extend the descriptor,
+             never pass preformatted detail strings)
     icons/   One component per icon, named SEMANTICALLY by role, never by glyph:
              WorkspaceIcon, JobsIcon (not StopwatchIcon), SettingsIcon, VideoStreamIcon,
              AudioStreamIcon, SubtitleStreamIcon, AddIcon, ExtractIcon, RemoveIcon,
@@ -243,6 +251,20 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   (`atomFamily(jobId)`) re-render only the affected card. IPC event listeners write to
   atoms through the jotai store from outside React.
 - React context is not used for app state (only where a library mandates a provider).
+- **Navigation is an atom, not a router (decided).** No react-router: a packaged Electron
+  app has no meaningful URL (deep links, history chrome and `file://`-vs-`HashRouter`
+  friction all argue against it), and an atom is writable from outside React (native
+  menu items, IPC) exactly like the job atoms. `state/navigation.ts` holds the
+  `ActiveScreen` state: a base `{ screen: ScreenName }` that each screen's variant
+  extends with its own parameters (the desktop analogue of `searchParams`), forming a
+  discriminated union over `screen`. All variants are currently just the base; extend
+  the variant when a screen needs parameters (e.g. `highlightJobId` for Jobs). Screens
+  and the shell consume it via `useNavigation()` only.
+- The boundaries rule blocks `shared/` → `state/` even for type-only imports (verified),
+  so a `shared` component that needs a state-layer type declares its own structurally
+  identical copy with a cross-reference comment (e.g. `AppNavBarScreen` mirrors
+  `ScreenName`); structural typing joins them at the shell/screens layer. Don't relax
+  the rule for this — the duplication is the cheaper coupling.
 
 ## Product principles (apply to all future actions)
 
