@@ -24,17 +24,6 @@ const withTheme: Decorator = (Story, context) => {
 
 const preview: Preview = {
   decorators: [withTheme],
-  globalTypes: {
-    theme: {
-      description: 'Color theme',
-      toolbar: {
-        title: 'Theme',
-        icon: 'mirror',
-        items: ['light', 'dark'],
-        dynamicTitle: true,
-      },
-    },
-  },
   initialGlobals: { theme: 'light' },
   parameters: { layout: 'fullscreen' },
 };
