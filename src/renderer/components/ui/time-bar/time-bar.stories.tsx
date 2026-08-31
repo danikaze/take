@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import type { FC } from 'react';
 
+import { formatTimecode } from '@shared/utils/format';
+
 import { TimeBar } from './index';
 
 const meta = {
@@ -12,36 +14,28 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const DURATION_MS = 24 * 60 * 1000 + 12_400;
-
-function formatMs(ms: number): string {
-  const minutes = Math.floor(ms / 60_000);
-  const seconds = Math.floor((ms % 60_000) / 1000);
-  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-}
+const DURATION = 1_452_400; // 00:24:12.400
+const CURRENT = 261_000; // 00:04:21.000
 
 const SeekableTimeBar: FC = () => {
-  const [currentMs, setCurrentMs] = useState(261_000);
+  const [current, setCurrent] = useState(CURRENT);
   return (
     <div className="w-96">
-      <TimeBar
-        durationMs={DURATION_MS}
-        currentMs={currentMs}
-        onSeek={setCurrentMs}
-      />
+      <TimeBar duration={DURATION} current={current} onSeek={setCurrent} />
       <p className="mt-2 font-mono text-xs text-ink-soft">
-        {formatMs(currentMs)} / {formatMs(DURATION_MS)} — click or drag to seek
+        {formatTimecode(current)} / {formatTimecode(DURATION)} — click or drag
+        to seek
       </p>
     </div>
   );
 };
 
 export const Seekable: Story = {
-  args: { durationMs: DURATION_MS, currentMs: 261_000 },
+  args: { duration: DURATION, current: CURRENT },
   render: () => <SeekableTimeBar />,
 };
 
 export const Disabled: Story = {
-  args: { durationMs: DURATION_MS, currentMs: 261_000, disabled: true },
+  args: { duration: DURATION, current: CURRENT, disabled: true },
   render: (args) => <TimeBar {...args} className="w-96" />,
 };

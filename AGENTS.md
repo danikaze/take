@@ -33,17 +33,22 @@ subtitle synchronization (global delay, per-line time/duration edits).
      browsable/testable there; theme toolbar switches light/dark.
    - 3.2 ✅ `components/ui` implemented (20 components + `ui/icons` set), each with
      colocated stories.
-   - 3.3 🔄 `components/shared` in progress: the app-shell bars are done
-     (`app-top-bar`, `app-nav-bar`, `app-status-bar`, both file-displaying bars
-     rendering through `ui/file-info`), and jotai is installed with the navigation
-     atom (`state/navigation.ts` — see "State management" below). The streams
-     panel is done: `stream-list-item` (defines the presentational
-     `StreamDescriptor`/`StreamType`/`StreamStagedState` types — the mock-UI
-     stand-in for the ffprobe types arriving in step 5) and `panel-streams`
-     (filter chips, add action, staged add/remove visuals).
-   - Next: the rest of `components/shared` (`panel-video` preview + transport,
-     `panel-subtitle` + `cue-table` + `timeline`, job cards), then the screens +
-     wiring the shell in `app.tsx`.
+   - 3.3 ✅ `components/shared` complete: app-shell bars (`app-top-bar`,
+     `app-nav-bar`, `app-status-bar`), the streams panel (`stream-list-item` +
+     `panel-streams` — `stream-list-item` defines the presentational
+     `StreamDescriptor` union, the mock-UI stand-in for the ffprobe types arriving
+     in step 5), the preview (`panel-video`: track selects, overlay, transport),
+     the subtitle editing set (`cue-table` — defines `SubtitleCue`, rows carry
+     full-list indices so filtered views keep numbering — `timeline`,
+     `panel-subtitle`; cue TEXT editing only, time editing arrives with the sync
+     action), `job-card` (factory shell + per-type bodies in its `private/`,
+     defines the presentational `Job` union), and `settings-group` +
+     `settings-row`. jotai is installed with the navigation atom
+     (`state/navigation.ts` — see "State management" below).
+   - Next (last 3.x step): the `screens/` (workspace incl. empty/drop state,
+     layout presets and the `Actions ▾` slot; jobs; settings), their `state/`
+     atoms + hooks with mock data, and wiring the shell in `app.tsx` (replacing
+     the hello-world screen and updating the e2e test).
 4. ⏳ Bundle `ffmpeg`/`ffprobe` binaries per platform (extraResources), invoked from main
 5. ⏳ Real application API (jobs) callable from the renderer
 6. ⏳ Implement real actions
@@ -216,7 +221,7 @@ src/renderer/components/
   ui/        Generic building blocks. App-agnostic: MUST NOT import domain types,
              state, or the app API. Could in principle be extracted as a design system.
              e.g. button, checkbox, radio-button, select (headless-ui Listbox), input,
-             textarea, tooltip, modal, card, tag, code, execution-log, progress-bar,
+             textarea, tooltip, modal, card, tag, code, kbd, execution-log, progress-bar,
              badge, stepper, filter-chip, volume-bar, time-bar, empty-state, spinner,
              file-info (file name + details formatted from a structured FileDescriptor
              — THE way files are labeled anywhere in the app; extend the descriptor,
@@ -373,8 +378,8 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   prejoined strings) and owns the field→formatter mapping, the canonical field order,
   and the `·` joining — so the same data can never render differently in two places.
   The formatters themselves are pure functions in `@shared/utils/format`, one file
-  per data kind (`formatDuration(duration: Seconds | undefined): string`, `''` for
-  `undefined`) — add new formatters there, never inline in a component. When
+  per data kind (`formatMediaDuration(duration: Seconds | undefined): string`, `''`
+  for `undefined`) — add new formatters there, never inline in a component. When
   rendering/formatting code would be repeated across components, extract it into a
   smaller shared component like that instead of duplicating it.
 - Design tokens live in `src/renderer/assets/main.css` (`@theme` + `.dark` override).
@@ -394,3 +399,33 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
 - ffmpeg build variant (GPL full-codec vs LGPL) and per-platform binary sourcing — step 4.
 - CI workflow (lint + typecheck + test on push) — once a remote exists.
 - Runtime validation of IPC payloads (e.g. zod) — before real file operations.
+- **Generic `ui/Table<T>` (owner-preferred design, deliberately deferred).** Today the
+  only table is `shared/cue-table`, which styles a raw `<table>` inline; wrapping it now
+  would be over-engineering. Once the app accumulates several tables, refactor them onto
+  a config-driven generic `components/ui` table (a pattern the owner has used
+  effectively across large projects):
+  - `Table<T>` accepts `items: readonly T[]` plus a `columns` array of column
+    definitions; each column declares its `label: ReactNode`, a `Renderer` component
+    (`FC<{ item: T; rowIndex: number }>`) that renders the cell from the typed item,
+    and optionally a `sorter(a: T, b: T): number` (column is sortable when present).
+  - Column options grow as needed — e.g. `tooltip: string`, always presented the same
+    standard way (info icon + popup).
+  - Table-level props: `getRowKey({ item, rowIndex }): string` for React keys, the
+    default sort column + direction (`'asc' | 'desc'`), and more as needed.
+  - Generic components can't use `FC` — follow the generic-arrow exception in
+    CODING_STANDARDS (like `Select<T>`).
+- **Overlap warnings must become context-aware with the merge-subtitles action.**
+  `CueTable`'s `warnOverlaps` is deliberately parent-controlled: for normal tracks,
+  overlaps are accidents (global "Warn on overlapping cues" setting, default on).
+  Reminder of the merge semantics: "bilingual" means ONE output track whose cues STACK
+  both languages' text (subtitletools-style), so both are visible at once regardless of
+  the player's multi-track support — the merged RESULT is therefore a normal track
+  where overlaps are accidents again and the standard warning applies. The systematic,
+  EXPECTED overlaps happen in the merge-EDITING view, where the two source tracks' cues
+  are listed together (interleaved by time) for pairing/reconciling — there, nearly
+  every adjacent row pair overlaps and the naive previous-row check would tint the
+  whole table. For that view: (a) add a per-panel toggle (icon/flag in
+  `panel-subtitle`'s header, seeded by the global setting, overridable per session),
+  and (b) make detection per-source — `SubtitleCue` grows a source/track field then,
+  and a cue only warns against the previous cue of the SAME source. The component API
+  stays as-is; only the caller's policy and the cue data evolve.

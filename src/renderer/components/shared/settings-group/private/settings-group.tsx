@@ -1,0 +1,73 @@
+import type { FC, ReactNode } from 'react';
+
+/** Props for {@link SettingsRow}. */
+export type SettingsRowProps = {
+  /**
+   * The setting's name, in the fixed-width label column. A plain string, or
+   * text mixed with `ui/kbd` for an inline shortcut (e.g. `Short jump
+   * (<Kbd>←</Kbd>/<Kbd>→</Kbd>)`).
+   */
+  label: ReactNode;
+  /** Muted explanation shown after the control (units, scope, caveats). */
+  hint?: string;
+  /** The setting's control(s): select, input, checkbox, radio group, …. */
+  children: ReactNode;
+};
+
+/**
+ * One labeled row inside a {@link SettingsGroup}: fixed-width label, the
+ * control, and an optional trailing hint.
+ *
+ * @param props - {@link SettingsRowProps}.
+ * @returns The rendered row.
+ */
+export const SettingsRow: FC<SettingsRowProps> = ({
+  label,
+  hint,
+  children,
+}) => {
+  return (
+    <div className="flex min-h-8 items-center gap-2.5">
+      <span className="w-44 flex-none text-xs text-ink-soft">{label}</span>
+      {children}
+      {hint && <span className="text-[11px] text-ink-soft">{hint}</span>}
+    </div>
+  );
+};
+
+/** Props for {@link SettingsGroup}. */
+export type SettingsGroupProps = {
+  /** The section heading (e.g. `Playback`, `Files & output`). */
+  title: string;
+  /** The section's {@link SettingsRow}s. */
+  children: ReactNode;
+};
+
+/**
+ * One titled section of the Settings screen, stacking {@link SettingsRow}s.
+ * Purely presentational — the screen provides the controls and their state.
+ *
+ * @param props - {@link SettingsGroupProps}.
+ * @returns The rendered section.
+ * @example
+ * ```tsx
+ * <SettingsGroup title="Playback">
+ *   <SettingsRow
+ *     label={<>Short jump (<Kbd>←</Kbd>/<Kbd>→</Kbd>)</>}
+ *     hint="seconds"
+ *   >
+ *     <Input size="sm" className="w-16" value={jump} onChange={setJump} />
+ *   </SettingsRow>
+ * </SettingsGroup>
+ * ```
+ */
+export const SettingsGroup: FC<SettingsGroupProps> = ({ title, children }) => {
+  return (
+    <section className="flex flex-col gap-1.5 border-b border-line-soft pb-4">
+      <h3 className="mb-1 text-xs font-semibold tracking-wider text-ink uppercase">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+};

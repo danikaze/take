@@ -1,14 +1,16 @@
 import { clsx } from 'clsx';
 import type { FC, PointerEvent } from 'react';
 
+import type { Milliseconds } from '@shared/types';
+
 /** Props for {@link TimeBar}. */
 export type TimeBarProps = {
-  /** Total media duration, in milliseconds. */
-  durationMs: number;
-  /** Current playback position, in milliseconds. */
-  currentMs: number;
+  /** Total media duration. */
+  duration: Milliseconds;
+  /** Current playback position. */
+  current: Milliseconds;
   /** Called with the target position while clicking/dragging along the bar. */
-  onSeek?: (ms: number) => void;
+  onSeek?: (position: Milliseconds) => void;
   /** Disables seeking and dims the bar. */
   disabled?: boolean;
   /** Extra classes merged after the built-in ones. */
@@ -23,22 +25,18 @@ export type TimeBarProps = {
  * @returns The rendered seek bar.
  * @example
  * ```tsx
- * <TimeBar
- *   durationMs={duration}
- *   currentMs={position}
- *   onSeek={(ms) => player.seekTo(ms)}
- * />
+ * <TimeBar duration={duration} current={position} onSeek={seekTo} />
  * ```
  */
 export const TimeBar: FC<TimeBarProps> = ({
-  durationMs,
-  currentMs,
+  duration,
+  current,
   onSeek,
   disabled,
   className,
 }) => {
   const fraction =
-    durationMs > 0 ? Math.min(1, Math.max(0, currentMs / durationMs)) : 0;
+    duration > 0 ? Math.min(1, Math.max(0, current / duration)) : 0;
   const percent = `${fraction * 100}%`;
 
   /**
@@ -48,15 +46,14 @@ export const TimeBar: FC<TimeBarProps> = ({
    * @param event - The pointer event on the bar element.
    */
   const seekFromEvent = (event: PointerEvent<HTMLDivElement>): void => {
-    if (!onSeek || disabled || durationMs <= 0) {
-      return;
-    }
+    if (!onSeek || disabled || duration <= 0) return;
+
     const rect = event.currentTarget.getBoundingClientRect();
     const ratio = Math.min(
       1,
       Math.max(0, (event.clientX - rect.left) / rect.width)
     );
-    onSeek(Math.round(ratio * durationMs));
+    onSeek(ratio * duration);
   };
 
   return (
@@ -64,8 +61,8 @@ export const TimeBar: FC<TimeBarProps> = ({
       role="slider"
       aria-label="Seek"
       aria-valuemin={0}
-      aria-valuemax={durationMs}
-      aria-valuenow={Math.round(fraction * durationMs)}
+      aria-valuemax={duration}
+      aria-valuenow={fraction * duration}
       aria-disabled={disabled}
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);

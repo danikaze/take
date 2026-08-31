@@ -54,3 +54,18 @@
 body {
   @apply bg-app text-ink;
 }
+
+/*
+ * Tailwind 4's preflight follows the browser default (`cursor: default`) for
+ * buttons; this app wants the pointer (hand) on every clickable button so
+ * clickability is obvious. Disabled buttons keep the default cursor (or a
+ * component's own `cursor-not-allowed` utility, which wins over this base
+ * rule). Non-`<button>` clickables (table rows, sliders, …) still opt in
+ * with `cursor-pointer` themselves.
+ */
+@layer base {
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}

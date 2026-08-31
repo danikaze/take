@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  formatBitrate,
+  formatCueCount,
+  formatFileSize,
+  formatFrameRate,
+  formatJobDuration,
+  formatMediaDuration,
+  formatSecondsBrief,
+  formatTimecode,
+  formatResolution,
+  formatSampleRate,
+} from '@shared/utils/format';
+
+describe('formatMediaDuration', () => {
+  it('formats minutes and seconds below one hour', () => {
+    expect(formatMediaDuration(59)).toBe('0:59');
+    expect(formatMediaDuration(1452)).toBe('24:12');
+  });
+
+  it('adds the hours part from one hour up', () => {
+    expect(formatMediaDuration(3600)).toBe('1:00:00');
+    expect(formatMediaDuration(7345)).toBe('2:02:25');
+  });
+
+  it('returns the empty string for undefined', () => {
+    expect(formatMediaDuration(undefined)).toBe('');
+  });
+});
+
+describe('formatFileSize', () => {
+  it('picks the unit and rounds (whole from 10 up, one decimal below)', () => {
+    expect(formatFileSize(0)).toBe('0 B');
+    expect(formatFileSize(720)).toBe('720 B');
+    expect(formatFileSize(46387)).toBe('45 KB');
+    expect(formatFileSize(373293056)).toBe('356 MB');
+    expect(formatFileSize(1503238554)).toBe('1.4 GB');
+  });
+
+  it('returns the empty string for undefined', () => {
+    expect(formatFileSize(undefined)).toBe('');
+  });
+});
+
+describe('formatResolution', () => {
+  it('joins width and height with ×', () => {
+    expect(formatResolution([1920, 1080])).toBe('1920×1080');
+  });
+
+  it('returns the empty string for undefined', () => {
+    expect(formatResolution(undefined)).toBe('');
+  });
+});
+
+describe('formatFrameRate', () => {
+  it('appends the fps unit', () => {
+    expect(formatFrameRate(23.976)).toBe('23.976 fps');
+  });
+
+  it('returns the empty string for undefined', () => {
+    expect(formatFrameRate(undefined)).toBe('');
+  });
+});
+
+describe('formatSampleRate', () => {
+  it('converts hertz to kHz', () => {
+    expect(formatSampleRate(48000)).toBe('48 kHz');
+    expect(formatSampleRate(44100)).toBe('44.1 kHz');
+  });
+
+  it('returns the empty string for undefined', () => {
+    expect(formatSampleRate(undefined)).toBe('');
+  });
+});
+
+describe('formatBitrate', () => {
+  it('uses kb/s below 1 Mb/s and Mb/s above', () => {
+    expect(formatBitrate(192000)).toBe('192 kb/s');
+    expect(formatBitrate(320000)).toBe('320 kb/s');
+    expect(formatBitrate(1500000)).toBe('1.5 Mb/s');
+  });
+
+  it('returns the empty string for undefined', () => {
+    expect(formatBitrate(undefined)).toBe('');
+  });
+});
+
+describe('formatCueCount', () => {
+  it('pluralizes the unit', () => {
+    expect(formatCueCount(1)).toBe('1 cue');
+    expect(formatCueCount(498)).toBe('498 cues');
+  });
+
+  it('returns the empty string for undefined', () => {
+    expect(formatCueCount(undefined)).toBe('');
+  });
+});
+
+describe('formatTimecode', () => {
+  it('formats with millisecond precision', () => {
+    expect(formatTimecode(261.3)).toBe('00:04:21.300');
+    expect(formatTimecode(1452.4)).toBe('00:24:12.400');
+    expect(formatTimecode(0)).toBe('00:00:00.000');
+    expect(formatTimecode(3723.056)).toBe('01:02:03.056');
+  });
+
+  it('returns the empty string for undefined', () => {
+    expect(formatTimecode(undefined)).toBe('');
+  });
+});
+
+describe('formatSecondsBrief', () => {
+  it('trims trailing zeros and float noise', () => {
+    expect(formatSecondsBrief(2.1)).toBe('2.1s');
+    expect(formatSecondsBrief(1.8000000000000114)).toBe('1.8s');
+    expect(formatSecondsBrief(3)).toBe('3s');
+    expect(formatSecondsBrief(0.55)).toBe('0.55s');
+  });
+
+  it('returns the empty string for undefined', () => {
+    expect(formatSecondsBrief(undefined)).toBe('');
+  });
+});
+
+describe('formatJobDuration', () => {
+  it('formats seconds with up to two decimals below one minute', () => {
+    expect(formatJobDuration(2.1)).toBe('2.1s');
+    expect(formatJobDuration(1.8000000000000114)).toBe('1.8s');
+    expect(formatJobDuration(45)).toBe('45s');
+  });
+
+  it('formats minutes plus the remaining seconds from one minute up', () => {
+    expect(formatJobDuration(60)).toBe('1m:0s');
+    expect(formatJobDuration(90)).toBe('1m:30s');
+    expect(formatJobDuration(305)).toBe('5m:5s');
+    expect(formatJobDuration(90.5)).toBe('1m:30.5s');
+  });
+
+  it('returns the empty string for undefined', () => {
+    expect(formatJobDuration(undefined)).toBe('');
+  });
+});

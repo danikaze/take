@@ -19,7 +19,7 @@ export const FileLoaded: Story = {
     file: {
       name: 'sample.mkv',
       container: 'mkv',
-      duration: 1452,
+      duration: 1_452_000,
       size: 373293056,
     },
     onOpenMedia: () => undefined,

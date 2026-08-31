@@ -15,7 +15,7 @@ export const AllDetails: Story = {
     file: {
       name: 'sample.mkv',
       container: 'mkv',
-      duration: 1452,
+      duration: 1_452_000,
       size: 373293056,
     },
   },
@@ -33,11 +33,11 @@ export const Formats: Story = {
         file={{
           name: 'movie.mkv',
           container: 'matroska',
-          duration: 7345,
+          duration: 7_345_000,
           size: 1503238554,
         }}
       />
-      <FileInfo file={{ name: 'clip.mp4', duration: 59, size: 46387 }} />
+      <FileInfo file={{ name: 'clip.mp4', duration: 59_000, size: 46387 }} />
       <FileInfo file={{ name: 'subs.srt', size: 720 }} />
       <FileInfo
         file={{ name: 'in-a-status-bar.mkv', size: 373293056 }}

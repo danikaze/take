@@ -101,7 +101,7 @@ export const Select = <T extends string = string>({
       </ListboxButton>
       <ListboxOptions
         anchor="bottom start"
-        className="z-50 w-(--button-width) rounded-md border border-line bg-panel p-1 shadow-lg [--anchor-gap:4px] focus:outline-none"
+        className="z-50 w-max min-w-(--button-width) rounded-md border border-line bg-panel p-1 shadow-lg [--anchor-gap:4px] focus:outline-none"
       >
         {options.map((option) => (
           <ListboxOption
@@ -109,7 +109,7 @@ export const Select = <T extends string = string>({
             value={option.value}
             disabled={option.disabled}
             className={clsx(
-              'cursor-pointer rounded px-2 py-1 text-sm text-ink',
+              'cursor-pointer rounded px-2 py-1 text-sm whitespace-nowrap text-ink',
               'data-focus:bg-accent-soft data-selected:font-semibold',
               'data-disabled:cursor-not-allowed data-disabled:opacity-40'
             )}
