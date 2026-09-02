@@ -1,9 +1,5 @@
 import type { FC, ReactNode } from 'react';
 
-import type {
-  AudioStreamDescriptor,
-  SubtitleStreamDescriptor,
-} from '@renderer/components/shared/stream-list-item';
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
 import {
@@ -17,6 +13,10 @@ import {
 import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { TimeBar } from '@renderer/components/ui/time-bar';
 import { VolumeBar } from '@renderer/components/ui/volume-bar';
+import type {
+  AudioStreamDescriptor,
+  SubtitleStreamDescriptor,
+} from '@renderer/shared/media';
 import type { Milliseconds } from '@shared/types';
 import { formatTimecode } from '@shared/utils/format';
 

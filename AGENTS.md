@@ -35,20 +35,23 @@ subtitle synchronization (global delay, per-line time/duration edits).
      colocated stories.
    - 3.3 ✅ `components/shared` complete: app-shell bars (`app-top-bar`,
      `app-nav-bar`, `app-status-bar`), the streams panel (`stream-list-item` +
-     `panel-streams` — `stream-list-item` defines the presentational
-     `StreamDescriptor` union, the mock-UI stand-in for the ffprobe types arriving
-     in step 5), the preview (`panel-video`: track selects, overlay, transport),
-     the subtitle editing set (`cue-table` — defines `SubtitleCue`, rows carry
-     full-list indices so filtered views keep numbering — `timeline`,
-     `panel-subtitle`; cue TEXT editing only, time editing arrives with the sync
-     action), `job-card` (factory shell + per-type bodies in its `private/`,
-     defines the presentational `Job` union), and `settings-group` +
-     `settings-row`. jotai is installed with the navigation atom
-     (`state/navigation.ts` — see "State management" below).
-   - Next (last 3.x step): the `screens/` (workspace incl. empty/drop state,
-     layout presets and the `Actions ▾` slot; jobs; settings), their `state/`
-     atoms + hooks with mock data, and wiring the shell in `app.tsx` (replacing
-     the hello-world screen and updating the e2e test).
+     `panel-streams`), the preview (`panel-video`: track selects, overlay,
+     transport), the subtitle editing set (`cue-table` — rows carry full-list
+     indices so filtered views keep numbering — `timeline`, `panel-subtitle`;
+     cue TEXT editing only, time editing arrives with the sync action),
+     `job-card` (factory shell + per-type bodies in its `private/`), and
+     `settings-group` + `settings-row`.
+   - 3.4 ✅ Domain data types (`FileDescriptor`, `StreamDescriptor`,
+     `SubtitleCue`, `Job`) hoisted out of the components that first defined
+     them into `src/renderer/shared` (`media/`, `jobs/`) — the mock-UI
+     stand-ins for the ffprobe/jobs contract types arriving in step 5 — and
+     the `state/` domains implemented with mock data (`workspace`,
+     `subtitle-editing`, `jobs`, `settings`, next to the earlier
+     `navigation`) — see "State management" below.
+   - Next (last 3.x step): `src/renderer/screens/` (workspace incl. empty/drop
+     state, layout presets and the `Actions ▾` slot; jobs; settings) consuming
+     the state hooks, and wiring the shell in `app.tsx` (replacing the
+     hello-world screen and updating the e2e test).
 4. ⏳ Bundle `ffmpeg`/`ffprobe` binaries per platform (extraResources), invoked from main
 5. ⏳ Real application API (jobs) callable from the renderer
 6. ⏳ Implement real actions
@@ -294,15 +297,46 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
 
 ### State management — jotai (decided)
 
-- Atoms live in `src/renderer/state/`, grouped per domain (jobs, workspace/streams,
-  subtitle-editing, settings). Components never import atoms directly: each domain
-  exposes custom hooks (`useJobs()`, `useJob(id)`, `useStreams()`, `useSetting(key)`, …).
+- Atoms live in `src/renderer/state/`, one file per domain — `workspace.ts`
+  (loaded media, streams panel, layout preset, playback), `subtitle-editing.ts`
+  (cue edits, selection/search, timeline window), `jobs.ts`, `settings.ts`,
+  `navigation.ts` — plus `state/private/` for fixtures, job factories, the
+  fake job runner, and atoms two domains share. Components never import atoms
+  directly: each domain exposes custom hooks (`useLoadedMedia()`,
+  `useStreamsPanel()`, `usePlayback()`, `useLayoutPreset()`,
+  `useSubtitleEditing()`, `useTimeline()`, `useSubtitleOverlayText()`,
+  `useJobIds()`, `useJob(id)`, `useJobsSummary()`, `useJobActions()`,
+  `useSetting(key)`, `useThemeClass()`, `useNavigation()`).
 - Only `screens/` (and their `private/` children) may use those hooks; `shared/` and `ui/`
   are props-only (see layers above).
+- **Minimal writable state; everything else derives.** Source-of-truth atoms
+  are only: the pristine loaded media (nothing writes into it after load),
+  the job list, the cue-edit overlay, the per-key settings, and irreducible
+  UI state (selection, filter, search, layout, playback position/volume,
+  timeline zoom). Streams-panel rows, staged marks, edited cues, overlay
+  text, badge counts, … are derived atoms (memoized selectors, no storage).
+- **Staged stream changes ARE the pending jobs (decided).** There is no
+  separate "staged changes" store: staging a removal/addition enqueues a
+  pending remove/add-stream job, and the workspace DERIVES the panel's
+  staged marks from the active jobs. Run-to-done or Discard on the Jobs
+  screen clears the marks automatically — nothing to keep in sync.
+- **Unapplied cue edits are an overlay, not a mutated copy (decided).**
+  `cueEditsAtom` holds, per stream, a global offset + per-cue text overrides;
+  the edited cue list derives as pristine ⊕ overlay, so the diff IS the
+  state. "Save as stream" converts the overlay into a pending add-stream job
+  (work-in-progress becomes a declared intent owned by the jobs domain).
 - Why jotai over React context: job progress events arrive over IPC several times per
   second; context would re-render every consumer under the provider, while per-job atoms
-  (`atomFamily(jobId)`) re-render only the affected card. IPC event listeners write to
-  atoms through the jotai store from outside React.
+  (`atomFamily(jobId)` derived from the list) re-render only the affected card. IPC event
+  listeners write to atoms through the jotai store from outside React.
+- **The app uses jotai's default store — never add a `<Provider>`.** The mock
+  job runner and playback ticker (`state/private/`) write atoms via
+  `getDefaultStore()` from outside React, exactly the shape of the step-5 IPC
+  listeners; a Provider would split them from the components' store.
+- Settings persist for real: one `atomWithStorage` per key
+  (`localStorage`, `settings.<key>`), and `useThemeClass()` (called once by
+  the shell) toggles the `dark` class on the document root — the same
+  mechanism as Storybook's theme toolbar.
 - React context is not used for app state (only where a library mandates a provider).
 - **Navigation is an atom, not a router (decided).** No react-router: a packaged Electron
   app has no meaningful URL (deep links, history chrome and `file://`-vs-`HashRouter`
@@ -317,7 +351,11 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   so a `shared` component that needs a state-layer type declares its own structurally
   identical copy with a cross-reference comment (e.g. `AppNavBarScreen` mirrors
   `ScreenName`); structural typing joins them at the shell/screens layer. Don't relax
-  the rule for this — the duplication is the cheaper coupling.
+  the rule for this — the duplication is the cheaper coupling. Domain DATA
+  types need no mirror since they live in `src/renderer/shared` (importable
+  by components and state alike); only view-state unions get mirrored, and
+  the state side mirrors the component (`state/workspace.ts`'s `StreamFilter`
+  mirrors `panel-streams`', `WorkspaceStreamItem` mirrors `PanelStreamsItem`).
 
 ## Product principles (apply to all future actions)
 

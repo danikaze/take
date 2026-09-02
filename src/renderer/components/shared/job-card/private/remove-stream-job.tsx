@@ -1,6 +1,6 @@
 import type { FC } from 'react';
 
-import type { RemoveStreamJob } from './job-types';
+import type { RemoveStreamJob } from '@renderer/shared/jobs';
 
 /**
  * Body line of a remove-stream job card: source (minus the stream) →

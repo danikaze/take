@@ -1,9 +1,7 @@
 import type { FC } from 'react';
 
-import {
-  FileInfo,
-  type FileDescriptor,
-} from '@renderer/components/ui/file-info';
+import { FileInfo } from '@renderer/components/ui/file-info';
+import type { FileDescriptor } from '@renderer/shared/media';
 
 /** Props for {@link AppStatusBar}. */
 export type AppStatusBarProps = {

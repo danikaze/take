@@ -14,11 +14,11 @@ import {
 } from '@renderer/components/ui/icons';
 import { ProgressBar } from '@renderer/components/ui/progress-bar';
 import { Tag } from '@renderer/components/ui/tag';
+import type { Job } from '@renderer/shared/jobs';
 import { formatJobDuration } from '@shared/utils/format';
 
 import { AddStreamJobBody } from './add-stream-job';
 import { ExtractStreamJobBody } from './extract-stream-job';
-import type { Job } from './job-types';
 import { RemoveStreamJobBody } from './remove-stream-job';
 
 /** Props for {@link JobCard}. */

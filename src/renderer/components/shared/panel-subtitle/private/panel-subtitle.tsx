@@ -1,14 +1,14 @@
 import type { FC } from 'react';
 
-import {
-  CueTable,
-  type SubtitleCue,
-} from '@renderer/components/shared/cue-table';
-import type { SubtitleStreamDescriptor } from '@renderer/components/shared/stream-list-item';
+import { CueTable } from '@renderer/components/shared/cue-table';
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
 import { Input } from '@renderer/components/ui/input';
 import { Textarea } from '@renderer/components/ui/textarea';
+import type {
+  SubtitleCue,
+  SubtitleStreamDescriptor,
+} from '@renderer/shared/media';
 import type { Milliseconds } from '@shared/types';
 import { formatSecondsBrief, formatTimecode } from '@shared/utils/format';
 
@@ -131,13 +131,13 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
           {selectedCue && selectedIndex !== undefined ? (
             <>
               <div className="flex flex-none flex-col gap-1 font-mono text-[11px] text-ink-soft">
-                <span>Start {formatTimecode(selectedCue.start * 1000)}</span>
-                <span>
-                  End&nbsp;&nbsp; {formatTimecode(selectedCue.end * 1000)}
-                </span>
+                <span>Start {formatTimecode(selectedCue.start)}</span>
+                <span>End&nbsp;&nbsp; {formatTimecode(selectedCue.end)}</span>
                 <span>
                   Duration{' '}
-                  {formatSecondsBrief(selectedCue.end - selectedCue.start)}
+                  {formatSecondsBrief(
+                    (selectedCue.end - selectedCue.start) / 1000
+                  )}
                 </span>
               </div>
               <Textarea

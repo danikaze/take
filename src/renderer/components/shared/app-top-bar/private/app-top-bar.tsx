@@ -1,11 +1,9 @@
 import type { FC } from 'react';
 
 import { Button } from '@renderer/components/ui/button';
-import {
-  FileInfo,
-  type FileDescriptor,
-} from '@renderer/components/ui/file-info';
+import { FileInfo } from '@renderer/components/ui/file-info';
 import { CloseIcon, OpenMediaIcon } from '@renderer/components/ui/icons';
+import type { FileDescriptor } from '@renderer/shared/media';
 
 /** Props for {@link AppTopBar}. */
 export type AppTopBarProps = {

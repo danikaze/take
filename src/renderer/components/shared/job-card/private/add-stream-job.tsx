@@ -1,6 +1,6 @@
 import type { FC } from 'react';
 
-import type { AddStreamJob } from './job-types';
+import type { AddStreamJob } from '@renderer/shared/jobs';
 
 /**
  * Body line of an add-stream job card: added file + source → produced file.

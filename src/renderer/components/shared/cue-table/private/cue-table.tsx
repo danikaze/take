@@ -1,24 +1,8 @@
 import { clsx } from 'clsx';
 import type { FC } from 'react';
 
-import type { Milliseconds } from '@shared/types';
+import type { SubtitleCue } from '@renderer/shared/media';
 import { formatSecondsBrief, formatTimecode } from '@shared/utils/format';
-
-/**
- * One subtitle cue: a time range and its text. The presentational shape used
- * by the cue table, the timeline, and the subtitle panel — the mock-UI
- * stand-in for the parsed-subtitle types arriving with the real actions.
- * Times are milliseconds, matching the precision of `srt` and other subtitle
- * formats.
- */
-export type SubtitleCue = {
-  /** When the cue appears. */
-  start: Milliseconds;
-  /** When the cue disappears. */
-  end: Milliseconds;
-  /** The cue's text (may contain newlines). */
-  text: string;
-};
 
 /**
  * One row of the {@link CueTable}: a cue plus its index in the FULL cue list,

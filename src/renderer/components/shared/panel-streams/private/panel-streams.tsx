@@ -1,10 +1,6 @@
 import type { FC } from 'react';
 
-import {
-  StreamListItem,
-  type StreamDescriptor,
-  type StreamStagedState,
-} from '@renderer/components/shared/stream-list-item';
+import { StreamListItem } from '@renderer/components/shared/stream-list-item';
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
 import { FilterChip } from '@renderer/components/ui/filter-chip';
@@ -14,6 +10,10 @@ import {
   SubtitleStreamIcon,
   VideoStreamIcon,
 } from '@renderer/components/ui/icons';
+import type {
+  StreamDescriptor,
+  StreamStagedState,
+} from '@renderer/shared/media';
 
 /**
  * Stream-type filter of the Streams panel. `all` also reveals read-only

@@ -15,13 +15,13 @@ import {
 
 describe('formatMediaDuration', () => {
   it('formats minutes and seconds below one hour', () => {
-    expect(formatMediaDuration(59)).toBe('0:59');
-    expect(formatMediaDuration(1452)).toBe('24:12');
+    expect(formatMediaDuration(59_000)).toBe('0:59');
+    expect(formatMediaDuration(1_452_000)).toBe('24:12');
   });
 
   it('adds the hours part from one hour up', () => {
-    expect(formatMediaDuration(3600)).toBe('1:00:00');
-    expect(formatMediaDuration(7345)).toBe('2:02:25');
+    expect(formatMediaDuration(3_600_000)).toBe('1:00:00');
+    expect(formatMediaDuration(7_345_000)).toBe('2:02:25');
   });
 
   it('returns the empty string for undefined', () => {
@@ -99,10 +99,10 @@ describe('formatCueCount', () => {
 
 describe('formatTimecode', () => {
   it('formats with millisecond precision', () => {
-    expect(formatTimecode(261.3)).toBe('00:04:21.300');
-    expect(formatTimecode(1452.4)).toBe('00:24:12.400');
+    expect(formatTimecode(261_300)).toBe('00:04:21.300');
+    expect(formatTimecode(1_452_400)).toBe('00:24:12.400');
     expect(formatTimecode(0)).toBe('00:00:00.000');
-    expect(formatTimecode(3723.056)).toBe('01:02:03.056');
+    expect(formatTimecode(3_723_056)).toBe('01:02:03.056');
   });
 
   it('returns the empty string for undefined', () => {

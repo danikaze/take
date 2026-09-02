@@ -1,14 +1,19 @@
-import type { StreamDescriptor } from '@renderer/components/shared/stream-list-item';
-import type { FileDescriptor } from '@renderer/components/ui/file-info';
+import type { FileDescriptor, StreamDescriptor } from '@renderer/shared/media';
 import type { Seconds } from '@shared/types';
+
+/**
+ * Renderer-wide job data types: the background ffmpeg operations the Jobs
+ * screen renders and the `state/jobs` atoms hold. Mock-UI stand-ins for the
+ * real jobs API contract arriving in roadmap step 5; they live in
+ * `src/renderer/shared` (not `src/shared`) until that contract exists.
+ */
 
 /** Lifecycle state of a job (matches the `Tag` status variants). */
 export type JobStatus = 'pending' | 'queued' | 'running' | 'done' | 'failed';
 
 /**
  * Fields common to every {@link Job} variant. Each variant adds its `type`
- * discriminant plus the typed inputs of that operation. Mock-UI stand-in for
- * the real jobs API types (roadmap step 5).
+ * discriminant plus the typed inputs of that operation.
  */
 type JobBase = {
   /** Unique job id. */
@@ -64,8 +69,10 @@ export type RemoveStreamJob = JobBase & {
 };
 
 /**
- * A background ffmpeg operation, discriminated on `type`. The {@link import('./job-card').JobCard}
- * factory switches on it to render the matching per-type body and actions.
+ * A background ffmpeg operation, discriminated on `type`. The `JobCard`
+ * factory switches on it to render the matching per-type body and actions,
+ * and pending jobs double as the workspace's staged stream changes (see
+ * "State management" in AGENTS.md).
  */
 export type Job = ExtractStreamJob | AddStreamJob | RemoveStreamJob;
 

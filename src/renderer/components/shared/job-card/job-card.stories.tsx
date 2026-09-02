@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import { JobCard, type Job } from './index';
+import type { Job } from '@renderer/shared/jobs';
+
+import { JobCard } from './index';
 
 const meta = {
   title: 'shared/JobCard',

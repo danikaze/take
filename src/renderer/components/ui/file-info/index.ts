@@ -1,2 +1,2 @@
 export { FileInfo } from './private/file-info';
-export type { FileDescriptor, FileInfoProps } from './private/file-info';
+export type { FileInfoProps } from './private/file-info';

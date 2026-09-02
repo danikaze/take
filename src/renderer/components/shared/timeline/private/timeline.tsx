@@ -1,9 +1,9 @@
 import { clsx } from 'clsx';
 import type { FC } from 'react';
 
-import type { SubtitleCue } from '@renderer/components/shared/cue-table';
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
+import type { SubtitleCue } from '@renderer/shared/media';
 import type { Milliseconds } from '@shared/types';
 import { formatTimecode } from '@shared/utils/format';
 
