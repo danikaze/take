@@ -4,7 +4,7 @@ import { atom, useAtom } from 'jotai';
  * Names of the app's top-level screens (one entry per component in
  * `src/renderer/screens/`, navigated via the nav rail).
  */
-export type ScreenName = 'workspace' | 'jobs' | 'settings';
+export type ScreenName = 'workspace' | 'jobs' | 'settings' | 'about';
 
 /**
  * Base shape of the navigation state. Every screen's `ActiveScreen` variant
@@ -38,6 +38,15 @@ export type SettingsActiveScreen = ActiveScreenBase & {
 };
 
 /**
+ * {@link ActiveScreen} variant: the About screen. Static — no parameters
+ * expected.
+ */
+export type AboutActiveScreen = ActiveScreenBase & {
+  /** Discriminant. */
+  screen: 'about';
+};
+
+/**
  * The navigation state: which screen is active, plus that screen's
  * parameters. A discriminated union over `screen`, so narrowing is automatic:
  * `if (active.screen === 'jobs')` exposes exactly the Jobs parameters.
@@ -46,7 +55,10 @@ export type SettingsActiveScreen = ActiveScreenBase & {
  * this object IS the app's "location" — see "State management" in AGENTS.md.
  */
 export type ActiveScreen =
-  WorkspaceActiveScreen | JobsActiveScreen | SettingsActiveScreen;
+  | WorkspaceActiveScreen
+  | JobsActiveScreen
+  | SettingsActiveScreen
+  | AboutActiveScreen;
 
 /**
  * The single source of truth for navigation. Module-private: components go

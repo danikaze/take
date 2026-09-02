@@ -48,10 +48,18 @@ subtitle synchronization (global delay, per-line time/duration edits).
      the `state/` domains implemented with mock data (`workspace`,
      `subtitle-editing`, `jobs`, `settings`, next to the earlier
      `navigation`) — see "State management" below.
-   - Next (last 3.x step): `src/renderer/screens/` (workspace incl. empty/drop
-     state, layout presets and the `Actions ▾` slot; jobs; settings) consuming
-     the state hooks, and wiring the shell in `app.tsx` (replacing the
-     hello-world screen and updating the e2e test).
+   - 3.5 ✅ App shell + placeholder screens: `src/renderer/screens/`
+     scaffolded (workspace, jobs, settings, about — placeholder content only) and
+     `app.tsx` replaced the hello-world screen with the shell — top bar
+     (file chip, `Open media…` → demo load), nav rail (navigation atom +
+     jobs badge), status bar (file summary + jobs status via the new
+     `formatJobsStatus` formatter) around the active screen. The e2e test
+     now smoke-tests the shell + navigation and drives the IPC round-trip
+     directly through `window.appApi` (no UI calls the API until step 5).
+   - Next (finishes step 3): fill each screen IN ITS OWN COMMIT, consuming
+     the state hooks — workspace (empty/drop state, layout presets, the
+     `Actions ▾` slot), jobs, settings, about (static: identity + version,
+     runtime build info via `getAppInfo`, links via the system browser).
 4. ⏳ Bundle `ffmpeg`/`ffprobe` binaries per platform (extraResources), invoked from main
 5. ⏳ Real application API (jobs) callable from the renderer
 6. ⏳ Implement real actions
@@ -163,7 +171,7 @@ src/
               components/ and state/ — plus the screens that join them:
     api.ts        Typed wrappers components call (never touch IPC directly)
     components/   ui/ · shared/ — see "UI architecture" below
-    screens/      One component per screen (workspace, jobs, settings). Screens
+    screens/      One component per screen (workspace, jobs, settings, about). Screens
                   are components too, but sit directly under renderer/ (NOT in
                   components/): they are not building blocks — they control
                   logic, consuming the state/ hooks and the app API and
@@ -261,7 +269,8 @@ src/renderer/
              panel-streams, stream-list-item, timeline, cue-table, job-card (+ per-type
              cards, see factory below), settings-group, app-top-bar, app-nav-bar,
              app-status-bar
- screens/    One component per screen: workspace-screen, jobs-screen, settings-screen.
+ screens/    One component per screen: workspace-screen, jobs-screen, settings-screen,
+             about-screen (in the nav rail's bottom info slot, per the wireframe).
              Screens are components too, but live directly under renderer/ rather
              than inside components/ — they are not building blocks: they control
              logic, consuming state hooks and the app API, and compose shared/ui

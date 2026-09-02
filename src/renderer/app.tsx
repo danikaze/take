@@ -1,87 +1,67 @@
-import { useEffect, useState } from 'react';
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 
-import type { AppInfo, PingResult } from '@shared/api';
+import { AppNavBar } from '@renderer/components/shared/app-nav-bar';
+import { AppStatusBar } from '@renderer/components/shared/app-status-bar';
+import { AppTopBar } from '@renderer/components/shared/app-top-bar';
+import { AboutScreen } from '@renderer/screens/about-screen';
+import { JobsScreen } from '@renderer/screens/jobs-screen';
+import { SettingsScreen } from '@renderer/screens/settings-screen';
+import { WorkspaceScreen } from '@renderer/screens/workspace-screen';
+import { useJobsSummary } from '@renderer/state/jobs';
+import { useNavigation } from '@renderer/state/navigation';
+import type { ScreenName } from '@renderer/state/navigation';
+import { useThemeClass } from '@renderer/state/settings';
+import { useLoadedMedia } from '@renderer/state/workspace';
+import { formatJobsStatus } from '@shared/utils/format';
 
-import { getAppInfo, ping } from './api';
+/**
+ * The active screen's view per screen name. Static JSX is fine while no
+ * screen takes parameters; a screen that grows some (see
+ * `state/navigation.ts`) graduates to a function of its `ActiveScreen`
+ * variant.
+ */
+const SCREEN_VIEWS: Record<ScreenName, ReactNode> = {
+  workspace: <WorkspaceScreen />,
+  jobs: <JobsScreen />,
+  settings: <SettingsScreen />,
+  about: <AboutScreen />,
+};
 
+/**
+ * The app shell: top bar (loaded-file chip, Open media…), nav rail, status
+ * bar, and the active screen between them. Screen switching is the
+ * navigation atom (no router — see AGENTS.md "State management").
+ *
+ * @returns The rendered app.
+ */
 const App: FC = () => {
-  const [info, setInfo] = useState<AppInfo | null>(null);
-  const [message, setMessage] = useState('Hello from the renderer!');
-  const [pong, setPong] = useState<PingResult | null>(null);
-
-  useEffect(() => {
-    getAppInfo().then(setInfo).catch(console.error);
-  }, []);
-
-  const sendPing = (): void => {
-    ping(message).then(setPong).catch(console.error);
-  };
+  useThemeClass();
+  const { activeScreen, navigate } = useNavigation();
+  const { media, loadDemoMedia, closeFile } = useLoadedMedia();
+  const { badgeCount, runningCount, pendingCount } = useJobsSummary();
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-8 bg-slate-950 p-8 text-slate-100">
-      <header className="text-center">
-        <h1 className="text-3xl font-bold tracking-tight">Electron Sub App</h1>
-        <p className="mt-2 text-slate-400">
-          Hello world — boilerplate is up and the typed IPC bridge works.
-        </p>
-      </header>
-
-      <section
-        data-testid="app-info"
-        className="w-full max-w-md rounded-xl border border-slate-800 bg-slate-900 p-6"
-      >
-        <h2 className="mb-4 text-sm font-semibold tracking-widest text-slate-400 uppercase">
-          App info (from the main process)
-        </h2>
-        {info ? (
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-            <dt className="text-slate-400">App version</dt>
-            <dd className="text-right font-mono">{info.appVersion}</dd>
-            <dt className="text-slate-400">Electron</dt>
-            <dd className="text-right font-mono">{info.electronVersion}</dd>
-            <dt className="text-slate-400">Chromium</dt>
-            <dd className="text-right font-mono">{info.chromeVersion}</dd>
-            <dt className="text-slate-400">Node.js</dt>
-            <dd className="text-right font-mono">{info.nodeVersion}</dd>
-            <dt className="text-slate-400">Platform</dt>
-            <dd className="text-right font-mono">{info.platform}</dd>
-          </dl>
-        ) : (
-          <p className="text-sm text-slate-500">Loading…</p>
-        )}
-      </section>
-
-      <section className="w-full max-w-md rounded-xl border border-slate-800 bg-slate-900 p-6">
-        <h2 className="mb-4 text-sm font-semibold tracking-widest text-slate-400 uppercase">
-          IPC round-trip
-        </h2>
-        <label className="flex flex-col gap-2">
-          <span className="text-sm text-slate-400">Message</span>
-          <input
-            data-testid="ping-input"
-            value={message}
-            onChange={(event) => setMessage(event.target.value)}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm outline-none focus:border-sky-500"
-          />
-        </label>
-        <button
-          type="button"
-          data-testid="ping-button"
-          onClick={sendPing}
-          className="mt-4 w-full rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500 active:bg-sky-700"
-        >
-          Ping the main process
-        </button>
-        {pong && (
-          <p
-            data-testid="ping-result"
-            className="mt-4 text-sm text-emerald-400"
-          >
-            Echoed “{pong.echoed}” at {pong.receivedAt}
-          </p>
-        )}
-      </section>
+    <div className="flex h-screen flex-col bg-app text-ink">
+      <AppTopBar
+        file={media?.file}
+        onOpenMedia={loadDemoMedia}
+        onCloseFile={closeFile}
+      />
+      <div className="flex min-h-0 grow">
+        <AppNavBar
+          activeScreen={activeScreen.screen}
+          onNavigate={(screen) => navigate({ screen })}
+          jobsCount={badgeCount}
+        />
+        <main className="min-w-0 grow overflow-y-auto">
+          {SCREEN_VIEWS[activeScreen.screen]}
+        </main>
+      </div>
+      <AppStatusBar
+        file={media?.file}
+        jobsStatus={formatJobsStatus(runningCount, pendingCount)}
+        onJobsClick={() => navigate({ screen: 'jobs' })}
+      />
     </div>
   );
 };

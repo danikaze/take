@@ -1,8 +1,9 @@
 import { clsx } from 'clsx';
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 
 import { Badge } from '@renderer/components/ui/badge';
 import {
+  AboutIcon,
   JobsIcon,
   SettingsIcon,
   WorkspaceIcon,
@@ -15,7 +16,7 @@ import {
  * (AGENTS.md "UI architecture"); structural typing connects the two at the
  * app shell.
  */
-export type AppNavBarScreen = 'workspace' | 'jobs' | 'settings';
+export type AppNavBarScreen = 'workspace' | 'jobs' | 'settings' | 'about';
 
 /** Props for {@link AppNavBar}. */
 export type AppNavBarProps = {
@@ -37,6 +38,7 @@ type RailEntry = {
   Icon: typeof WorkspaceIcon;
 };
 
+/** The working screens, at the rail's top. */
 const RAIL_ENTRIES: readonly RailEntry[] = [
   { screen: 'workspace', label: 'Workspace', Icon: WorkspaceIcon },
   { screen: 'jobs', label: 'Jobs', Icon: JobsIcon },
@@ -44,9 +46,18 @@ const RAIL_ENTRIES: readonly RailEntry[] = [
 ];
 
 /**
+ * The info slot at the rail's BOTTOM, away from the working screens (per the
+ * wireframe).
+ */
+const RAIL_FOOTER_ENTRIES: readonly RailEntry[] = [
+  { screen: 'about', label: 'About', Icon: AboutIcon },
+];
+
+/**
  * The vertical navigation rail on the app's left edge: one icon+label button
- * per screen, active screen marked with an accent bar, and a jobs-count badge
- * on the Jobs entry.
+ * per screen — the working screens at the top, About in the bottom info
+ * slot — with the active screen marked by an accent bar and a jobs-count
+ * badge on the Jobs entry.
  *
  * @param props - {@link AppNavBarProps}.
  * @returns The rendered nav rail.
@@ -56,31 +67,36 @@ export const AppNavBar: FC<AppNavBarProps> = ({
   onNavigate,
   jobsCount = 0,
 }) => {
+  /** Renders one rail entry as its button. */
+  const renderEntry = ({ screen, label, Icon }: RailEntry): ReactNode => {
+    const isActive = screen === activeScreen;
+    return (
+      <button
+        key={screen}
+        type="button"
+        aria-current={isActive ? 'page' : undefined}
+        onClick={() => onNavigate(screen)}
+        className={clsx(
+          'relative flex flex-col items-center gap-1 border-l-3 px-1 py-2.5 text-[11px]',
+          isActive
+            ? 'border-accent bg-app text-ink'
+            : 'border-transparent text-ink-soft hover:text-ink'
+        )}
+      >
+        <Icon size={17} />
+        {label}
+        {screen === 'jobs' && (
+          <Badge count={jobsCount} className="absolute top-1 right-3.5" />
+        )}
+      </button>
+    );
+  };
+
   return (
-    <nav className="flex w-19 flex-col gap-0.5 border-r border-line bg-panel pt-2">
-      {RAIL_ENTRIES.map(({ screen, label, Icon }) => {
-        const isActive = screen === activeScreen;
-        return (
-          <button
-            key={screen}
-            type="button"
-            aria-current={isActive ? 'page' : undefined}
-            onClick={() => onNavigate(screen)}
-            className={clsx(
-              'relative flex flex-col items-center gap-1 border-l-3 px-1 py-2.5 text-[11px]',
-              isActive
-                ? 'border-accent bg-app text-ink'
-                : 'border-transparent text-ink-soft hover:text-ink'
-            )}
-          >
-            <Icon size={17} />
-            {label}
-            {screen === 'jobs' && (
-              <Badge count={jobsCount} className="absolute top-1 right-3.5" />
-            )}
-          </button>
-        );
-      })}
+    <nav className="flex w-19 flex-col gap-0.5 border-r border-line bg-panel py-2">
+      {RAIL_ENTRIES.map(renderEntry)}
+      <span className="grow" />
+      {RAIL_FOOTER_ENTRIES.map(renderEntry)}
     </nav>
   );
 };
