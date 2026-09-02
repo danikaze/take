@@ -282,6 +282,26 @@
   .set-row .lbl { width: 220px; flex: none; }
   .set-row .hint { font-size: 11px; color: var(--ink-soft); }
 
+  /* ============ about ============ */
+  #screen-about .wrap { flex: 1; overflow: auto; padding: 16px; display: flex; align-items: center; justify-content: center; }
+  .about-card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    width: 440px; max-width: 92%; padding: 26px 26px 18px; text-align: center;
+  }
+  .about-card .logo-big { font-size: 42px; line-height: 1; }
+  .about-card h2 { margin: 8px 0 2px; }
+  .about-card .tagline { color: var(--ink-soft); margin-bottom: 14px; }
+  .about-ver { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .about-links { display: flex; justify-content: center; gap: 4px 16px; flex-wrap: wrap; margin-bottom: 16px; font-size: 12px; }
+  .about-links a { color: var(--accent); text-decoration: none; }
+  .about-links a:hover { text-decoration: underline; }
+  .about-build {
+    text-align: left; background: var(--bg); border: 1px solid var(--line-soft);
+    border-radius: 6px; padding: 8px 12px; margin-bottom: 12px; font-size: 11px;
+  }
+  .about-build .row { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+  .about-build .row span:first-child { color: var(--ink-soft); }
+
   /* ============ status bar ============ */
   .statusbar { display: flex; align-items: center; gap: 14px; padding: 4px 12px; flex: none; background: var(--panel); border-top: 1px solid var(--line); font-size: 11px; color: var(--ink-soft); }
   .statusbar .grow { flex: 1; }
@@ -325,6 +345,7 @@
     <button data-s="jobs" onclick="go('jobs')"><span class="ico">⏱</span>Jobs<span class="badge" id="jobs-badge">0</span></button>
     <button data-s="settings" onclick="go('settings')"><span class="ico">⛭</span>Settings</button>
     <span class="spacer"></span>
+    <button data-s="about" onclick="go('about')"><span class="ico">ⓘ</span>About</button>
   </nav>
 
   <!-- ======================= SCREEN: WORKSPACE ======================= -->
@@ -546,6 +567,38 @@ size=      42kB time=00:24:10.00 bitrate=   0.2kbits/s speed=1.2e+03x</pre></det
             <div class="set-row"><span class="lbl">Log verbosity</span><select><option>info</option><option>verbose</option><option>debug</option></select></div>
           </div>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= SCREEN: ABOUT ======================= -->
+  <section class="screen" id="screen-about">
+    <div class="wrap">
+      <div class="about-card">
+        <div class="logo-big">▚</div>
+        <h2>SubApp <span class="note-dot" title="About: static screen, no state. Rail entry sits at the BOTTOM of the rail (info slot), away from the working screens. Version/build values come from package.json + process.versions at runtime; ffmpeg shows the version of the RESOLVED binary (bundled, or the custom path from Settings → Advanced). Links open in the system browser (shell.openExternal) — never inside the app window. 'Copy info' copies the build block as text for bug reports.">15</span></h2>
+        <div class="tagline">Inspect, edit and remux media streams &amp; subtitles</div>
+        <div class="about-ver">
+          <span class="mono"><b>v0.4.0</b></span>
+          <span class="muted">· released 2026-08-28</span>
+          <button class="btn sm">Check for updates…</button>
+        </div>
+        <div class="about-links">
+          <a href="#" onclick="return false">Website</a>
+          <a href="#" onclick="return false">GitHub</a>
+          <a href="#" onclick="return false">Report an issue</a>
+          <a href="#" onclick="return false">Release notes</a>
+          <a href="#" onclick="return false">License (MIT)</a>
+          <a href="#" onclick="return false">Third-party licenses</a>
+        </div>
+        <div class="about-build mono">
+          <div class="row"><span>Electron</span><span>31.3.0</span></div>
+          <div class="row"><span>Chromium</span><span>126.0.6478.127</span></div>
+          <div class="row"><span>Node.js</span><span>20.15.1</span></div>
+          <div class="row"><span>ffmpeg (bundled)</span><span>7.0.1</span></div>
+        </div>
+        <button class="btn sm ghost" style="margin-bottom:10px">⧉ Copy info</button>
+        <div class="muted" style="font-size:11px">© 2026 Danikaze · free &amp; open source</div>
       </div>
     </div>
   </section>
