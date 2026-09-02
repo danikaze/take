@@ -1,0 +1,54 @@
+import { atom } from 'jotai';
+
+import type { Milliseconds } from '@shared/types';
+
+import type { CueEdits } from './cue-edits';
+
+/**
+ * The subtitle-editing domain's raw atoms. They live in `private/` (not in
+ * `subtitle-editing.ts`) because TWO domain modules need them without a
+ * cycle: `subtitle-editing.ts` builds its derivations and hooks on them, and
+ * `workspace.ts` writes them — selecting a subtitle stream targets the
+ * editor, loading/closing a file resets it.
+ */
+
+/** Default width of the timeline's visible window. */
+export const DEFAULT_TIMELINE_WINDOW: Milliseconds = 60_000;
+
+/**
+ * Index of the subtitle stream the editor panel targets — set by selecting a
+ * subtitle stream in the Streams panel. Distinct from the preview overlay's
+ * track selection (`overlaySubtitleIndexAtom` in `workspace.ts`).
+ */
+export const editedSubtitleIndexAtom = atom<number | undefined>(undefined);
+
+/**
+ * The unapplied cue modifications, per subtitle-stream index. Streams
+ * without an entry are unedited; entries are dropped when they become no-ops
+ * (see `cue-edits.ts`).
+ */
+export const cueEditsAtom = atom<ReadonlyMap<number, CueEdits>>(new Map());
+
+/**
+ * Index (into the full cue list) of the selected cue. May go stale when the
+ * cue list changes — consumers read it through the clamped derivation in
+ * `subtitle-editing.ts`.
+ */
+export const selectedCueIndexAtom = atom<number | undefined>(undefined);
+
+/** Text filter of the cue table. */
+export const cueSearchAtom = atom('');
+
+/** Width of the timeline's visible window (the zoom level). */
+export const timelineWindowDurationAtom = atom<Milliseconds>(
+  DEFAULT_TIMELINE_WINDOW
+);
+
+/** Resets the whole editing state — for the workspace's load/close actions. */
+export const resetSubtitleEditingAtom = atom(null, (_get, set) => {
+  set(editedSubtitleIndexAtom, undefined);
+  set(cueEditsAtom, new Map());
+  set(selectedCueIndexAtom, undefined);
+  set(cueSearchAtom, '');
+  set(timelineWindowDurationAtom, DEFAULT_TIMELINE_WINDOW);
+});
