@@ -1,7 +1,7 @@
 {
-  "name": "electron-sub-app",
+  "name": "electron-media-tool",
   "version": "0.1.0",
-  "description": "Desktop UI to manipulate media files (streams, audio, subtitles) through ffmpeg/ffprobe",
+  "description": "Inspect, edit and remux media streams & subtitles",
   "main": "out/main/index.js",
   "author": "danikaze",
   "license": "MIT",

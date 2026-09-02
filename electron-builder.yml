@@ -1,5 +1,9 @@
-appId: com.danielberlanga.electron-sub-app
-productName: Electron Sub App
+appId: com.danikaze.media-tool
+# productName is THE app title — the single source of truth. Baked into the
+# main bundle at build time (electron.vite.config.ts `define` →
+# src/main/build-info.ts) and reaching the UI via appApi.app.getInfo()
+# (window <title>, top bar, About screen). See AGENTS.md "App identity".
+productName: Media Tool App
 directories:
   buildResources: build
   output: dist
