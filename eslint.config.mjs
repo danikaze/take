@@ -142,14 +142,25 @@ export default tseslint.config(
         { type: 'preload', pattern: 'src/preload' },
         // src/shared — cross-process code; distinct from the renderer's
         // `shared` components layer below.
-        { type: 'shared-code', pattern: 'src/shared' },
-        { type: 'ui', pattern: 'src/renderer/components/ui' },
-        { type: 'shared', pattern: 'src/renderer/components/shared' },
-        { type: 'screens', pattern: 'src/renderer/components/screens' },
-        { type: 'state', pattern: 'src/renderer/state' },
-        // Renderer-SPECIFIC (DOM-touching) helpers only; environment-agnostic
-        // helpers live in src/shared/utils (= shared-code).
-        { type: 'utils', pattern: 'src/renderer/utils' },
+        { type: 'shared', pattern: 'src/shared' },
+        // src/renderer/shared — renderer-ONLY code shared across the
+        // renderer's big parts (components, state, screens): types,
+        // utilities, …. Today: the domain data types (media, jobs), which
+        // graduate into the real API contract in src/shared at step 5.
+        { type: 'renderer/shared', pattern: 'src/renderer/shared' },
+        {
+          type: 'renderer/components/ui',
+          pattern: 'src/renderer/components/ui',
+        },
+        {
+          type: 'renderer/components/shared',
+          pattern: 'src/renderer/components/shared',
+        },
+        {
+          type: 'renderer/screens',
+          pattern: 'src/renderer/screens',
+        },
+        { type: 'renderer/state', pattern: 'src/renderer/state' },
       ],
       'boundaries/files': [
         { category: 'renderer-api', pattern: 'src/renderer/api.ts' },
@@ -168,7 +179,7 @@ export default tseslint.config(
               allow: [
                 {
                   to: {
-                    element: { types: { anyOf: ['main', 'shared-code'] } },
+                    element: { types: { anyOf: ['main', 'shared'] } },
                   },
                 },
               ],
@@ -178,35 +189,30 @@ export default tseslint.config(
               allow: [
                 {
                   to: {
-                    element: { types: { anyOf: ['preload', 'shared-code'] } },
-                  },
-                },
-              ],
-            },
-            {
-              from: { element: { type: 'shared-code' } },
-              allow: [{ to: { element: { type: 'shared-code' } } }],
-            },
-            {
-              from: { element: { type: 'ui' } },
-              allow: [
-                {
-                  to: {
-                    element: {
-                      types: { anyOf: ['ui', 'utils', 'shared-code'] },
-                    },
+                    element: { types: { anyOf: ['preload', 'shared'] } },
                   },
                 },
               ],
             },
             {
               from: { element: { type: 'shared' } },
+              allow: [{ to: { element: { type: 'shared' } } }],
+            },
+            {
+              // Data types only by convention: ui components may consume a
+              // renderer/shared data shape (e.g. file-info's FileDescriptor)
+              // but must stay app-agnostic — no jobs/stream domain logic.
+              from: { element: { type: 'renderer/components/ui' } },
               allow: [
                 {
                   to: {
                     element: {
                       types: {
-                        anyOf: ['shared', 'ui', 'utils', 'shared-code'],
+                        anyOf: [
+                          'renderer/components/ui',
+                          'renderer/shared',
+                          'shared',
+                        ],
                       },
                     },
                   },
@@ -214,18 +220,49 @@ export default tseslint.config(
               ],
             },
             {
-              from: { element: { type: 'screens' } },
+              from: { element: { type: 'renderer/components/shared' } },
               allow: [
                 {
                   to: {
                     element: {
                       types: {
                         anyOf: [
-                          'ui',
+                          'renderer/components/shared',
+                          'renderer/components/ui',
+                          'renderer/shared',
                           'shared',
-                          'state',
-                          'utils',
-                          'shared-code',
+                        ],
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+            {
+              from: { element: { type: 'renderer/shared' } },
+              allow: [
+                {
+                  to: {
+                    element: {
+                      types: { anyOf: ['renderer/shared', 'shared'] },
+                    },
+                  },
+                },
+              ],
+            },
+            {
+              from: { element: { type: 'renderer/screens' } },
+              allow: [
+                {
+                  to: {
+                    element: {
+                      types: {
+                        anyOf: [
+                          'renderer/components/ui',
+                          'renderer/components/shared',
+                          'renderer/state',
+                          'renderer/shared',
+                          'shared',
                         ],
                       },
                     },
@@ -235,21 +272,15 @@ export default tseslint.config(
               ],
             },
             {
-              from: { element: { type: 'utils' } },
+              from: { element: { type: 'renderer/state' } },
               allow: [
                 {
                   to: {
-                    element: { types: { anyOf: ['utils', 'shared-code'] } },
-                  },
-                },
-              ],
-            },
-            {
-              from: { element: { type: 'state' } },
-              allow: [
-                {
-                  to: {
-                    element: { types: { anyOf: ['state', 'shared-code'] } },
+                    element: {
+                      types: {
+                        anyOf: ['renderer/state', 'renderer/shared', 'shared'],
+                      },
+                    },
                   },
                 },
               ],
@@ -257,7 +288,7 @@ export default tseslint.config(
             {
               // The typed API wrappers re-export the src/shared contract.
               from: { file: { categories: 'renderer-api' } },
-              allow: [{ to: { element: { type: 'shared-code' } } }],
+              allow: [{ to: { element: { type: 'shared' } } }],
             },
           ],
         },

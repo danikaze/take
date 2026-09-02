@@ -156,12 +156,27 @@ branch.
 src/
   main/       Electron main process (Node). index.ts = entry, api.ts = API implementations
   preload/    Preload script — bridges the allowlisted API via contextBridge, nothing else
-  renderer/   React web app (browser context, NO Node access)
+  renderer/   React web app (browser context, NO Node access). Two big parts —
+              components/ and state/ — plus the screens that join them:
     api.ts        Typed wrappers components call (never touch IPC directly)
-    components/   ui/ · shared/ · screens/ — see "UI architecture" below
-    state/        jotai atoms + the custom hooks wrapping them
-    utils/        Renderer-SPECIFIC pure helpers (DOM/browser-touching only — currently
-                  empty). Environment-agnostic pure helpers belong in src/shared/utils.
+    components/   ui/ · shared/ — see "UI architecture" below
+    screens/      One component per screen (workspace, jobs, settings). Screens
+                  are components too, but sit directly under renderer/ (NOT in
+                  components/): they are not building blocks — they control
+                  logic, consuming the state/ hooks and the app API and
+                  composing components into the view.
+    shared/       Renderer-wide code shared across the renderer's big parts
+                  (components/, state/, screens/): types, utilities, … —
+                  renderer-ONLY by design, one topic folder each. Today it
+                  holds the domain DATA types — media/ (FileDescriptor,
+                  StreamDescriptor, SubtitleCue, …) and jobs/ (Job union,
+                  JobStatus) — the mock stand-ins that graduate into the real
+                  API contract (src/shared) in step 5. Renderer-only helpers
+                  belong here too; environment-agnostic pure helpers still go
+                  to src/shared/utils.
+    state/        jotai atoms + the custom hooks wrapping them (one file per
+                  domain + private/ for fixtures, factories, and the mock
+                  runners) — see "State management"
   shared/     Code shared by both sides. api.ts = THE API contract (types + allowlist),
               types = unit aliases (Seconds, Bytes, …), utils/ = environment-agnostic
               pure helpers, one folder per topic with the same private/ + index.ts
@@ -217,7 +232,8 @@ itself once the extension's service worker registers.
 ### Component layers — strict dependency direction `screens → shared → ui`
 
 ```
-src/renderer/components/
+src/renderer/
+ components/
   ui/        Generic building blocks. App-agnostic: MUST NOT import domain types,
              state, or the app API. Could in principle be extracted as a design system.
              e.g. button, checkbox, radio-button, select (headless-ui Listbox), input,
@@ -233,16 +249,23 @@ src/renderer/components/
              without renaming — the component name is the stable interface.
   shared/    Domain-aware but PURE presentational components: props in, events out.
              MUST NOT import state (jotai) or the app API — that keeps them trivially
-             testable and reusable across screens. e.g. panel-video, panel-subtitle,
+             testable and reusable across screens. Domain DATA types they render
+             (StreamDescriptor, Job, …) come from `src/renderer/shared` (see
+             "Project structure"). e.g. panel-video, panel-subtitle,
              panel-streams, stream-list-item, timeline, cue-table, job-card (+ per-type
              cards, see factory below), settings-group, app-top-bar, app-nav-bar,
              app-status-bar
-  screens/   One component per screen: workspace-screen, jobs-screen, settings-screen.
-             Stateful/logical: they consume state hooks and the app API, and compose
-             shared components. Screen-only child components live in the screen's
-             private/ folder; promote them to shared/ the moment a second screen needs
-             them.
+ screens/    One component per screen: workspace-screen, jobs-screen, settings-screen.
+             Screens are components too, but live directly under renderer/ rather
+             than inside components/ — they are not building blocks: they control
+             logic, consuming state hooks and the app API, and compose shared/ui
+             components into the view. Screen-only child components live in the
+             screen's private/ folder; promote them to components/shared the
+             moment a second screen needs them.
 ```
+
+The `ui` → `shared` arrow is one-way: `ui` MUST NOT import from `shared`, while
+`shared` components are built by composing `ui` components (plus their own markup).
 
 ### Component anatomy (every component, all layers)
 
@@ -357,10 +380,19 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   config builds each scope's full pattern list via the `restrictedImports()` helper —
   extend the helper's call sites, don't add a bare `no-restricted-imports` block.
 
-  `boundaries/dependencies` enforces two kinds of boundaries:
-  - Renderer layer direction: `ui` → nothing domain-y; `shared` → not screens/state/api;
-    `utils` → only other utils (and `src/shared`).
-  - Process boundaries: `src/shared` (`shared-code` element) may import only itself —
+  `boundaries/dependencies` enforces two kinds of boundaries (element names
+  mirror the folder paths):
+  - Renderer layer direction: `ui` (element `renderer/components/ui`) → nothing
+    domain-y; `shared` (element `renderer/components/shared`) → not
+    screens/state/api; `state` (element `renderer/state`) → only state,
+    `src/renderer/shared`, and `src/shared`; `screens` (element
+    `renderer/screens`) → everything renderer-side plus `renderer/api.ts`.
+    The `renderer/shared` element (`src/renderer/shared`) is importable by
+    every renderer part but holds only cross-part code (data types,
+    renderer-only utilities) — `ui` consuming a data shape (file-info's
+    `FileDescriptor`) stays app-agnostic by convention: no jobs/stream domain
+    logic there.
+  - Process boundaries: `src/shared` (`shared` element) may import only itself —
     never process-specific code; `main`/`preload` may import only themselves plus
     `src/shared`, never the renderer. (Alias-based violations like `@renderer` from main
     are additionally unresolvable in `tsconfig.node.json`, so they die at typecheck;

@@ -2,7 +2,7 @@ import { atom, useAtom } from 'jotai';
 
 /**
  * Names of the app's top-level screens (one entry per component in
- * `components/screens/`, navigated via the nav rail).
+ * `src/renderer/screens/`, navigated via the nav rail).
  */
 export type ScreenName = 'workspace' | 'jobs' | 'settings';
 
