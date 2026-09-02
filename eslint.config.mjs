@@ -161,9 +161,7 @@ export default tseslint.config(
           pattern: 'src/renderer/screens',
         },
         { type: 'renderer/state', pattern: 'src/renderer/state' },
-      ],
-      'boundaries/files': [
-        { category: 'renderer-api', pattern: 'src/renderer/api.ts' },
+        { type: 'renderer/api', pattern: 'src/renderer/api' },
       ],
     },
     rules: {
@@ -268,17 +266,23 @@ export default tseslint.config(
                     },
                   },
                 },
-                { to: { file: { categories: 'renderer-api' } } },
               ],
             },
             {
+              // State is the ONLY caller of the typed API wrappers: API data
+              // reaches components through state hooks, never directly.
               from: { element: { type: 'renderer/state' } },
               allow: [
                 {
                   to: {
                     element: {
                       types: {
-                        anyOf: ['renderer/state', 'renderer/shared', 'shared'],
+                        anyOf: [
+                          'renderer/state',
+                          'renderer/shared',
+                          'renderer/api',
+                          'shared',
+                        ],
                       },
                     },
                   },
@@ -287,8 +291,14 @@ export default tseslint.config(
             },
             {
               // The typed API wrappers re-export the src/shared contract.
-              from: { file: { categories: 'renderer-api' } },
-              allow: [{ to: { element: { type: 'shared' } } }],
+              from: { element: { type: 'renderer/api' } },
+              allow: [
+                {
+                  to: {
+                    element: { types: { anyOf: ['renderer/api', 'shared'] } },
+                  },
+                },
+              ],
             },
           ],
         },

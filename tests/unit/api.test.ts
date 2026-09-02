@@ -8,34 +8,49 @@ import {
 } from '@shared/api';
 
 describe('apiChannel', () => {
-  it('prefixes method names with the API channel prefix', () => {
-    expect(apiChannel('ping')).toBe(`${API_CHANNEL_PREFIX}ping`);
-    expect(apiChannel('getAppInfo')).toBe(`${API_CHANNEL_PREFIX}getAppInfo`);
+  it('builds namespaced channel names under the API prefix', () => {
+    expect(apiChannel('app', 'ping')).toBe(`${API_CHANNEL_PREFIX}app.ping`);
+    expect(apiChannel('app', 'getInfo')).toBe(
+      `${API_CHANNEL_PREFIX}app.getInfo`
+    );
   });
 });
 
 describe('API_METHOD_NAMES', () => {
-  it('contains no duplicates', () => {
-    expect(new Set(API_METHOD_NAMES).size).toBe(API_METHOD_NAMES.length);
+  it('contains no duplicate methods within a namespace', () => {
+    for (const methods of Object.values(API_METHOD_NAMES)) {
+      expect(new Set(methods).size).toBe(methods.length);
+    }
   });
 });
 
 describe('createApiBridge', () => {
-  it('exposes exactly the allowlisted methods', () => {
-    const bridge = createApiBridge(vi.fn());
-    expect(Object.keys(bridge).sort()).toEqual([...API_METHOD_NAMES].sort());
+  it('exposes exactly the allowlisted namespaces and methods', () => {
+    const bridge = createApiBridge(vi.fn()) as unknown as Record<
+      string,
+      Record<string, unknown>
+    >;
+
+    expect(Object.keys(bridge).sort()).toEqual(
+      Object.keys(API_METHOD_NAMES).sort()
+    );
+    for (const [namespace, methods] of Object.entries(API_METHOD_NAMES)) {
+      expect(Object.keys(bridge[namespace] ?? {}).sort()).toEqual(
+        [...methods].sort()
+      );
+    }
   });
 
-  it('routes each call to its channel with the original arguments', async () => {
+  it('routes each call to its namespaced channel with the original arguments', async () => {
     const invoke = vi
       .fn()
       .mockResolvedValue({ echoed: 'hi', receivedAt: 'now' });
     const bridge = createApiBridge(invoke);
 
-    await bridge.ping('hi');
+    await bridge.app.ping('hi');
 
     expect(invoke).toHaveBeenCalledTimes(1);
-    expect(invoke).toHaveBeenCalledWith(apiChannel('ping'), 'hi');
+    expect(invoke).toHaveBeenCalledWith(apiChannel('app', 'ping'), 'hi');
   });
 
   it('returns the resolved value from the invoke function', async () => {
@@ -45,6 +60,6 @@ describe('createApiBridge', () => {
     };
     const bridge = createApiBridge(vi.fn().mockResolvedValue(result));
 
-    await expect(bridge.ping('round-trip')).resolves.toEqual(result);
+    await expect(bridge.app.ping('round-trip')).resolves.toEqual(result);
   });
 });

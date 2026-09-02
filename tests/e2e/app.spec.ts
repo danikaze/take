@@ -13,8 +13,11 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   const app = await electron.launch({ args: ['.'] });
   const window = await app.firstWindow();
 
-  // Shell boots with the Workspace screen active.
-  await expect(window.getByText('Media Tools App')).toBeVisible();
+  // Shell boots with the Workspace screen active. The title arrives async
+  // from appApi.app.getInfo() — its source of truth is electron-builder.yml's
+  // productName (this literal is the one unavoidable duplicate; see AGENTS.md
+  // "App identity & build info").
+  await expect(window.getByText('Media Tool App')).toBeVisible();
   await expect(
     window.getByRole('heading', { name: 'Workspace' })
   ).toBeVisible();
@@ -27,15 +30,19 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await expect(window.getByRole('heading', { name: 'Jobs' })).toBeVisible();
   await navRail.getByRole('button', { name: 'Settings' }).click();
   await expect(window.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  // About renders real data from appApi.app.getInfo(): the product name as
+  // the heading and the package.json version.
   await navRail.getByRole('button', { name: 'About' }).click();
-  await expect(window.getByRole('heading', { name: 'About' })).toBeVisible();
+  await expect(
+    window.getByRole('heading', { name: 'Media Tool App' })
+  ).toBeVisible();
+  await expect(window.getByText(/^v\d+\.\d+\.\d+/)).toBeVisible();
 
-  // ping(): round-trip through ipcMain.handle. No UI exercises the API while
-  // the screens run on mock state (real calls arrive with the jobs API,
-  // step 5), so drive the preload bridge directly.
+  // app.ping(): round-trip through ipcMain.handle. The shell/About only call
+  // app.getInfo, so drive ping through the preload bridge directly.
   const pong = await window.evaluate(() => {
     const { appApi } = globalThis as unknown as { appApi: AppApi };
-    return appApi.ping('e2e says hi');
+    return appApi.app.ping('e2e says hi');
   });
   expect(pong.echoed).toBe('e2e says hi');
 

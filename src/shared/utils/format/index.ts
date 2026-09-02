@@ -2,6 +2,7 @@ export { formatBitrate } from './private/format-bitrate';
 export { formatCueCount } from './private/format-cue-count';
 export { formatFileSize } from './private/format-file-size';
 export { formatFrameRate } from './private/format-frame-rate';
+export { formatIsoDate } from './private/format-iso-date';
 export { formatJobDuration } from './private/format-job-duration';
 export { formatJobsStatus } from './private/format-jobs-status';
 export { formatMediaDuration } from './private/format-media-duration';

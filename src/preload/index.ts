@@ -5,7 +5,7 @@ import { createApiBridge } from '@shared/api';
 /**
  * Exposes the typed application API to the renderer as `window.appApi`.
  *
- * Only methods allowlisted in `API_METHOD_NAMES` (src/shared/api.ts) are
+ * Only methods allowlisted in `API_METHOD_NAMES` (src/shared/api) are
  * bridged; `ipcRenderer` itself is never exposed to the page.
  */
 contextBridge.exposeInMainWorld(

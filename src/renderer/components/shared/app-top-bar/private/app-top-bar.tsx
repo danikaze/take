@@ -7,6 +7,12 @@ import type { FileDescriptor } from '@renderer/shared/media';
 
 /** Props for {@link AppTopBar}. */
 export type AppTopBarProps = {
+  /**
+   * The app title next to the logo. Arrives asynchronously (from
+   * `appApi.app.getInfo()` — see AGENTS.md "App identity & build info"), so
+   * it may be briefly `undefined` on first paint; only the logo renders then.
+   */
+  title?: string;
   /** The loaded file; omitted when no file is open (chip is hidden). */
   file?: FileDescriptor;
   /** Called when the "Open media…" button is clicked. */
@@ -24,6 +30,7 @@ export type AppTopBarProps = {
  * @returns The rendered top bar.
  */
 export const AppTopBar: FC<AppTopBarProps> = ({
+  title,
   file,
   onOpenMedia,
   onCloseFile,
@@ -31,7 +38,7 @@ export const AppTopBar: FC<AppTopBarProps> = ({
   return (
     <header className="flex items-center gap-2.5 border-b border-line bg-panel px-3 py-2">
       <span className="text-sm font-bold tracking-wide text-ink">
-        ▚ Media Tools App
+        ▚ {title}
       </span>
       {file && (
         <span className="inline-flex items-center gap-2 rounded-md border border-dashed border-line px-2.5 py-0.5 text-xs">

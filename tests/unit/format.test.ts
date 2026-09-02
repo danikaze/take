@@ -5,6 +5,7 @@ import {
   formatCueCount,
   formatFileSize,
   formatFrameRate,
+  formatIsoDate,
   formatJobDuration,
   formatJobsStatus,
   formatMediaDuration,
@@ -61,6 +62,17 @@ describe('formatFrameRate', () => {
 
   it('returns the empty string for undefined', () => {
     expect(formatFrameRate(undefined)).toBe('');
+  });
+});
+
+describe('formatIsoDate', () => {
+  it('returns the calendar date part of an ISO timestamp', () => {
+    expect(formatIsoDate('2026-09-01T12:30:00+02:00')).toBe('2026-09-01');
+    expect(formatIsoDate('2026-09-01T12:30:00.000Z')).toBe('2026-09-01');
+  });
+
+  it('returns the empty string for undefined', () => {
+    expect(formatIsoDate(undefined)).toBe('');
   });
 });
 

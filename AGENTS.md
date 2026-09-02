@@ -56,10 +56,15 @@ subtitle synchronization (global delay, per-line time/duration edits).
      `formatJobsStatus` formatter) around the active screen. The e2e test
      now smoke-tests the shell + navigation and drives the IPC round-trip
      directly through `window.appApi` (no UI calls the API until step 5).
-   - Next (finishes step 3): fill each screen IN ITS OWN COMMIT, consuming
-     the state hooks — workspace (empty/drop state, layout presets, the
-     `Actions ▾` slot), jobs, settings, about (static: identity + version,
-     runtime build info via `getAppInfo`, links via the system browser).
+   - 3.6 ✅ About screen: identity + version + commit/build info from
+     `appApi.app.getInfo()` (see "App identity & build info" below), links
+     from `ABOUT_LINKS` (`@shared/constants`; URLs still `undefined` →
+     rendered disabled), Copy info / Check for updates deferred. Along the
+     way: the API gained **namespaces** (`app.getInfo`) and `src/main/api/`
+     its one-file-per-namespace layout (see "IPC / application API pattern").
+   - Next (finishes step 3): fill each remaining screen IN ITS OWN COMMIT,
+     consuming the state hooks — workspace (empty/drop state, layout presets,
+     the `Actions ▾` slot), jobs, settings.
 4. ⏳ Bundle `ffmpeg`/`ffprobe` binaries per platform (extraResources), invoked from main
 5. ⏳ Real application API (jobs) callable from the renderer
 6. ⏳ Implement real actions
@@ -165,17 +170,23 @@ branch.
 
 ```
 src/
-  main/       Electron main process (Node). index.ts = entry, api.ts = API implementations
+  main/       Electron main process (Node). index.ts = entry; api/ = the API
+              implementations, one file per namespace (api/app.ts) assembled +
+              registered by api/index.ts; build-info.ts = the ONLY consumer of
+              the build-time defines (see "App identity & build info")
   preload/    Preload script — bridges the allowlisted API via contextBridge, nothing else
   renderer/   React web app (browser context, NO Node access). Two big parts —
               components/ and state/ — plus the screens that join them:
-    api.ts        Typed wrappers components call (never touch IPC directly)
+    api/          Typed wrappers components call (never touch IPC directly) —
+                  one private/<namespace>.ts per API namespace (mirroring
+                  shared/api/) plus private/bridge.ts, re-exported flat by index.ts
     components/   ui/ · shared/ — see "UI architecture" below
     screens/      One component per screen (workspace, jobs, settings, about). Screens
                   are components too, but sit directly under renderer/ (NOT in
                   components/): they are not building blocks — they control
-                  logic, consuming the state/ hooks and the app API and
-                  composing components into the view.
+                  logic, consuming the state/ hooks and composing components
+                  into the view (API data reaches them through state hooks —
+                  screens never call renderer/api directly).
     shared/       Renderer-wide code shared across the renderer's big parts
                   (components/, state/, screens/): types, utilities, … —
                   renderer-ONLY by design, one topic folder each. Today it
@@ -188,9 +199,13 @@ src/
     state/        jotai atoms + the custom hooks wrapping them (one file per
                   domain + private/ for fixtures, factories, and the mock
                   runners) — see "State management"
-  shared/     Code shared by both sides. api.ts = THE API contract (types + allowlist),
-              types = unit aliases (Seconds, Bytes, …), utils/ = environment-agnostic
-              pure helpers, one topic each. A simple single-file utility stays a flat
+  shared/     Code shared by both sides. api/ = THE API contract: one
+              `<namespace>.ts` per namespace (its types + allowlist slice, mirroring
+              main/api/) composed by index.ts, which holds the cross-namespace IPC
+              plumbing (channel naming, bridge builder, allowlist guard),
+              constants.ts = app-wide constants (flat file until it grows, e.g.
+              ABOUT_LINKS), types = unit aliases (Seconds, Bytes, …), utils/ =
+              environment-agnostic pure helpers, one topic each. A simple single-file utility stays a flat
               file (e.g. utils/plural.ts); a topic only graduates to a folder with the
               components' private/ + index.ts anatomy once it needs sub-helpers better
               maintained as separate files (e.g. utils/format — the formatters behind
@@ -212,20 +227,39 @@ Security invariants — never weaken these in `BrowserWindow.webPreferences`:
 `ipcRenderer`; only the typed, allowlisted bridge (`window.appApi`). The renderer's CSP lives
 in `src/renderer/index.html`.
 
-The API is **typed end-to-end at compile time**. React components call plain async functions
-(`const info = await getAppInfo()`) with no knowledge of IPC.
+The API is **typed end-to-end at compile time** and organized in **namespaces**
+(`app`, later `jobs`, `media`, …): the bridge shape is
+`window.appApi.<namespace>.<method>(…)` (channel `app-api:<namespace>.<method>`),
+and each namespace lives in its own pair of files — contract in
+`src/shared/api/<namespace>.ts`, implementations in `src/main/api/<namespace>.ts`.
+React components still call plain flat async functions
+(`const info = await getAppInfo()`) with no knowledge of IPC or namespaces.
 
 ### Adding a new API method (follow exactly)
 
-1. **`src/shared/api.ts`** — add the method signature to the `AppApi` type (+ any
-   payload types) and add its name to `API_METHOD_NAMES`. A compile-time guard fails the
-   typecheck if you forget the allowlist entry.
-2. **`src/main/api.ts`** — implement it in the `handlers: AppApi` object (missing/mistyped
-   implementation = compile error). Registration is automatic (loops over the allowlist).
-3. **`src/renderer/api.ts`** — add the one-line typed re-export:
-   `export const myMethod: AppApi['myMethod'] = (...) => bridge().myMethod(...)`.
-4. The preload needs **no changes** — it builds the bridge from the allowlist.
-5. Add/extend unit tests in `tests/unit` when the method carries logic worth testing.
+1. **`src/shared/api/<namespace>.ts`** — add the method signature to the namespace's
+   `<Namespace>ApiNamespace` type (+ any payload types) and its name to the
+   `<NAMESPACE>_METHOD_NAMES` tuple. A compile-time guard in `src/shared/api/index.ts`
+   fails the typecheck if you forget the allowlist entry; the tuple's `satisfies`
+   clause catches a misspelled name. A NEW namespace gets its own file plus three
+   one-liners in `src/shared/api/index.ts`: `export * from './<namespace>'`, a
+   property in `AppApi`, and its tuple in `API_METHOD_NAMES` (whose `satisfies`
+   clause catches a missing namespace).
+2. **`src/main/api/<namespace>.ts`** — implement it in that namespace's
+   `AppApi['<namespace>']`-typed handlers object (missing/mistyped implementation =
+   compile error). A NEW namespace also gets wired into the `handlers: AppApi` object
+   in `src/main/api/index.ts`; method registration is automatic (loops over the
+   allowlist).
+3. **`src/renderer/api/private/<namespace>.ts`** — add the one-line typed wrapper:
+   `export const myMethod: AppApi['ns']['myMethod'] = (...) => bridge().ns.myMethod(...)`,
+   and re-export it from `src/renderer/api/index.ts` (a NEW namespace gets its own
+   `private/<namespace>.ts` file).
+4. **`src/renderer/state/<domain>.ts`** — components never call the wrapper
+   directly (boundaries-enforced): expose the data/action through the owning
+   state domain's hooks (see "State management" for the read/write/push atom
+   shapes).
+5. The preload needs **no changes** — it builds the bridge from the allowlist.
+6. Add/extend unit tests in `tests/unit` when the method carries logic worth testing.
 
 Treat IPC arguments as untrusted at runtime (validate in main-process handlers once real
 file-system/ffmpeg operations land).
@@ -240,6 +274,37 @@ also auto-opens DevTools for this reason. On the very first launch of a fresh us
 expect a one-time `Failed to start Devtron service-worker ... trying again` warning in the
 terminal — this is Devtron's own documented first-run workaround, not an error; it resolves
 itself once the extension's service worker registers.
+
+## App identity & build info
+
+- **The app title's single source of truth is `productName` in
+  `electron-builder.yml`** ("Media Tool App" for now). Nothing else hardcodes it:
+  at build time `electron.vite.config.ts` bakes it — together with package.json's
+  `description` (the product tagline) + `author` and the last git commit's short
+  hash + ISO date — into the MAIN bundle as `define` constants, consumed only by
+  `src/main/build-info.ts` and exposed to the renderer through
+  `appApi.app.getInfo()` (`AppInfo`), fetched once and cached app-wide by
+  `state/app-info.ts`. `index.html` ships an empty `<title>`; `app.tsx` fills
+  `document.title` and the top bar from `useAppInfo()`, and the About screen
+  renders the same object. The one unavoidable duplicate is the e2e
+  spec's literal assertion — update it when renaming the app.
+- The defines stay out of the renderer/preload builds on purpose (no ambient
+  globals in `tsconfig.web.json`, nothing for Storybook to mirror). If main code
+  importing `@main/build-info` ever gets unit-tested, vitest.config.ts must
+  mirror the `define` entries — none needed today.
+- Git info is best-effort: built from a checkout without git (source tarball),
+  both fields are `undefined` and the About screen hides the commit fragments.
+  In dev they're frozen at dev-server start.
+- `AppInfo.ffmpegVersion` is `undefined` until step 4 bundles the binaries (it
+  will then report the RESOLVED binary — bundled or the custom path from
+  Settings → Advanced). The About screen's build block skips valueless rows, so
+  filling it later needs no UI change.
+- About links live in `ABOUT_LINKS` (`src/shared/constants.ts`); an entry with
+  `url: undefined` renders disabled. Real links must stay `target="_blank"`
+  anchors: the main process' `setWindowOpenHandler` deflects them to
+  `shell.openExternal` — links open in the system browser, never in the app
+  window. Copy info and Check for updates are deferred until properly
+  implemented.
 
 ## UI architecture (renderer)
 
@@ -312,13 +377,22 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
 - Atoms live in `src/renderer/state/`, one file per domain — `workspace.ts`
   (loaded media, streams panel, layout preset, playback), `subtitle-editing.ts`
   (cue edits, selection/search, timeline window), `jobs.ts`, `settings.ts`,
-  `navigation.ts` — plus `state/private/` for fixtures, job factories, the
-  fake job runner, and atoms two domains share. Components never import atoms
-  directly: each domain exposes custom hooks (`useLoadedMedia()`,
+  `navigation.ts`, `app-info.ts` — plus `state/private/` for fixtures, job
+  factories, the fake job runner, and atoms two domains share. Components never
+  import atoms directly: each domain exposes custom hooks (`useLoadedMedia()`,
   `useStreamsPanel()`, `usePlayback()`, `useLayoutPreset()`,
   `useSubtitleEditing()`, `useTimeline()`, `useSubtitleOverlayText()`,
   `useJobIds()`, `useJob(id)`, `useJobsSummary()`, `useJobActions()`,
-  `useSetting(key)`, `useThemeClass()`, `useNavigation()`).
+  `useSetting(key)`, `useThemeClass()`, `useNavigation()`, `useAppInfo()`).
+- **State is the only caller of `renderer/api`** (enforced by the boundaries
+  config). Components consume API data through state hooks; a state domain
+  makes the call inside an atom. `app-info.ts` is the first API-backed domain
+  and the model for the read shape: an async read atom calls the wrapper on
+  first read and jotai caches the result app-wide. Action-triggered calls
+  (probe a file, run a job) become async write atoms behind the domain's
+  action hooks; data PUSHED from main (progress events) becomes an atom
+  subscribing via `onMount`. The mock domains graduate to real API backing
+  this way (step 5) without their hook surfaces changing.
 - Only `screens/` (and their `private/` children) may use those hooks; `shared/` and `ui/`
   are props-only (see layers above).
 - **Minimal writable state; everything else derives.** Source-of-truth atoms
@@ -434,9 +508,11 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   mirror the folder paths):
   - Renderer layer direction: `ui` (element `renderer/components/ui`) → nothing
     domain-y; `shared` (element `renderer/components/shared`) → not
-    screens/state/api; `state` (element `renderer/state`) → only state,
-    `src/renderer/shared`, and `src/shared`; `screens` (element
-    `renderer/screens`) → everything renderer-side plus `renderer/api.ts`.
+    screens/state/api; `state` (element `renderer/state`) → state,
+    `src/renderer/shared`, `src/shared`, and `renderer/api` (state is the ONLY
+    caller of the typed API wrappers); `screens` (element `renderer/screens`)
+    → every renderer element EXCEPT `renderer/api` — API data reaches screens
+    through state hooks.
     The `renderer/shared` element (`src/renderer/shared`) is importable by
     every renderer part but holds only cross-part code (data types,
     renderer-only utilities) — `ui` consuming a data shape (file-info's

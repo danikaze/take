@@ -43,6 +43,34 @@ the unit, and the unit is documented once (on the alias) instead of re-encoded i
 property name. The aliases are structural, not nominal — a plain `number` still
 assigns — so this is a readability convention, not type-level unit safety.
 
+### `if` bodies take braces; the ONLY brace-less one-liner is a bare guard return
+
+Every `if` body gets braces, with exactly one exception: a guard clause returning
+nothing meaningful — `return;`, `return undefined;`, or an empty/falsy literal
+(`return '';`, `return null;`) — collapses onto one line, brace-less, when the whole
+`if (...) return ...;` fits:
+
+```ts
+if (!onSeek || disabled || duration <= 0) return;
+```
+
+Any other body — an assignment, a call, a `return` of a real value — is NOT a guard
+and never rides one-line on the `if`. When the conditional wraps the rest of the
+function's work, invert it into a guard instead of bracing:
+
+```ts
+// Bad — an assignment is not one of the supported one-liner cases
+if (productName) document.title = productName;
+
+// Good — inverted guard; the work stands on its own line
+if (!productName) return;
+document.title = productName;
+```
+
+Why: the one-line form is reserved for preconditions, so a brace-less `if ... return;`
+reads as "bail early" at a glance and nothing else ever hides work in an `if` tail.
+Same spirit as the clsx class grouping: scannability over rote uniformity.
+
 ## React
 
 ### Import from `react`, never reach through the `React` namespace

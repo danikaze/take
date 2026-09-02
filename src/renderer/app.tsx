@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import type { FC, ReactNode } from 'react';
 
 import { AppNavBar } from '@renderer/components/shared/app-nav-bar';
@@ -7,6 +8,7 @@ import { AboutScreen } from '@renderer/screens/about-screen';
 import { JobsScreen } from '@renderer/screens/jobs-screen';
 import { SettingsScreen } from '@renderer/screens/settings-screen';
 import { WorkspaceScreen } from '@renderer/screens/workspace-screen';
+import { useAppInfo } from '@renderer/state/app-info';
 import { useJobsSummary } from '@renderer/state/jobs';
 import { useNavigation } from '@renderer/state/navigation';
 import type { ScreenName } from '@renderer/state/navigation';
@@ -39,10 +41,20 @@ const App: FC = () => {
   const { activeScreen, navigate } = useNavigation();
   const { media, loadDemoMedia, closeFile } = useLoadedMedia();
   const { badgeCount, runningCount, pendingCount } = useJobsSummary();
+  const productName = useAppInfo()?.productName;
+
+  // The title's single source of truth is electron-builder.yml's productName
+  // (see AGENTS.md "App identity & build info"): index.html ships an empty
+  // <title>, and this effect fills it once the shared app-info state loads.
+  useEffect(() => {
+    if (!productName) return;
+    document.title = productName;
+  }, [productName]);
 
   return (
     <div className="flex h-screen flex-col bg-app text-ink">
       <AppTopBar
+        title={productName}
         file={media?.file}
         onOpenMedia={loadDemoMedia}
         onCloseFile={closeFile}
