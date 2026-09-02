@@ -1,3 +1,5 @@
+import { plural } from '@shared/utils/plural';
+
 /**
  * Formats a subtitle cue count with its pluralized unit (`498` → `498 cues`,
  * `1` → `1 cue`).
@@ -8,5 +10,5 @@
 export function formatCueCount(cueCount: number | undefined): string {
   if (cueCount === undefined) return '';
 
-  return `${cueCount} ${cueCount === 1 ? 'cue' : 'cues'}`;
+  return `${cueCount} ${plural(cueCount, 'cue', 'cues')}`;
 }

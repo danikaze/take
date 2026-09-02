@@ -3,6 +3,7 @@ export { formatCueCount } from './private/format-cue-count';
 export { formatFileSize } from './private/format-file-size';
 export { formatFrameRate } from './private/format-frame-rate';
 export { formatJobDuration } from './private/format-job-duration';
+export { formatJobsStatus } from './private/format-jobs-status';
 export { formatMediaDuration } from './private/format-media-duration';
 export { formatResolution } from './private/format-resolution';
 export { formatSampleRate } from './private/format-sample-rate';

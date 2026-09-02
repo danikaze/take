@@ -6,6 +6,7 @@ import {
   formatFileSize,
   formatFrameRate,
   formatJobDuration,
+  formatJobsStatus,
   formatMediaDuration,
   formatSecondsBrief,
   formatTimecode,
@@ -139,5 +140,23 @@ describe('formatJobDuration', () => {
 
   it('returns the empty string for undefined', () => {
     expect(formatJobDuration(undefined)).toBe('');
+  });
+});
+
+describe('formatJobsStatus', () => {
+  it('reports no background jobs when both counts are zero', () => {
+    expect(formatJobsStatus(0, 0)).toBe('no background jobs');
+  });
+
+  it('pluralizes a single-kind count', () => {
+    expect(formatJobsStatus(1, 0)).toBe('1 job running');
+    expect(formatJobsStatus(2, 0)).toBe('2 jobs running');
+    expect(formatJobsStatus(0, 1)).toBe('1 job pending');
+    expect(formatJobsStatus(0, 3)).toBe('3 jobs pending');
+  });
+
+  it('joins running and pending with · and drops the second unit', () => {
+    expect(formatJobsStatus(2, 1)).toBe('2 jobs running · 1 pending');
+    expect(formatJobsStatus(1, 4)).toBe('1 job running · 4 pending');
   });
 });

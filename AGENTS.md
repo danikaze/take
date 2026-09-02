@@ -182,10 +182,13 @@ src/
                   runners) — see "State management"
   shared/     Code shared by both sides. api.ts = THE API contract (types + allowlist),
               types = unit aliases (Seconds, Bytes, …), utils/ = environment-agnostic
-              pure helpers, one folder per topic with the same private/ + index.ts
-              anatomy as components (e.g. utils/format — the formatters behind
+              pure helpers, one topic each. A simple single-file utility stays a flat
+              file (e.g. utils/plural.ts); a topic only graduates to a folder with the
+              components' private/ + index.ts anatomy once it needs sub-helpers better
+              maintained as separate files (e.g. utils/format — the formatters behind
               ui/detail-line; pure functions over ffmpeg data, usable from any process
-              and unit-tested without tsconfig gymnastics)
+              and unit-tested without tsconfig gymnastics). Either way the import path
+              is `@shared/utils/<topic>`.
 tests/
   unit/       vitest — pure logic (bridge mapping, later: ffmpeg command building)
   e2e/        Playwright Electron — drives the built app in out/
