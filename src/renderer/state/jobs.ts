@@ -1,5 +1,6 @@
 import { atom, getDefaultStore, useAtomValue } from 'jotai';
-import { atomFamily, selectAtom } from 'jotai/utils';
+import { atomFamily } from 'jotai-family';
+import { selectAtom } from 'jotai/utils';
 
 import type { Job, JobStatus } from '@renderer/shared/jobs';
 
