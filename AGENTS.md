@@ -65,9 +65,15 @@ subtitle synchronization (global delay, per-line time/duration edits).
    - 3.7 ✅ Settings screen: section index on the left (scroll-to shortcuts,
      NOT tabs — a scroll spy highlights the section in view with an accent
      bar, mirrored on the section itself to link the two; no highlight while
-     everything fits on screen), the IMPLEMENTED settings on the right — one
-     screen-private component per section (`private/settings-<section>.tsx`),
-     registered in the screen's `SECTIONS` table (id + nav label + View) — theme (light/dark/system
+     everything fits on screen) with a text filter below it, the IMPLEMENTED
+     settings on the right — one screen-private component per section
+     (`private/settings-<section>.tsx`), each exporting its manifest (id +
+     nav label + DISPLAYED row texts + hidden `alsoMatches` topic synonyms +
+     View, contract in `settings-section.ts`) that the screen's `SECTIONS`
+     table assembles. The filter matches row texts and synonyms:
+     non-matching sections leave the index and body, a matching section
+     shows only its matching rows (all rows when the section's label or an
+     `alsoMatches` term matched) — theme (light/dark/system
      radios, live via `useThemeClass`; `system` follows the OS through a
      `prefers-color-scheme` listener), jump spans, overlapping-cue warning,
      max parallel jobs — all through `useSetting` (persisted per key, see

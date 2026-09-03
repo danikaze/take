@@ -47,10 +47,7 @@ export const SettingsNav = <T extends string>({
   onSelect,
 }: SettingsNavProps<T>): JSX.Element => {
   return (
-    <nav
-      aria-label="Settings sections"
-      className="flex w-42 flex-none flex-col gap-0.5"
-    >
+    <nav aria-label="Settings sections" className="flex flex-col gap-0.5">
       {sections.map(({ id, label }) => (
         <button
           key={id}
