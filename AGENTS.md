@@ -84,9 +84,29 @@ subtitle synchronization (global delay, per-line time/duration edits).
      index) carry `aria-label`s; the e2e scopes the rail by name and asserts
      all three theme modes drive the `dark` class (system via emulated
      `prefers-color-scheme`).
-   - Next (finishes step 3): fill each remaining screen IN ITS OWN COMMIT,
-     consuming the state hooks — workspace (empty/drop state, layout presets,
-     the `Actions ▾` slot), jobs.
+   - 3.8 ✅ Jobs screen: the queue as `JobCard`s (newest first; one
+     state-subscribed row component per id — `private/job-list-item.tsx` —
+     so progress ticks re-render only the affected card), per-status actions
+     wired to the jobs domain (Run now/Discard/Cancel/Retry), "Run all"
+     gated on strictly-pending jobs (`useHasPendingJobs` — queued jobs are
+     already set to run), and the wireframe's guidance empty state until the
+     first job arrives. `JobCard` now renders a per-status action only when
+     its callback prop is provided — so "Show in folder" / "Open in editor"
+     stay off the cards until the real jobs API can implement them (step 5),
+     the same stays-out-until-implemented policy as Settings/About.
+     Owner-requested addition over the wireframe: finished (done/failed)
+     cards get a "Dismiss" button, and the header a "Clear finished" batch
+     button (`useHasDoneJobs` + `dismissDoneJobs`) that sweeps ONLY `done`
+     jobs — a failed job still needs a decision (Retry or per-card Dismiss),
+     so it survives the sweep. Dismissal is plain list housekeeping backed
+     by `discardJob`, while the "Discard" verb (danger variant) stays
+     reserved for pending/queued cards where it cancels a staged intent. The
+     e2e clears the done mock job (asserting the failed one survives), then
+     drives the failed job through Retry → running → done and dismisses it
+     down to the empty state.
+   - Next (finishes step 3): fill the workspace screen IN ITS OWN COMMIT,
+     consuming the state hooks — empty/drop state, layout presets, the
+     `Actions ▾` slot.
 4. ⏳ Bundle `ffmpeg`/`ffprobe` binaries per platform (extraResources), invoked from main
 5. ⏳ Real application API (jobs) callable from the renderer
 6. ⏳ Implement real actions

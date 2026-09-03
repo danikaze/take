@@ -39,6 +39,7 @@ export const ExtractDone: Story = {
     job: EXTRACT_DONE,
     onShowInFolder: noop,
     onOpenInEditor: noop,
+    onDismiss: noop,
   },
 };
 
@@ -74,7 +75,12 @@ export const AllStatuses: Story = {
         }}
         onCancel={noop}
       />
-      <JobCard job={EXTRACT_DONE} onShowInFolder={noop} onOpenInEditor={noop} />
+      <JobCard
+        job={EXTRACT_DONE}
+        onShowInFolder={noop}
+        onOpenInEditor={noop}
+        onDismiss={noop}
+      />
       <JobCard
         job={{
           id: 'job-4',
@@ -89,6 +95,7 @@ export const AllStatuses: Story = {
           log: '[matroska @ 0x7f8] Failed to open output\nsample.edited.mkv: Permission denied',
         }}
         onRetry={noop}
+        onDismiss={noop}
       />
     </div>
   ),

@@ -6,6 +6,7 @@ import { Code } from '@renderer/components/ui/code';
 import { ExecutionLog } from '@renderer/components/ui/execution-log';
 import {
   CancelJobIcon,
+  CloseIcon,
   DiscardIcon,
   EditIcon,
   RetryIcon,
@@ -21,7 +22,12 @@ import { AddStreamJobBody } from './add-stream-job';
 import { ExtractStreamJobBody } from './extract-stream-job';
 import { RemoveStreamJobBody } from './remove-stream-job';
 
-/** Props for {@link JobCard}. */
+/**
+ * Props for {@link JobCard}. Every action callback is optional and gates its
+ * button: an omitted callback hides that action — how a parent keeps a
+ * not-yet-implemented action (e.g. "Show in folder" until the real jobs API
+ * lands) off the card without the component knowing why.
+ */
 export type JobCardProps = {
   /** The job to render ({@link Job}). */
   job: Job;
@@ -37,6 +43,11 @@ export type JobCardProps = {
   onShowInFolder?: () => void;
   /** Done extract-stream subtitle jobs only: called by "Open in editor". */
   onOpenInEditor?: () => void;
+  /**
+   * Done/failed only: called by "Dismiss" — clears the card from the list.
+   * Unlike Discard (cancelling a pending intent), dismissal undoes nothing.
+   */
+  onDismiss?: () => void;
 };
 
 /** The card headline for a job (`Extract stream #4 → sample.eng.srt`). */
@@ -80,6 +91,7 @@ export const JobCard: FC<JobCardProps> = ({
   onRetry,
   onShowInFolder,
   onOpenInEditor,
+  onDismiss,
 }) => {
   const canOpenInEditor =
     job.type === 'extract-stream' && job.stream.type === 'subtitle';
@@ -91,44 +103,47 @@ export const JobCard: FC<JobCardProps> = ({
           <b className="min-w-0 truncate text-sm text-ink">{jobTitle(job)}</b>
           <Tag variant={job.status}>{job.status}</Tag>
           <span className="grow" />
-          {(job.status === 'pending' || job.status === 'queued') && (
-            <>
-              {job.status === 'pending' && (
-                <Button variant="primary" size="sm" onClick={onRun}>
-                  <RunJobIcon size={13} />
-                  Run now
-                </Button>
-              )}
+          {job.status === 'pending' && onRun && (
+            <Button variant="primary" size="sm" onClick={onRun}>
+              <RunJobIcon size={13} />
+              Run now
+            </Button>
+          )}
+          {(job.status === 'pending' || job.status === 'queued') &&
+            onDiscard && (
               <Button variant="danger" size="sm" onClick={onDiscard}>
                 <DiscardIcon size={13} />
                 Discard
               </Button>
-            </>
-          )}
-          {job.status === 'running' && (
+            )}
+          {job.status === 'running' && onCancel && (
             <Button size="sm" onClick={onCancel}>
               <CancelJobIcon size={13} />
               Cancel
             </Button>
           )}
-          {job.status === 'done' && (
-            <>
-              {canOpenInEditor && (
-                <Button size="sm" onClick={onOpenInEditor}>
-                  <EditIcon size={13} />
-                  Open in editor
-                </Button>
-              )}
-              <Button size="sm" onClick={onShowInFolder}>
-                <ShowInFolderIcon size={13} />
-                Show in folder
-              </Button>
-            </>
+          {job.status === 'done' && canOpenInEditor && onOpenInEditor && (
+            <Button size="sm" onClick={onOpenInEditor}>
+              <EditIcon size={13} />
+              Open in editor
+            </Button>
           )}
-          {job.status === 'failed' && (
+          {job.status === 'done' && onShowInFolder && (
+            <Button size="sm" onClick={onShowInFolder}>
+              <ShowInFolderIcon size={13} />
+              Show in folder
+            </Button>
+          )}
+          {job.status === 'failed' && onRetry && (
             <Button size="sm" onClick={onRetry}>
               <RetryIcon size={13} />
               Retry
+            </Button>
+          )}
+          {(job.status === 'done' || job.status === 'failed') && onDismiss && (
+            <Button size="sm" onClick={onDismiss}>
+              <CloseIcon size={13} />
+              Dismiss
             </Button>
           )}
         </header>

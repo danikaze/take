@@ -68,6 +68,23 @@ const runningJobAtom = atom((get) =>
   get(jobsAtom).find((job) => job.status === 'running')
 );
 
+/**
+ * Whether any job is strictly `pending` — i.e. "Run all" would actually start
+ * something. Narrower than {@link JobsSummary}'s `pendingCount`, which also
+ * counts `queued` jobs (already admitted, only waiting for a free slot).
+ */
+const hasPendingJobsAtom = atom((get) =>
+  get(jobsAtom).some((job) => job.status === 'pending')
+);
+
+/**
+ * Whether any job is successfully finished (`done`) — gates "Clear finished",
+ * which deliberately leaves failed jobs alone (see {@link dismissDoneJobs}).
+ */
+const hasDoneJobsAtom = atom((get) =>
+  get(jobsAtom).some((job) => job.status === 'done')
+);
+
 const store = getDefaultStore();
 const runner = createFakeJobRunner(jobsAtom);
 
@@ -112,7 +129,8 @@ export function retryJob(id: string): void {
 /**
  * Removes a job from the list. Discarding a pending add/remove job is how a
  * staged stream change is un-staged — the workspace's derived marks vanish
- * with it.
+ * with it. Also backs "Dismiss" on finished (done/failed) cards, where the
+ * removal is mere housekeeping: nothing is undone, outputs stay on disk.
  *
  * @param id - The job to discard.
  */
@@ -136,6 +154,23 @@ export function runAllJobs(): void {
   for (const id of pendingIds) runner.start(id);
 }
 
+/**
+ * Removes every successfully finished (`done`) job at once — the Jobs
+ * screen's "Clear finished". Failed jobs deliberately stay: a failure still
+ * needs a decision (Retry, or an explicit per-card Dismiss). Like the
+ * per-card Dismiss, nothing is undone — outputs stay on disk.
+ */
+export function dismissDoneJobs(): void {
+  const jobs = store.get(jobsAtom);
+  const done = jobs.filter((job) => job.status === 'done');
+  if (done.length === 0) return;
+  store.set(
+    jobsAtom,
+    jobs.filter((job) => job.status !== 'done')
+  );
+  for (const job of done) jobFamily.remove(job.id);
+}
+
 /** The job actions, as one stable object for {@link useJobActions}. */
 const JOB_ACTIONS = {
   runJob,
@@ -143,6 +178,7 @@ const JOB_ACTIONS = {
   retryJob,
   discardJob,
   runAllJobs,
+  dismissDoneJobs,
 } as const;
 
 /**
@@ -192,6 +228,27 @@ export function useJobsSummary(): JobsSummary {
     runningCount: useAtomValue(runningCountAtom),
     runningJob: useAtomValue(runningJobAtom),
   };
+}
+
+/**
+ * Whether any job is waiting in `pending` — gates the Jobs screen's "Run all"
+ * button (queued jobs don't count: they are already set to run).
+ *
+ * @returns `true` while at least one job is `pending`.
+ */
+export function useHasPendingJobs(): boolean {
+  return useAtomValue(hasPendingJobsAtom);
+}
+
+/**
+ * Whether any job is successfully finished — gates the Jobs screen's
+ * "Clear finished" button, which only sweeps `done` jobs (failed ones stay
+ * until retried or dismissed individually).
+ *
+ * @returns `true` while at least one job is `done`.
+ */
+export function useHasDoneJobs(): boolean {
+  return useAtomValue(hasDoneJobsAtom);
 }
 
 /** What {@link useJobActions} returns. */
