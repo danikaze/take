@@ -5,8 +5,8 @@ import { useEffect } from 'react';
 
 import type { Seconds } from '@shared/types';
 
-/** The app's color theme. `system` may join once implemented for real. */
-export type ThemeName = 'light' | 'dark';
+/** The app's color theme: a fixed one, or `system` following the OS. */
+export type ThemeName = 'light' | 'dark' | 'system';
 
 /**
  * Every implemented setting and its value type. The Settings screen only
@@ -108,12 +108,23 @@ export function readSetting<K extends keyof AppSettings>(
 /**
  * Applies the theme setting to the DOM: toggles the `dark` class on the
  * document root, switching the design-token values in `main.css` (the same
- * mechanism Storybook's theme toolbar uses). Call it once from the app shell;
- * it keeps the class in sync for the app's lifetime.
+ * mechanism Storybook's theme toolbar uses). `system` follows the OS through
+ * `prefers-color-scheme` — Chromium tracks the OS theme live, so the class
+ * updates the moment the OS switches. Call it once from the app shell; it
+ * keeps the class in sync for the app's lifetime.
  */
 export function useThemeClass(): void {
   const [theme] = useSetting('theme');
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
+    const root = document.documentElement.classList;
+    if (theme !== 'system') {
+      root.toggle('dark', theme === 'dark');
+      return;
+    }
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => root.toggle('dark', query.matches);
+    apply();
+    query.addEventListener('change', apply);
+    return () => query.removeEventListener('change', apply);
   }, [theme]);
 }

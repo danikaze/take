@@ -37,3 +37,17 @@ export const OnFilterChip: Story = {
     </div>
   ),
 };
+
+export const AlignedStart: Story = {
+  args: { content: '', children: null },
+  render: () => (
+    <div className="p-10">
+      <Tooltip
+        content="A start-aligned bubble grows rightward — it can't clip against a container edge on its left"
+        align="start"
+      >
+        <Button size="sm">Near a left edge</Button>
+      </Tooltip>
+    </div>
+  ),
+};

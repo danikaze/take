@@ -28,7 +28,7 @@ export const SettingsRow: FC<SettingsRowProps> = ({
 }) => {
   return (
     <div className="flex min-h-8 items-center gap-2.5">
-      <span className="w-44 flex-none text-xs text-ink-soft">{label}</span>
+      <span className="w-55 flex-none text-xs text-ink-soft">{label}</span>
       {children}
       {hint && <span className="text-[11px] text-ink-soft">{hint}</span>}
     </div>

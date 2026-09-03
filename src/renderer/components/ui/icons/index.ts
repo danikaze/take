@@ -1,5 +1,6 @@
 export type { IconProps } from './private/icon-base';
 export { AboutIcon } from './private/about-icon';
+export { InfoIcon } from './private/info-icon';
 export { WorkspaceIcon } from './private/workspace-icon';
 export { JobsIcon } from './private/jobs-icon';
 export { SettingsIcon } from './private/settings-icon';

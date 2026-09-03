@@ -8,6 +8,12 @@ export type TooltipProps = {
   content: ReactNode;
   /** Which side of the trigger the bubble appears on. Defaults to `top`. */
   side?: 'top' | 'bottom';
+  /**
+   * Horizontal alignment of the bubble relative to the trigger. Defaults to
+   * `center`; use `start`/`end` when a centered bubble would clip against a
+   * nearby container edge.
+   */
+  align?: 'center' | 'start' | 'end';
   /** Extra classes for the wrapping trigger span. */
   className?: string;
   /** The trigger element(s) the tooltip is attached to. */
@@ -32,6 +38,7 @@ export type TooltipProps = {
 export const Tooltip: FC<TooltipProps> = ({
   content,
   side = 'top',
+  align = 'center',
   className,
   children,
 }) => {
@@ -53,8 +60,11 @@ export const Tooltip: FC<TooltipProps> = ({
           id={id}
           role="tooltip"
           className={clsx(
-            'pointer-events-none absolute left-1/2 z-50 -translate-x-1/2 rounded-md bg-ink px-2 py-1 text-xs whitespace-nowrap text-app shadow-md',
-            side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+            'pointer-events-none absolute z-50 rounded-md bg-ink px-2 py-1 text-xs whitespace-nowrap text-app shadow-md',
+            side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5',
+            align === 'center' && 'left-1/2 -translate-x-1/2',
+            align === 'start' && 'left-0',
+            align === 'end' && 'right-0'
           )}
         >
           {content}

@@ -6,6 +6,7 @@ import { Checkbox } from '@renderer/components/ui/checkbox';
 import { Input } from '@renderer/components/ui/input';
 import { Kbd } from '@renderer/components/ui/kbd';
 import { Select } from '@renderer/components/ui/select';
+import { TooltipIcon } from '@renderer/components/ui/tooltip-icon';
 
 import { SettingsGroup, SettingsRow } from './index';
 
@@ -29,7 +30,10 @@ const PlaybackSection: FC = () => {
         <SettingsRow
           label={
             <>
-              Short jump (<Kbd>‹</Kbd> <Kbd>›</Kbd>, <Kbd>←</Kbd>/<Kbd>→</Kbd>)
+              Short jump{' '}
+              <TooltipIcon align="start">
+                <Kbd>←</Kbd>/<Kbd>→</Kbd>
+              </TooltipIcon>
             </>
           }
           hint="seconds"
@@ -44,8 +48,10 @@ const PlaybackSection: FC = () => {
         <SettingsRow
           label={
             <>
-              Long jump (<Kbd>«</Kbd> <Kbd>»</Kbd>, <Kbd>Shift</Kbd>+
-              <Kbd>←</Kbd>/<Kbd>→</Kbd>)
+              Long jump{' '}
+              <TooltipIcon align="start">
+                <Kbd>Shift</Kbd>+<Kbd>←</Kbd>/<Kbd>→</Kbd>
+              </TooltipIcon>
             </>
           }
           hint="seconds"

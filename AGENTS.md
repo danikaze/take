@@ -62,9 +62,25 @@ subtitle synchronization (global delay, per-line time/duration edits).
      rendered disabled), Copy info / Check for updates deferred. Along the
      way: the API gained **namespaces** (`app.getInfo`) and `src/main/api/`
      its one-file-per-namespace layout (see "IPC / application API pattern").
+   - 3.7 ✅ Settings screen: section index on the left (scroll-to shortcuts,
+     NOT tabs — a scroll spy highlights the section in view with an accent
+     bar, mirrored on the section itself to link the two; no highlight while
+     everything fits on screen), the IMPLEMENTED settings on the right — one
+     screen-private component per section (`private/settings-<section>.tsx`),
+     registered in the screen's `SECTIONS` table (id + nav label + View) — theme (light/dark/system
+     radios, live via `useThemeClass`; `system` follows the OS through a
+     `prefers-color-scheme` listener), jump spans, overlapping-cue warning,
+     max parallel jobs — all through `useSetting` (persisted per key, see
+     "State management"). Wireframe rows without a real feature behind them
+     stay out until that feature lands; the shortcut notes moved from inline
+     `Kbd` labels behind a `ui/tooltip-icon` (owner-requested deviation from
+     the wireframe's inline labels). Both nav landmarks (rail + section
+     index) carry `aria-label`s; the e2e scopes the rail by name and asserts
+     all three theme modes drive the `dark` class (system via emulated
+     `prefers-color-scheme`).
    - Next (finishes step 3): fill each remaining screen IN ITS OWN COMMIT,
      consuming the state hooks — workspace (empty/drop state, layout presets,
-     the `Actions ▾` slot), jobs, settings.
+     the `Actions ▾` slot), jobs.
 4. ⏳ Bundle `ffmpeg`/`ffprobe` binaries per platform (extraResources), invoked from main
 5. ⏳ Real application API (jobs) callable from the renderer
 6. ⏳ Implement real actions
@@ -316,7 +332,13 @@ src/renderer/
   ui/        Generic building blocks. App-agnostic: MUST NOT import domain types,
              state, or the app API. Could in principle be extracted as a design system.
              e.g. button, checkbox, radio-button, select (headless-ui Listbox), input,
-             textarea, tooltip, modal, card, tag, code, kbd, execution-log, progress-bar,
+             number-input (numeric input over `input` with declarative min/max/step
+             validation — only valid values commit through `onChange` — and
+             native-like ↑/↓ stepping: ⇧ coarse ×10, ⌥ fine ×0.1, grid-snapped
+             when a `step` is declared),
+             textarea, tooltip, tooltip-icon (THE standard way to attach a note to a
+             label/heading: small glyph + popup, `<TooltipIcon>note</TooltipIcon>`),
+             modal, card, tag, code, kbd, execution-log, progress-bar,
              badge, stepper, filter-chip, volume-bar, time-bar, empty-state, spinner,
              file-info (file name + details formatted from a structured FileDescriptor
              — THE way files are labeled anywhere in the app; extend the descriptor,
@@ -422,7 +444,9 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
 - Settings persist for real: one `atomWithStorage` per key
   (`localStorage`, `settings.<key>`), and `useThemeClass()` (called once by
   the shell) toggles the `dark` class on the document root — the same
-  mechanism as Storybook's theme toolbar.
+  mechanism as Storybook's theme toolbar. `theme: 'system'` follows the OS
+  via a `prefers-color-scheme` media-query listener (Chromium tracks the OS
+  theme live).
 - React context is not used for app state (only where a library mandates a provider).
 - **Navigation is an atom, not a router (decided).** No react-router: a packaged Electron
   app has no meaningful URL (deep links, history chrome and `file://`-vs-`HashRouter`
@@ -557,6 +581,17 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
 - ffmpeg build variant (GPL full-codec vs LGPL) and per-platform binary sourcing — step 4.
 - CI workflow (lint + typecheck + test on push) — once a remote exists.
 - Runtime validation of IPC payloads (e.g. zod) — before real file operations.
+- **Settings backing: revisit when the MAIN process becomes a consumer** (step 4/5:
+  resolved ffmpeg path, `maxParallelJobs` for the queue runner). Today settings are
+  renderer-owned (`atomWithStorage` → `localStorage`, see "State management") — fine for
+  UI prefs, but localStorage is per-origin (dev server vs packaged `file://` don't share
+  values), lives in userData's LevelDB (not user-inspectable), and main can't read it.
+  Decided direction when that day comes: a `settings.json` in `app.getPath('userData')`
+  owned by main behind a `settings` API namespace (get-all + set, atomic write), with the
+  jotai atoms becoming a write-through cache — the `useSetting`/`readSetting`/
+  `useThemeClass` hook surface (and therefore the Settings screen) doesn't change. No
+  library needed for a flat key/value object; if one is ever wanted, `electron-store`
+  (maintained, atomic writes, schema/migrations) over `electron-settings` (unmaintained).
 - **Generic `ui/Table<T>` (owner-preferred design, deliberately deferred).** Today the
   only table is `shared/cue-table`, which styles a raw `<table>` inline; wrapping it now
   would be over-engineering. Once the app accumulates several tables, refactor them onto
@@ -567,7 +602,7 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
     (`FC<{ item: T; rowIndex: number }>`) that renders the cell from the typed item,
     and optionally a `sorter(a: T, b: T): number` (column is sortable when present).
   - Column options grow as needed — e.g. `tooltip: string`, always presented the same
-    standard way (info icon + popup).
+    standard way (`ui/tooltip-icon`).
   - Table-level props: `getRowKey({ item, rowIndex }): string` for React keys, the
     default sort column + direction (`'asc' | 'desc'`), and more as needed.
   - Generic components can't use `FC` — follow the generic-arrow exception in

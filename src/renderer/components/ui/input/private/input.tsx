@@ -1,6 +1,6 @@
 import { Input as HeadlessInput } from '@headlessui/react';
 import { clsx } from 'clsx';
-import type { FC } from 'react';
+import type { FC, KeyboardEventHandler } from 'react';
 
 /** Props for {@link Input}. */
 export type InputProps = {
@@ -8,6 +8,8 @@ export type InputProps = {
   value: string;
   /** Called with the new text on every keystroke. */
   onChange: (value: string) => void;
+  /** Key handler forwarded to the native input (e.g. ↑/↓ stepping). */
+  onKeyDown?: KeyboardEventHandler<HTMLInputElement>;
   /** Muted hint shown while the input is empty. */
   placeholder?: string;
   /** Native input type. Defaults to `text`. */
@@ -34,6 +36,7 @@ export type InputProps = {
 export const Input: FC<InputProps> = ({
   value,
   onChange,
+  onKeyDown,
   placeholder,
   type = 'text',
   disabled,
@@ -50,6 +53,7 @@ export const Input: FC<InputProps> = ({
       disabled={disabled}
       invalid={invalid}
       onChange={(event) => onChange(event.target.value)}
+      onKeyDown={onKeyDown}
       className={clsx(
         'rounded-md border border-line bg-app text-ink placeholder:text-ink-soft/70',
         'focus:outline-none data-focus:border-accent',

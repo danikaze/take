@@ -93,7 +93,10 @@ export const AppNavBar: FC<AppNavBarProps> = ({
   };
 
   return (
-    <nav className="flex w-19 flex-col gap-0.5 border-r border-line bg-panel py-2">
+    <nav
+      aria-label="Screens"
+      className="flex w-19 flex-col gap-0.5 border-r border-line bg-panel py-2"
+    >
       {RAIL_ENTRIES.map(renderEntry)}
       <span className="grow" />
       {RAIL_FOOTER_ENTRIES.map(renderEntry)}
