@@ -16,6 +16,7 @@ import { APP_METHOD_NAMES } from './app';
 import type { AppApiNamespace } from './app';
 
 export * from './app';
+export * from './app-constants';
 
 /**
  * The full application API, one property per namespace. Each namespace's

@@ -5,9 +5,13 @@ import { getAppInfo } from '@renderer/api';
 import type { AppInfo } from '@shared/api';
 
 /**
- * The static app/build information, fetched from the main process on the
- * first read and cached for the app's lifetime (jotai never re-runs an async
- * read atom, and the data cannot change while the app runs).
+ * The app's runtime-resolved information (`AppInfo` — today just the ffmpeg
+ * version, unresolved until step 4), fetched from the main process on the
+ * first read and cached (jotai never re-runs an async read atom). Static
+ * build/environment facts are NOT here — they are preload-baked constants
+ * (`useAppConstants()` in `renderer/shared/app-constants`). When step 4
+ * makes the ffmpeg binary re-resolvable (custom path setting), this becomes
+ * a re-fetched/pushed atom per the shapes in AGENTS.md "State management".
  *
  * The first API-backed state domain: components go through {@link useAppInfo}
  * and never call the API wrappers themselves (see AGENTS.md "State
@@ -24,8 +28,7 @@ const unwrappedAppInfoAtom = unwrap(appInfoAtom);
  * A failed fetch throws on read — fail loudly, like the bridge's own guard.
  *
  * @returns The {@link AppInfo}, or `undefined` while it loads (consumers
- *   render their loading state — the About screen's spinner, the top bar's
- *   empty title slot).
+ *   simply skip the unresolved rows — the About screen's ffmpeg line).
  */
 export function useAppInfo(): AppInfo | undefined {
   return useAtomValue(unwrappedAppInfoAtom);

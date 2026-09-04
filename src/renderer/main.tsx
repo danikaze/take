@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import App from './app';
+import { AppConstantsProvider } from './shared/app-constants';
 
 import './assets/main.css';
 
@@ -12,6 +13,8 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <App />
+    <AppConstantsProvider>
+      <App />
+    </AppConstantsProvider>
   </StrictMode>
 );

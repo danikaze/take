@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test } from '@playwright/test';
 
-import type { AppApi } from '@shared/api';
+import type { AppApi, AppConstants } from '@shared/api';
 import { WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from '@shared/constants';
 
 /**
@@ -183,6 +183,20 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
     return appApi.app.ping('e2e says hi');
   });
   expect(pong.echoed).toBe('e2e says hi');
+
+  // window.appConstants: the preload's static globals (no IPC involved). In
+  // the real app the platform must be the actual one — never the macOS
+  // fallback the renderer-side provider uses where no preload runs — and the
+  // identity must be the baked build-time values (name asserted through the
+  // About screen above).
+  const constants = await window.evaluate(() => {
+    const { appConstants } = globalThis as unknown as {
+      appConstants?: AppConstants;
+    };
+    return appConstants;
+  });
+  expect(constants?.platform).toBe(process.platform);
+  expect(constants?.nodeVersion).not.toBe('0.0.0');
 
   await app.close();
 });

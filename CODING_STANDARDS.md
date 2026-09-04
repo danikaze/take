@@ -149,26 +149,32 @@ NAME through its `ariaLabel` prop (a tooltip is a hover-only description, not a 
 
 ## UI copy
 
-### The command modifier key renders via `CMD_OR_CONTROL_KEY_SYMBOL`
+### The command modifier key renders via `useAppConstants()`
 
 Any UI copy that shows the platform's command modifier — tooltips, shortcut
-hints, story helper text — interpolates `CMD_OR_CONTROL_KEY_SYMBOL` from
-[src/shared/constants.ts](src/shared/constants.ts) instead of hardcoding one
-platform's key or listing both (`⌘/Ctrl`):
+hints, story helper text — interpolates `cmdOrControlKeySymbol` from the
+`useAppConstants()` hook
+([src/renderer/shared/app-constants](src/renderer/shared/app-constants/index.tsx))
+instead of hardcoding one platform's key or listing both (`⌘/Ctrl`). The same
+goes for any platform branching in components: use the hook's derived
+`isMac`/`isWindows`/`isLinux`, never a raw `platform === '…'` comparison.
 
 ```tsx
 // Bad
 <Tooltip content="Zoom in — or Ctrl/⌘-scroll the strip">
 
 // Good
-<Tooltip content={`Zoom in — or scroll the strip holding ${CMD_OR_CONTROL_KEY_SYMBOL}`}>
+const { cmdOrControlKeySymbol } = useAppConstants();
+<Tooltip content={`Zoom in — or scroll the strip holding ${cmdOrControlKeySymbol}`}>
 ```
 
-The constant resolves once at module load (`⌘` on macOS, `Ctrl` elsewhere —
-the OS cannot change under a running app), so every hint shows exactly the
-key the user's keyboard has. TSDoc and comments may still spell out both
-modifiers when documenting cross-platform behavior (`event.metaKey ||
-event.ctrlKey`).
+In the app the value derives from the preload-exposed `window.appConstants`
+(`⌘` on macOS, `Ctrl` elsewhere — the OS cannot change under a running app);
+in Storybook the toolbar's Platform switch flips it live, and where no
+provider or preload runs (component tests) it deterministically defaults to
+macOS — acceptable because these labels are cosmetic, never behavioral. TSDoc
+and comments may still spell out both modifiers when documenting
+cross-platform behavior (`event.metaKey || event.ctrlKey`).
 
 Related caution: don't write hints that read as `Ctrl`/`⌘` + `-`/`+` key
 chords — those are Chromium's native whole-window zoom accelerators, not

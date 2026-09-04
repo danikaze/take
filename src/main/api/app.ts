@@ -1,6 +1,3 @@
-import { app } from 'electron';
-
-import { BUILD_INFO } from '@main/build-info';
 import type { AppApi } from '@shared/api';
 
 /**
@@ -16,18 +13,9 @@ export const appHandlers: AppApi['app'] = {
 
   async getInfo() {
     return {
-      productName: BUILD_INFO.productName,
-      description: BUILD_INFO.description,
-      author: BUILD_INFO.author,
-      appVersion: app.getVersion(),
-      electronVersion: process.versions.electron ?? 'unknown',
-      chromeVersion: process.versions.chrome ?? 'unknown',
-      nodeVersion: process.versions.node,
-      platform: process.platform,
-      commitHash: BUILD_INFO.commitHash,
-      commitDate: BUILD_INFO.commitDate,
       // Resolvable once ffmpeg binaries are bundled (step 4); consumers skip
-      // rendering it until then.
+      // rendering it until then. Static identity/environment facts are NOT
+      // served here — the preload bakes them into `window.appConstants`.
       ffmpegVersion: undefined,
     };
   },

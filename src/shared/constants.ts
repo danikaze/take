@@ -4,38 +4,11 @@
  * structure").
  *
  * Note the app TITLE is not here: its single source of truth is
- * electron-builder.yml's `productName`, exposed via `appApi.app.getInfo()`
- * (see AGENTS.md "App identity & build info").
+ * electron-builder.yml's `productName`, baked into the preload bundle and
+ * exposed via `window.appConstants` (see AGENTS.md "App identity & build
+ * info"). Platform-derived UI constants (the ⌘/Ctrl key label, …) also live
+ * there — `useAppConstants()` in `src/renderer/shared/app-constants`.
  */
-
-/**
- * Whether the current system is macOS, detectable from any process: the
- * main process (and unit tests) report through node's `process.platform`
- * (checked first — node ≥ 21 also has a `navigator`, whose user agent says
- * nothing about the OS), the sandboxed renderer (no `process` global)
- * through the user agent. Typed via a `globalThis` narrowing because this
- * file compiles in both tsconfig projects and neither declares the other
- * environment's globals.
- */
-function isMacPlatform(): boolean {
-  const runtime = globalThis as {
-    process?: { platform: string };
-    navigator?: { userAgent: string };
-  };
-  return runtime.process
-    ? runtime.process.platform === 'darwin'
-    : (runtime.navigator?.userAgent.includes('Mac') ?? false);
-}
-
-/**
- * Display label of the primary command modifier key: the `⌘` symbol on
- * macOS, `Ctrl` everywhere else. Resolved once at module load — the OS
- * cannot change under a running app. ALL UI copy that shows the modifier
- * (tooltips, shortcut hints) must interpolate this constant instead of
- * hardcoding one platform's key or listing both (see CODING_STANDARDS.md
- * "UI copy").
- */
-export const CMD_OR_CONTROL_KEY_SYMBOL = isMacPlatform() ? '⌘' : 'Ctrl';
 
 /** One entry of {@link ABOUT_LINKS}. */
 export type AboutLink = {

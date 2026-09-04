@@ -8,7 +8,7 @@ import { AboutScreen } from '@renderer/screens/about-screen';
 import { JobsScreen } from '@renderer/screens/jobs-screen';
 import { SettingsScreen } from '@renderer/screens/settings-screen';
 import { WorkspaceScreen } from '@renderer/screens/workspace-screen';
-import { useAppInfo } from '@renderer/state/app-info';
+import { useAppConstants } from '@renderer/shared/app-constants';
 import { useJobsSummary } from '@renderer/state/jobs';
 import { useNavigation } from '@renderer/state/navigation';
 import type { ScreenName } from '@renderer/state/navigation';
@@ -41,13 +41,13 @@ const App: FC = () => {
   const { activeScreen, navigate } = useNavigation();
   const { media, loadDemoMedia, closeFile } = useLoadedMedia();
   const { badgeCount, runningCount, pendingCount } = useJobsSummary();
-  const productName = useAppInfo()?.productName;
+  const { productName } = useAppConstants();
 
   // The title's single source of truth is electron-builder.yml's productName
-  // (see AGENTS.md "App identity & build info"): index.html ships an empty
-  // <title>, and this effect fills it once the shared app-info state loads.
+  // (see AGENTS.md "App identity & build info"), reaching the renderer as a
+  // preload-baked constant: index.html ships an empty <title>, and this
+  // effect fills it on the first render.
   useEffect(() => {
-    if (!productName) return;
     document.title = productName;
   }, [productName]);
 

@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import type { FC } from 'react';
 
-import { CMD_OR_CONTROL_KEY_SYMBOL } from '@shared/constants';
+import { useAppConstants } from '@renderer/shared/app-constants';
 import { formatTimecode } from '@shared/utils/format';
 
 import { TimecodeInput } from './index';
@@ -22,6 +22,7 @@ type Story = StoryObj<typeof meta>;
  */
 const SteppingExample: FC = () => {
   const [time, setTime] = useState(261_300);
+  const { cmdOrControlKeySymbol } = useAppConstants();
 
   return (
     <div className="flex items-center gap-3">
@@ -33,8 +34,8 @@ const SteppingExample: FC = () => {
       />
       <span className="text-xs text-ink-soft">
         committed: {time}ms ({formatTimecode(time)}) · ↑/↓ step the unit under
-        the caret · ⇧ ×10 · ⌥ ×0.1 · {CMD_OR_CONTROL_KEY_SYMBOL} ×100 · loose
-        drafts like `4:21` or `21,3` are accepted
+        the caret · ⇧ ×10 · ⌥ ×0.1 · {cmdOrControlKeySymbol} ×100 · loose drafts
+        like `4:21` or `21,3` are accepted
       </span>
     </div>
   );

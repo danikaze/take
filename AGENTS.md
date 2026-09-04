@@ -74,8 +74,10 @@ subtitle synchronization (global delay, per-line time/duration edits).
      `formatJobsStatus` formatter) around the active screen. The e2e test
      now smoke-tests the shell + navigation and drives the IPC round-trip
      directly through `window.appApi` (no UI calls the API until step 5).
-   - 3.6 ✅ About screen: identity + version + commit/build info from
-     `appApi.app.getInfo()` (see "App identity & build info" below), links
+   - 3.6 ✅ About screen: identity + version + commit/build info (since the
+     `appConstants` split: synchronously from `useAppConstants()`, with only
+     the runtime-resolved ffmpeg row on `appApi.app.getInfo()` — see "App
+     identity & build info" below), links
      from `ABOUT_LINKS` (`@shared/constants`; URLs still `undefined` →
      rendered disabled), Copy info / Check for updates deferred. Along the
      way: the API gained **namespaces** (`app.getInfo`) and `src/main/api/`
@@ -246,9 +248,12 @@ branch.
 src/
   main/       Electron main process (Node). index.ts = entry; api/ = the API
               implementations, one file per namespace (api/app.ts) assembled +
-              registered by api/index.ts; build-info.ts = the ONLY consumer of
-              the build-time defines (see "App identity & build info")
-  preload/    Preload script — bridges the allowlisted API via contextBridge, nothing else
+              registered by api/index.ts
+  preload/    Preload script — bridges the allowlisted API via contextBridge
+              (window.appApi) and exposes the static app constants
+              (window.appConstants — contract in shared/api/app-constants.ts,
+              composed from build-info.ts, the ONLY consumer of the build-time
+              defines, plus the sandbox-polyfilled `process`), nothing else
   renderer/   React web app (browser context, NO Node access). Two big parts —
               components/ and state/ — plus the screens that join them:
     api/          Typed wrappers components call (never touch IPC directly) —
@@ -269,10 +274,14 @@ src/
                   JobStatus) — the mock stand-ins that graduate into the real
                   API contract (src/shared) in step 5 — plus playback/ (the
                   PlaybackClock anchor + its per-animation-frame
-                  interpolation hook, see "State management") and caret/ (the
+                  interpolation hook, see "State management"), caret/ (the
                   caret-restore hook behind the stepping inputs' ↑/↓ —
                   controlled value replacement kicks the caret to the end,
-                  the hook puts it back after the render). Renderer-only
+                  the hook puts it back after the render), and app-constants/
+                  (the AppConstantsProvider context + useAppConstants() over
+                  the preload's window.appConstants, deriving isMac/isWindows/
+                  isLinux and the ⌘/Ctrl key label — see "App identity &
+                  build info"). Renderer-only
                   helpers belong here too; environment-agnostic pure helpers
                   still go to src/shared/utils.
     state/        jotai atoms + the custom hooks wrapping them (one file per
@@ -303,8 +312,10 @@ dist/         electron-builder distributables (gitignored)
 
 Security invariants — never weaken these in `BrowserWindow.webPreferences`:
 `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`. The renderer never sees
-`ipcRenderer`; only the typed, allowlisted bridge (`window.appApi`). The renderer's CSP lives
-in `src/renderer/index.html`.
+`ipcRenderer`; only the typed, allowlisted bridge (`window.appApi`) and the static
+`window.appConstants` object (no IPC behind it — see "App identity & build info"; renderer
+code consumes it only through `useAppConstants()` in `src/renderer/shared/app-constants`,
+never the global). The renderer's CSP lives in `src/renderer/index.html`.
 
 The API is **typed end-to-end at compile time** and organized in **namespaces**
 (`app`, later `jobs`, `media`, …): the bridge shape is
@@ -356,20 +367,40 @@ itself once the extension's service worker registers.
 
 ## App identity & build info
 
+- **Static vs runtime facts — two channels, one rule.** Everything knowable at
+  app start and immutable per run is a **static constant**: build identity
+  (product name, version, description, author, commit hash/date — baked as
+  `define` constants) plus environment facts (`process.platform`, the
+  electron/chrome/node versions), composed by the PRELOAD into
+  `window.appConstants` (contract: `AppConstants` in
+  `src/shared/api/app-constants.ts` — NOT an IPC namespace, no channel).
+  Anything the main process must DO WORK to produce — even once (probe a
+  binary, check for updates) — is **runtime-resolved** and stays on the async
+  `appApi.app.getInfo()` (`AppInfo`, today just `ffmpegVersion`), fetched
+  lazily and cached by `state/app-info.ts`.
 - **The app title's single source of truth is `productName` in
-  `electron-builder.yml`** ("Media Tool App" for now). Nothing else hardcodes it:
-  at build time `electron.vite.config.ts` bakes it — together with package.json's
-  `description` (the product tagline) + `author` and the last git commit's short
-  hash + ISO date — into the MAIN bundle as `define` constants, consumed only by
-  `src/main/build-info.ts` and exposed to the renderer through
-  `appApi.app.getInfo()` (`AppInfo`), fetched once and cached app-wide by
-  `state/app-info.ts`. `index.html` ships an empty `<title>`; `app.tsx` fills
-  `document.title` and the top bar from `useAppInfo()`, and the About screen
-  renders the same object. The one unavoidable duplicate is the e2e
-  spec's literal assertion — update it when renaming the app.
-- The defines stay out of the renderer/preload builds on purpose (no ambient
-  globals in `tsconfig.web.json`, nothing for Storybook to mirror). If main code
-  importing `@main/build-info` ever gets unit-tested, vitest.config.ts must
+  `electron-builder.yml`** ("Media Tool App" for now). Nothing else hardcodes
+  it — the placeholder identity in `DEFAULT_APP_CONSTANTS` is deliberately
+  fake: at build time `electron.vite.config.ts` bakes it — together with
+  package.json's `version` + `description` (the product tagline) + `author`
+  and the last git commit's short hash + ISO date — into the PRELOAD bundle as
+  `define` constants, consumed only by `src/preload/build-info.ts` and exposed
+  as part of `window.appConstants`. Renderer code reads the constants ONLY
+  through `useAppConstants()` (`src/renderer/shared/app-constants`): a React
+  context whose provider wraps the app once (`main.tsx`) — the one sanctioned
+  context, injected constants rather than state — so Storybook's decorator
+  (platform toolbar: ⌘ vs Ctrl labels) and component tests can supply their
+  own values, with deterministic macOS-flavored placeholders where no provider
+  or preload runs. `index.html` ships an empty `<title>`; `app.tsx` fills
+  `document.title` and the top bar from `useAppConstants()` on first render,
+  and the About screen renders the same object (plus the ffmpeg row from
+  `useAppInfo()`). The one unavoidable duplicate is the e2e spec's literal
+  assertion — update it when renaming the app.
+- The defines stay out of the main/renderer builds on purpose (no ambient
+  globals in `tsconfig.web.json`, nothing for Storybook to mirror; if the main
+  process ever needs them, add the SAME `buildDefines` map to the main section
+  of `electron.vite.config.ts` — never a second, divergent one). If preload
+  code importing `./build-info` ever gets unit-tested, vitest.config.ts must
   mirror the `define` entries — none needed today.
 - Git info is best-effort: built from a checkout without git (source tarball),
   both fields are `undefined` and the About screen hides the commit fragments.
@@ -531,7 +562,13 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   mechanism as Storybook's theme toolbar. `theme: 'system'` follows the OS
   via a `prefers-color-scheme` media-query listener (Chromium tracks the OS
   theme live).
-- React context is not used for app state (only where a library mandates a provider).
+- React context is not used for app state (only where a library mandates a
+  provider) — one deliberate exception: `AppConstantsProvider`
+  (`renderer/shared/app-constants`) injects the STATIC app constants. That
+  carve-out doesn't touch this rule's rationale (constants never change at
+  runtime, so there is no re-render fan-out) and buys injectability: Storybook
+  supplies toolbar-driven values, tests their own. Anything that changes while
+  the app runs stays in jotai.
 - **Navigation is an atom, not a router (decided).** No react-router: a packaged Electron
   app has no meaningful URL (deep links, history chrome and `file://`-vs-`HashRouter`
   friction all argue against it), and an atom is writable from outside React (native

@@ -5,44 +5,21 @@
  */
 
 /**
- * Static information about the running application and its build.
+ * Runtime-resolved information about the running application — facts the
+ * main process must DO WORK to produce (probe a binary, later check for
+ * updates), so they arrive lazily and may change while the app runs.
+ * Everything knowable statically at app start (build identity, environment
+ * versions, platform) is a preload-baked constant instead — `AppConstants`
+ * (`window.appConstants`), see `./app-constants`.
  *
- * `undefined` fields have no resolvable value yet (no git checkout at build
- * time, ffmpeg not bundled until step 4); consumers skip rendering them.
+ * `undefined` fields have no resolvable value yet; consumers skip rendering
+ * them.
  */
 export type AppInfo = {
   /**
-   * The app title — electron-builder.yml's `productName`, baked in at build
-   * time (see AGENTS.md "App identity & build info").
-   */
-  productName: string;
-  /** The product tagline (package.json `description`, baked in at build time). */
-  description: string;
-  /** The app author (package.json `author`, baked in at build time). */
-  author: string;
-  /** The app version (package.json `version`, via `app.getVersion()`). */
-  appVersion: string;
-  /** The Electron runtime version. */
-  electronVersion: string;
-  /** The bundled Chromium version. */
-  chromeVersion: string;
-  /** The embedded Node.js version. */
-  nodeVersion: string;
-  /** The OS platform (`darwin`, `win32`, `linux`, …). */
-  platform: string;
-  /**
-   * Short hash of the last git commit at build time, or `undefined` when git
-   * was unavailable (e.g. built from a source tarball).
-   */
-  commitHash: string | undefined;
-  /**
-   * ISO 8601 timestamp of the last git commit at build time, or `undefined`
-   * when git was unavailable.
-   */
-  commitDate: string | undefined;
-  /**
-   * Version of the resolved ffmpeg binary — `undefined` until binaries are
-   * bundled (step 4 in AGENTS.md "Roadmap").
+   * Version of the RESOLVED ffmpeg binary — bundled, or the custom path from
+   * Settings → Advanced once that setting exists — `undefined` until
+   * binaries are bundled (step 4 in AGENTS.md "Roadmap").
    */
   ffmpegVersion: string | undefined;
 };
@@ -59,7 +36,7 @@ export type PingResult = {
 export type AppApiNamespace = {
   /** Echo a message through the main process (IPC health check). */
   ping(message: string): Promise<PingResult>;
-  /** Static information about the running application and its build. */
+  /** Runtime-resolved information about the running application. */
   getInfo(): Promise<AppInfo>;
 };
 

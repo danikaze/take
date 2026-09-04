@@ -12,9 +12,9 @@ const nodeAliases = {
 };
 
 /**
- * Last-commit info baked into the main bundle (git is unavailable at runtime
- * in a packaged app). Both fields are `undefined` when the build does not run
- * from a git checkout (e.g. a source tarball) or git is not installed.
+ * Last-commit info baked into the preload bundle (git is unavailable at
+ * runtime in a packaged app). Both fields are `undefined` when the build does
+ * not run from a git checkout (e.g. a source tarball) or git is not installed.
  */
 function getGitInfo(): {
   commitHash: string | undefined;
@@ -62,15 +62,20 @@ const define = (
   );
 
 const packageJson = JSON.parse(readFileSync('package.json', 'utf8')) as {
+  version: string;
   description: string;
   author: string;
 };
 const gitInfo = getGitInfo();
 
-// Build-time constants for the main process, consumed ONLY by
-// src/main/build-info.ts. In dev they are frozen at dev-server start.
+// Build-time constants for the PRELOAD bundle, consumed ONLY by
+// src/preload/build-info.ts — the preload exposes them to the renderer as
+// part of `window.appConstants`. In dev they are frozen at dev-server start.
+// If the main process ever needs them too, add `define: buildDefines` to the
+// main section (same map — never a second, divergent one).
 const buildDefines = define({
   __APP_PRODUCT_NAME__: getProductName(),
+  __APP_VERSION__: packageJson.version,
   __APP_DESCRIPTION__: packageJson.description,
   __APP_AUTHOR__: packageJson.author,
   __GIT_COMMIT_HASH__: gitInfo.commitHash,
@@ -80,10 +85,10 @@ const buildDefines = define({
 export default defineConfig({
   main: {
     resolve: { alias: nodeAliases },
-    define: buildDefines,
   },
   preload: {
     resolve: { alias: nodeAliases },
+    define: buildDefines,
   },
   renderer: {
     resolve: {

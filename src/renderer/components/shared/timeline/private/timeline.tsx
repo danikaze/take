@@ -5,12 +5,12 @@ import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
 import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { Tooltip } from '@renderer/components/ui/tooltip';
+import { useAppConstants } from '@renderer/shared/app-constants';
 import type {
   AudioStreamDescriptor,
   SubtitleCue,
 } from '@renderer/shared/media';
 import type { PlaybackClock } from '@renderer/shared/playback';
-import { CMD_OR_CONTROL_KEY_SYMBOL } from '@shared/constants';
 import type { Milliseconds } from '@shared/types';
 
 import { TimelineBody } from './timeline-body';
@@ -107,6 +107,7 @@ export const Timeline: FC<TimelineProps> = ({
    * `state/subtitle-editing.ts`.
    */
   const [panCenter, setPanCenter] = useState<Milliseconds>();
+  const { cmdOrControlKeySymbol } = useAppConstants();
 
   /** Pans the window to a new center, kept inside the media's range. */
   const pan = (center: Milliseconds): void => {
@@ -145,14 +146,14 @@ export const Timeline: FC<TimelineProps> = ({
           </Tooltip>
           <span className="text-[11px] text-ink-soft">zoom</span>
           <Tooltip
-            content={`Zoom out (wider window) — or scroll the strip holding ${CMD_OR_CONTROL_KEY_SYMBOL}`}
+            content={`Zoom out (wider window) — or scroll the strip holding ${cmdOrControlKeySymbol}`}
           >
             <Button size="sm" onClick={onZoomOut}>
               −
             </Button>
           </Tooltip>
           <Tooltip
-            content={`Zoom in (narrower window) — or scroll the strip holding ${CMD_OR_CONTROL_KEY_SYMBOL}`}
+            content={`Zoom in (narrower window) — or scroll the strip holding ${cmdOrControlKeySymbol}`}
           >
             <Button size="sm" onClick={onZoomIn}>
               +

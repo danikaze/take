@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import type { FC } from 'react';
 
-import { CMD_OR_CONTROL_KEY_SYMBOL } from '@shared/constants';
+import { useAppConstants } from '@renderer/shared/app-constants';
 
 import { NumberInput } from './index';
 
@@ -46,6 +46,7 @@ export const Bounded: Story = {
 /** No bounds: any finite number commits, including negatives and decimals. */
 const UnboundedExample: FC = () => {
   const [offset, setOffset] = useState(-0.5);
+  const { cmdOrControlKeySymbol } = useAppConstants();
 
   return (
     <div className="flex items-center gap-3">
@@ -56,8 +57,8 @@ const UnboundedExample: FC = () => {
         onChange={setOffset}
       />
       <span className="text-xs text-ink-soft">
-        committed: {offset} · ↑/↓ ±1 · ⇧ ±10 · ⌥ ±0.1 ·{' '}
-        {CMD_OR_CONTROL_KEY_SYMBOL} ±100
+        committed: {offset} · ↑/↓ ±1 · ⇧ ±10 · ⌥ ±0.1 · {cmdOrControlKeySymbol}{' '}
+        ±100
       </span>
     </div>
   );
