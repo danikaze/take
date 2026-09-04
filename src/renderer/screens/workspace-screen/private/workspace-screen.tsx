@@ -5,6 +5,7 @@ import { useLayoutPreset, useLoadedMedia } from '@renderer/state/workspace';
 import type { LayoutPreset } from '@renderer/state/workspace';
 import { PANEL_MIN_WIDTHS } from '@shared/constants';
 
+import { useFileDrop } from './use-file-drop';
 import { WorkspaceDropZone } from './workspace-drop-zone';
 import { WorkspacePreview } from './workspace-preview';
 import { WorkspaceStreams } from './workspace-streams';
@@ -55,24 +56,40 @@ const LAYOUT_GRID_COLUMNS: Record<LayoutPreset, string> = {
  * re-render the preview and timeline, never the grid); the single-cell
  * `grid` wrappers stretch the panels to their grid tracks.
  *
+ * A file can be dropped in BOTH states — consistent with the top bar's
+ * `Open media…`, which is always available: the empty state is the drop
+ * zone itself, the loaded state keeps its panels rendered and accepts the
+ * drop over the whole screen, showing a "Drop to open" overlay while a file
+ * drag hovers it. One `useFileDrop` instance gates both; every accepted file
+ * goes to `openMedia`, which asks before discarding unsaved changes (the
+ * app shell renders that dialog — see `state/workspace.ts`).
+ *
  * @returns The rendered Workspace screen.
  */
 export const WorkspaceScreen: FC = () => {
-  const { media, loadDemoMedia, loadRealMedia } = useLoadedMedia();
+  const { media, openMedia } = useLoadedMedia();
   const [preset, setPreset] = useLayoutPreset();
+  const { dropHandlers, isDragOver, UnsupportedFileDialog } =
+    useFileDrop(openMedia);
 
   if (!media) {
     return (
       <section className="flex h-full flex-col">
         <WorkspaceDropZone
-          onOpen={(file) => (file ? loadRealMedia(file) : loadDemoMedia())}
+          onClick={() => openMedia()}
+          dropHandlers={dropHandlers}
+          isDragOver={isDragOver}
         />
+        <UnsupportedFileDialog />
       </section>
     );
   }
 
   return (
-    <section className="flex h-full min-h-0 flex-col">
+    <section
+      {...dropHandlers}
+      className="relative flex h-full min-h-0 flex-col"
+    >
       <WorkspaceToolbar preset={preset} onPresetChange={setPreset} />
       <div
         style={{ gridTemplateColumns: LAYOUT_GRID_COLUMNS[preset] }}
@@ -105,6 +122,26 @@ export const WorkspaceScreen: FC = () => {
           </>
         )}
       </div>
+      {isDragOver && (
+        <div
+          className={clsx(
+            'pointer-events-none absolute inset-2 z-10',
+            'flex items-center justify-center',
+            'rounded-xl border-2 border-dashed border-accent bg-accent/10'
+          )}
+        >
+          <span
+            className={clsx(
+              'rounded-md px-3 py-1.5',
+              'text-sm font-semibold text-ink',
+              'border border-line bg-panel shadow-lg'
+            )}
+          >
+            Drop to open
+          </span>
+        </div>
+      )}
+      <UnsupportedFileDialog />
     </section>
   );
 };

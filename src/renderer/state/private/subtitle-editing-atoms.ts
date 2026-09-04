@@ -44,6 +44,16 @@ export const timelineWindowDurationAtom = atom<Milliseconds>(
   DEFAULT_TIMELINE_WINDOW
 );
 
+/**
+ * Whether ANY subtitle stream has unapplied cue edits — the overlay drops
+ * no-op entries (see `cue-edits.ts`), so presence is the whole check.
+ * Deliberately broader than the editor's own "the edited stream has unsaved
+ * edits" (`subtitle-editing.ts`): closing or replacing the file loses EVERY
+ * stream's edits, not just the targeted one's, so that's what the
+ * confirmation in `workspace.ts` must ask about.
+ */
+export const hasAnyCueEditsAtom = atom((get) => get(cueEditsAtom).size > 0);
+
 /** Resets the whole editing state — for the workspace's load/close actions. */
 export const resetSubtitleEditingAtom = atom(null, (_get, set) => {
   set(editedSubtitleIndexAtom, undefined);

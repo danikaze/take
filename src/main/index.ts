@@ -42,6 +42,15 @@ function createWindow(): void {
     return { action: 'deny' };
   });
 
+  // The app never navigates away from its own page: a file dropped where the
+  // renderer doesn't handle it would otherwise load AS the page (Chromium's
+  // default). The renderer swallows stray drops itself (see `app.tsx`); this
+  // is the backstop. Same-URL navigations (a dev-server full reload) pass.
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url === mainWindow.webContents.getURL()) return;
+    event.preventDefault();
+  });
+
   // Dev: load the Vite dev server (HMR). Prod: load the built renderer.
   const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
   if (!app.isPackaged && rendererUrl) {

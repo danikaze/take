@@ -134,9 +134,13 @@ subtitle synchronization (global delay, per-line time/duration edits).
      e2e clears the done mock job (asserting the failed one survives), then
      drives the failed job through Retry → running → done and dismisses it
      down to the empty state.
+     Since 3.18 every card also names its SOURCE file (`ui/file-info` in
+     the card's shell), because finished jobs outlive the file they came
+     from.
    - 3.9 ✅ Workspace screen (finishes step 3): the drop-zone empty state
      (the WHOLE area clicks/drops — click loads the demo file, drop loads
-     the real dropped file if any, see 3.10; the wireframe's "Recent files"
+     the real dropped file if any, see 3.10 — and since 3.18 the LOADED
+     state accepts drops too; the wireframe's "Recent files"
      list stays out until that feature exists), the loaded state as a CSS
      grid switched by the toolbar's layout presets
      (`useLayoutPreset`; auto-placement + a spanning timeline row, no named
@@ -195,7 +199,10 @@ subtitle synchronization (global delay, per-line time/duration edits).
      that ever changes (e.g. an Electron upgrade).
    - 3.12 ✅ **Drop-zone file-type gate.** A dropped file that isn't a
      recognized video container (image, archive, document, …) is REJECTED
-     right in `WorkspaceDropZone`, before it ever reaches `loadRealMedia` —
+     right in the workspace screen's drop handling (`useFileDrop` since
+     3.18 — one hook shared by the empty-state zone and the loaded
+     workspace; originally inside `WorkspaceDropZone`), before it ever
+     reaches the loader —
      the workspace never flips into a "loaded" state for a file it can't
      play. The check is a client-side extension allowlist
      (`isVideoFileName`/`VIDEO_FILE_EXTENSIONS`, `@shared/utils/video-file`,
@@ -390,6 +397,66 @@ subtitle synchronization (global delay, per-line time/duration edits).
      toolbar switch is remembered as the last layout across that restart,
      and that `settings.json` on disk holds exactly those values.
      `tests/unit/settings.test.ts` covers the guards and the sanitizer.
+   - 3.18 ✅ **Drop anywhere + the "discard unsaved changes?" confirmation
+     (closes the Known TODO that carried it).** The Workspace accepts a
+     dropped file in BOTH states — consistent with the top bar's
+     `Open media…`, which was always available: the loaded state keeps its
+     panels rendered, takes the drop over the whole screen, and shows a
+     "Drop to open" overlay while a FILE drag hovers it (only drags carrying
+     files count; the highlight follows an enter/leave depth counter, since
+     every child fires its own pair). One hook gates both states —
+     `useFileDrop` (`screens/workspace-screen/private/`), owning the
+     extension gate + the "Unsupported file" dialog that used to live inside
+     `WorkspaceDropZone` (now presentational) — and every accepted file,
+     like the button, goes through ONE state entry point: `openMedia(file?)`
+     in `state/workspace.ts` (`undefined` = the demo file until step 5's OS
+     dialog); `closeFile()` is its counterpart. Both route through
+     `requestMedia`: performed at once when nothing can be lost, otherwise
+     parked in `pendingMediaRequestAtom` (a `MediaRequest`, `open` | `close`)
+     for the app shell to render as the ONE `DiscardChangesDialog`
+     (`components/shared`, props-only, with a story) via
+     `usePendingMediaRequest()` — so a future `⌘/Ctrl+O` arriving over IPC
+     gets the confirmation for free. "Unsaved changes" = staged stream
+     changes (pending/queued add/remove jobs for the file) OR unapplied cue
+     edits on ANY stream (`hasAnyCueEditsAtom`, deliberately broader than
+     the editor's own edited-stream check). Confirming = unload + proceed:
+     `resetWorkspace` now discards the file's staged jobs itself
+     (`discardStagedJobs`), so every path — open over, close, reopen the
+     SAME file (a deliberate "start over") — behaves identically; running
+     jobs finish as history and finished ones are never swept (the user
+     clears them). Cancel — or Escape/backdrop/X — changes nothing. Order
+     of checks: extension gate first, so an unsupported drop never asks
+     about discarding. `loadDemoMedia`/`loadRealMedia` are module-private
+     now — nothing can bypass the flow (before, `Open media…` over a loaded
+     file silently replaced it and orphaned its staged jobs in the queue).
+     **Job cards name their source file** (`JobCard`'s shell renders
+     `ui/file-info` for `job.source`, uniformly — not the per-type bodies)
+     precisely because finished jobs outlive the file they came from.
+     **Stray drops no longer navigate.** Chromium loads a dropped file AS
+     the page when nothing handles the drop — before, that was prevented
+     only inside the empty-state button. The shell now swallows unhandled
+     `dragover`/`drop` at the document level (skipping events the Workspace
+     already `preventDefault`ed; "not allowed" cursor elsewhere), and main
+     denies `will-navigate` to any other URL as the backstop (same-URL
+     passes, for a dev-server full reload). The playback-error dialog
+     (3.16) still calls `closeFile` — a real file can't have unsaved
+     changes yet, so it closes at once; revisit if ffprobe-backed real
+     files (step 5) make edits possible there. **Accepted consequence
+     (owner decision):** decodability is only discovered by the preview's
+     `<video>` AFTER the swap, so dropping an undecodable file over a loaded
+     one unloads the loaded one too — but never its unsaved work, since the
+     confirmation ran first, and with nothing unsaved the loss is a re-drop
+     away. Deliberately NOT pre-probing the new file before the swap (a
+     detached `preload="metadata"` `<video>` with a timeout could, and
+     ffprobe later); the extension gate stays in `useFileDrop`, the runtime
+     check stays in the preview. **Tests:** the e2e drop
+     helpers moved to `tests/e2e/drop.ts` (the target may be any element
+     INSIDE a drop target, since events bubble; fires `dragenter` then
+     `drop` like a real drag), and the eslint Playwright allowance widened
+     from `*.spec.ts` to `tests/e2e/**`; the new `app.spec.ts` test walks
+     close-cancel, an unsupported drop, the highlight, drop-confirm (both
+     files named; staged job gone; the finished card still naming
+     `sample.mkv`), an unconfirmed replacement, and close-confirm.
 4. ⏳ ffmpeg availability & invocation (design DECIDED — replaces the earlier
    "bundle via extraResources" idea: binaries are RESOLVED at runtime, never
    shipped in the installers, so the app never distributes ffmpeg — GPL
@@ -806,7 +873,7 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   `navigation.ts`, `app-info.ts` — plus `state/private/` for fixtures, job
   factories, the fake job runner, and atoms two domains share. Components never
   import atoms directly: each domain exposes custom hooks (`useLoadedMedia()`,
-  `useStreamsPanel()`, `usePlayback()`, `useLayoutPreset()`,
+  `usePendingMediaRequest()`, `useStreamsPanel()`, `usePlayback()`, `useLayoutPreset()`,
   `useSubtitleEditing()`, `useTimeline()`, `useSubtitleOverlayText()`,
   `useJobIds()`, `useJob(id)`, `useJobsSummary()`, `useJobActions()`,
   `useSetting(key)`, `useThemeClass()`, `useNavigation()`, `useAppInfo()`).
@@ -865,6 +932,15 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   job runner and playback ticker (`state/private/`) write atoms via
   `getDefaultStore()` from outside React, exactly the shape of the step-5 IPC
   listeners; a Provider would split them from the components' store.
+- **Vite HMR resets/desyncs a running dev app whenever a `state/` module is
+  edited** — verified: touching `state/workspace.ts` under `npm run dev` made
+  the loaded file vanish (the hot-updated module creates NEW atom objects;
+  whatever subscribed to the old ones is now looking at a different store
+  slice). Fast Refresh keeps component state, not module-level atoms. So
+  after editing anything in `state/` (or a module that owns atoms), RESTART
+  the dev app before judging UI behavior — a half-swapped session can show
+  layouts/values that no clean start reproduces. The e2e suite always runs a
+  fresh build, which is the reference when dev and e2e disagree.
 - **Settings persist on disk, main-owned** (roadmap 3.17): an `electron-store`
   file (`settings.json` in `app.getPath('userData')`, atomic writes) behind
   the `settings` API namespace (`getAll` + `set`, both validating against the
@@ -976,8 +1052,9 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   - `@headlessui/*` outside `src/renderer/components/ui` — every headless-ui primitive
     gets wrapped in a `ui` component before the rest of the app touches it;
   - `@storybook/*`/`storybook` outside `*.stories.tsx` (and `.storybook/`), and
-    `@playwright/*`/`playwright` outside `*.spec.ts` (and `playwright.config.ts`) —
-    both guard against IDE auto-import accidents.
+    `@playwright/*`/`playwright` outside `tests/e2e/` (specs AND their helpers,
+    e.g. `launch.ts`/`drop.ts`) and `playwright.config.ts` — both guard against
+    IDE auto-import accidents.
 
   Flat-config note: rule entries REPLACE (never merge) for a matching file, so the
   config builds each scope's full pattern list via the `restrictedImports()` helper —
@@ -1054,11 +1131,6 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
     elsewhere (the Workspace drop zone's unsupported-file rejection, see
     roadmap 3.12): a title, a body, and action buttons passed as props so
     they render consistently (`Accept`, `Cancel`, …).
-- **Unapplied-changes confirmation on open/close** (wireframe note 4): closing or
-  re-loading a file while `hasStagedChanges` (streams panel) or `hasUnsavedEdits`
-  (cue editor) is true should confirm first (`ui/dialog` exists for it). Do it when
-  the real file dialogs land (step 5) — today's demo load/close just resets, and
-  `closeFile` already discards the staged jobs.
 - **"On start" setting + `session.json` (DECIDED — lands with step 5's real file open,
   deliberately not before: until a file can be reopened by path there is nothing a user
   could see restored).** A SECOND `electron-store` file, `session.json`, behind its own

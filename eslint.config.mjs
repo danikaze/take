@@ -115,8 +115,9 @@ export default tseslint.config(
     rules: restrictedImports(noPlaywright),
   },
   {
-    // E2e specs and the Playwright config may import Playwright.
-    files: ['**/*.spec.ts', 'playwright.config.ts'],
+    // E2e specs, their helpers (tests/e2e/*.ts), and the Playwright config
+    // may import Playwright.
+    files: ['**/*.spec.ts', 'tests/e2e/**', 'playwright.config.ts'],
     rules: restrictedImports(noHeadlessUi, noStorybook),
   },
   {

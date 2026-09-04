@@ -11,6 +11,7 @@ import {
   WINDOW_MIN_WIDTH,
 } from '@shared/constants';
 
+import { createFileDataTransfer, dropAsset, dropBytes } from './drop';
 import { createUserDataDir, launchArgs } from './launch';
 
 /** The Workspace's empty-state prompt — clicking it loads the demo file. */
@@ -178,12 +179,14 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await expect(window.getByRole('tooltip')).toBeVisible();
 
   // Staging: "+ Add" enqueues a pending add-stream job that doubles as the
-  // panel's staged row; closing the file discards it again (no orphan jobs)
-  // and returns to the drop zone.
+  // panel's staged row — an unsaved change, so closing the file asks first;
+  // confirming discards it again (no orphan jobs) and returns to the drop
+  // zone. (The confirmation flow itself has its own test below.)
   await window.getByRole('button', { name: 'Add' }).click();
   await expect(window.getByText('staged', { exact: true })).toBeVisible();
   await expect(window.getByText('1 job pending')).toBeVisible();
   await window.getByRole('button', { name: 'Close file' }).click();
+  await window.getByRole('button', { name: 'Discard and close' }).click();
   await expect(window.getByText(DROP_ZONE_TEXT)).toBeVisible();
   await expect(window.getByText('no background jobs')).toBeVisible();
 
@@ -300,4 +303,109 @@ test('persists settings across restarts and applies the default workspace layout
     defaultLayout: 'last',
     lastLayout: 'subs',
   } satisfies Partial<AppSettings>);
+});
+
+/**
+ * Opening or closing media over a file with unsaved changes asks first —
+ * through ONE dialog, whichever way the request came in:
+ * - Close file → confirm → Cancel keeps the file and its staged change
+ * - a drop onto the LOADED workspace (the panels stay rendered): an
+ *   unsupported file is rejected by the extension gate BEFORE any
+ *   discard question; a supported one shows the "Drop to open" hint while
+ *   dragging, then asks, naming both files — confirming discards the staged
+ *   job (finished jobs stay, each card naming its source file) and loads it
+ * - `Open media…` with nothing unsaved replaces the file straight away
+ * - Close file → confirm → the empty workspace
+ */
+test('confirms before discarding unsaved changes on open, drop, and close', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  const window = await app.firstWindow();
+  await window.setViewportSize({ width: 1280, height: 800 });
+  const dialog = window.getByRole('dialog');
+  const staged = window.getByText('staged', { exact: true });
+  const preview = window.getByRole('heading', { name: 'Preview' });
+
+  // The demo file with a staged change ("+ Add") — unsaved work.
+  await window.getByText(DROP_ZONE_TEXT).click();
+  await window.getByRole('button', { name: 'Add' }).click();
+  await expect(staged).toBeVisible();
+
+  // Close file: asks; Cancel changes nothing.
+  await window.getByRole('button', { name: 'Close file' }).click();
+  await expect(
+    window.getByRole('heading', { name: 'Discard unsaved changes?' })
+  ).toBeVisible();
+  await expect(dialog).toContainText('sample.mkv');
+  await expect(dialog).toContainText('staged stream changes');
+  await window.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(preview).toBeVisible();
+  await expect(staged).toBeVisible();
+
+  // An unsupported drop onto the loaded workspace: rejected by the gate,
+  // never a discard question; the file stays.
+  await dropBytes(
+    preview,
+    Buffer.from([1, 2, 3]).toString('base64'),
+    'notes.txt',
+    'text/plain'
+  );
+  await expect(
+    window.getByRole('heading', { name: 'Unsupported file' })
+  ).toBeVisible();
+  await window.getByRole('button', { name: 'OK' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(staged).toBeVisible();
+
+  // A supported drop: the hint shows while the drag hovers the workspace;
+  // dropping asks, naming both files; confirming loads the new file with a
+  // clean slate (the staged job is discarded — its status-bar count gone).
+  const dataTransfer = await createFileDataTransfer(
+    preview,
+    Buffer.from([1]).toString('base64'),
+    'sample-h264.mp4',
+    'video/mp4'
+  );
+  await preview.dispatchEvent('dragenter', { dataTransfer });
+  await expect(window.getByText('Drop to open')).toBeVisible();
+  await preview.dispatchEvent('dragleave', { dataTransfer });
+  await expect(window.getByText('Drop to open')).toHaveCount(0);
+  await dropAsset(preview, 'sample-h264.mp4', 'video/mp4');
+  await expect(dialog).toContainText('sample.mkv');
+  await expect(dialog).toContainText('sample-h264.mp4');
+  await window.getByRole('button', { name: 'Discard and open' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(window.getByText('sample-h264.mp4').first()).toBeVisible();
+  await expect(window.getByText('No streams match')).toBeVisible();
+  await expect(window.getByText('no background jobs')).toBeVisible();
+
+  // Finished jobs survive the switch, each still naming its source file.
+  const navRail = window.getByRole('navigation', { name: 'Screens' });
+  await navRail.getByRole('button', { name: 'Jobs' }).click();
+  const extractCard = window.locator('li', {
+    hasText: 'Extract stream #4 → sample.eng.srt',
+  });
+  await expect(extractCard).toBeVisible();
+  await expect(extractCard).toContainText('Source');
+  await expect(extractCard).toContainText('sample.mkv');
+  await navRail.getByRole('button', { name: 'Workspace' }).click();
+
+  // Nothing unsaved on the real file: `Open media…` replaces it at once.
+  await window.getByRole('button', { name: 'Open media…' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(window.getByRole('heading', { name: 'Streams' })).toBeVisible();
+  await expect(window.getByText('#3', { exact: true })).toBeVisible();
+
+  // Close with unsaved work: confirm → the empty workspace, job discarded.
+  await window.getByRole('button', { name: 'Add' }).click();
+  await expect(staged).toBeVisible();
+  await window.getByRole('button', { name: 'Close file' }).click();
+  await window.getByRole('button', { name: 'Discard and close' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(window.getByText(DROP_ZONE_TEXT)).toBeVisible();
+  await expect(window.getByText('no background jobs')).toBeVisible();
+
+  await app.close();
 });

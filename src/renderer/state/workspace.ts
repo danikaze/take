@@ -36,6 +36,7 @@ import {
 } from './private/mock-media';
 import {
   editedSubtitleIndexAtom,
+  hasAnyCueEditsAtom,
   resetSubtitleEditingAtom,
 } from './private/subtitle-editing-atoms';
 import { readSetting, writeSetting } from './settings';
@@ -43,10 +44,12 @@ import { readSetting, writeSetting } from './settings';
 /**
  * Workspace state: the loaded media file (pristine — nothing ever writes
  * into it after load), the streams panel's view state, the layout preset,
- * and the preview's playback state. Staged stream changes are NOT stored
- * here: they ARE the active add/remove jobs in `state/jobs.ts`, and this
- * module only derives the panel's staged marks from them (see "State
- * management" in AGENTS.md).
+ * the preview's playback state, and the open/close flow — {@link openMedia}
+ * and {@link closeFile} are the ONLY ways media changes, so the "discard
+ * unsaved changes?" confirmation can't be bypassed by any caller. Staged
+ * stream changes are NOT stored here: they ARE the active add/remove jobs in
+ * `state/jobs.ts`, and this module only derives the panel's staged marks
+ * from them (see "State management" in AGENTS.md).
  */
 
 /**
@@ -76,6 +79,25 @@ export type StreamFilter = 'all' | 'video' | 'audio' | 'subtitle';
 // persisted value: `defaultLayout`/`lastLayout`); re-exported so the workspace
 // screen keeps importing it from the workspace domain.
 export type { LayoutPreset } from '@shared/api';
+
+/**
+ * A request to open or close media that is waiting for the user to confirm
+ * discarding the loaded file's unsaved changes — see {@link openMedia} and
+ * {@link closeFile}. For `open`, `file` is `undefined` when the request
+ * means the built-in demo file (the top bar's `Open media…`, until the OS
+ * open dialog arrives with roadmap step 5).
+ */
+export type MediaRequest =
+  | {
+      /** Discriminant. */
+      type: 'open';
+      /** The dropped/picked file, or `undefined` for the demo file. */
+      file: File | undefined;
+    }
+  | {
+      /** Discriminant. */
+      type: 'close';
+    };
 
 /**
  * One row of the Streams panel: a stream plus its staged-change mark.
@@ -119,6 +141,15 @@ const layoutPresetAtom = atom<LayoutPreset>(SETTING_DEFAULTS.lastLayout);
 
 /** Index of the stream selected in the Streams panel, if any. */
 const selectedStreamIndexAtom = atom<number | undefined>(undefined);
+
+/**
+ * The media request awaiting the user's confirmation, if any (see
+ * {@link MediaRequest}): set by {@link openMedia}/{@link closeFile} when the
+ * loaded file has unsaved changes, rendered as the confirmation dialog by
+ * the app shell (`usePendingMediaRequest`), cleared by
+ * {@link confirmMediaRequest}/{@link cancelMediaRequest}.
+ */
+const pendingMediaRequestAtom = atom<MediaRequest | undefined>(undefined);
 
 /**
  * The playback clock anchor — THE playback position (see
@@ -282,6 +313,15 @@ const hasStagedChangesAtom = atom(
     get(stagedAdditionsAtom).length > 0 || get(stagedRemovalsAtom).size > 0
 );
 
+/**
+ * Whether the loaded file has ANY unsaved work — staged stream changes or
+ * unapplied cue edits on any stream — i.e. whether opening other media or
+ * closing must ask first (see {@link openMedia}).
+ */
+const hasUnsavedChangesAtom = atom(
+  (get) => get(hasStagedChangesAtom) || get(hasAnyCueEditsAtom)
+);
+
 const store = getDefaultStore();
 
 /** One-shot timer pausing playback when the clock reaches the media's end. */
@@ -379,11 +419,36 @@ export function setLayoutPreset(preset: LayoutPreset): void {
 }
 
 /**
- * Resets every workspace (and subtitle-editing) atom for a load/close,
- * including the real `<video>` URL: any previous object URL is revoked
+ * Discards the loaded file's staged (pending/queued) add/remove jobs — its
+ * unapplied stream changes. Running jobs finish as Jobs-screen history and
+ * finished ones stay listed until the user clears them (every card names
+ * its source file, so they stay attributable after another file opens);
+ * only intents that never ran go. Part of unloading a file, so
+ * {@link resetWorkspace} runs it first.
+ */
+function discardStagedJobs(): void {
+  const media = store.get(loadedMediaAtom);
+  if (!media) return;
+  const staged = store
+    .get(jobsAtom)
+    .filter(
+      (job) =>
+        (job.type === 'add-stream' || job.type === 'remove-stream') &&
+        (job.status === 'pending' || job.status === 'queued') &&
+        job.source.name === media.file.name
+    );
+  for (const job of staged) discardJob(job.id);
+}
+
+/**
+ * Resets every workspace (and subtitle-editing) atom for a load/close —
+ * unloading the current file first: its staged jobs are discarded (see
+ * {@link discardStagedJobs}) and its real `<video>` object URL revoked
  * (freeing the browser-held file handle — a no-op if it's the demo
  * fixture's plain URL, not an object URL) before the new one, if any, takes
- * its place.
+ * its place. Reached only through the media-request flow
+ * ({@link performMediaRequest}), which is what guarantees the unsaved-changes
+ * confirmation ran first.
  *
  * @param media - The newly loaded media, or `undefined` to reset to empty.
  * @param videoUrl - URL backing the real `<video>` element (see
@@ -396,6 +461,7 @@ function resetWorkspace(
   videoUrl?: string,
   isDemo = false
 ): void {
+  discardStagedJobs();
   setPlaying(false);
   const previousVideoUrl = store.get(videoObjectUrlAtom);
   if (previousVideoUrl) URL.revokeObjectURL(previousVideoUrl);
@@ -419,7 +485,7 @@ function resetWorkspace(
 /**
  * Loads the built-in demo file (mock for "Open media…"/the drop zone until
  * the real file dialog arrives with step 4/5), resetting the whole
- * workspace. The `streams`/`cuesByStream`/`duration` stay the FICTIONAL
+ * workspace — reached through {@link openMedia}, never called directly. The `streams`/`cuesByStream`/`duration` stay the FICTIONAL
  * ~24-minute scenario (`MOCK_STREAMS`/`MOCK_CUES_BY_STREAM`/`MOCK_FILE`) —
  * a real 6-second clip (`tests/assets/sample-h264.mp4`) LOOPS underneath it
  * for genuine, visible playback instead of the placeholder glyph (see
@@ -434,7 +500,7 @@ function resetWorkspace(
  * flag — this can't stop it from shipping in the bundle; that trade-off is
  * deliberate here (see the roadmap note).
  */
-export async function loadDemoMedia(): Promise<void> {
+async function loadDemoMedia(): Promise<void> {
   const info = await readAppInfo();
   if (info.isPackaged) return;
   const { default: videoUrl } =
@@ -457,11 +523,13 @@ export async function loadDemoMedia(): Promise<void> {
  * bytes back the Preview's actual `<video>` element via a revocable object
  * URL, so play/pause, seek, volume and frame-step can be exercised for real
  * ahead of the ffmpeg work. Its real duration arrives async from the
- * element's own `loadedmetadata` (see {@link reportVideoMetadata}).
+ * element's own `loadedmetadata` (see {@link reportVideoMetadata}). Reached
+ * through {@link openMedia}, never called directly.
  *
- * @param file - The dropped/picked file (see `WorkspaceDropZone`).
+ * @param file - The dropped/picked file (see `useFileDrop` in the
+ *   workspace screen).
  */
-export function loadRealMedia(file: File): void {
+function loadRealMedia(file: File): void {
   resetWorkspace(
     {
       file: { name: file.name, size: file.size },
@@ -511,24 +579,84 @@ export function syncVideoPosition(position: Milliseconds): void {
 }
 
 /**
- * Closes the loaded file: discards its still-pending staged jobs (running
- * ones finish as Jobs-screen history) and resets the workspace to the
- * empty/drop state. The "unapplied changes" confirmation is the screen's
- * job, gated on {@link useStreamsPanel}'s `hasStagedChanges`.
+ * Carries out a media request — right away when nothing could be lost, or
+ * once the user confirmed discarding the loaded file's changes (see
+ * {@link requestMedia}). Every path goes through {@link resetWorkspace},
+ * which unloads the current file (staged jobs discarded) first.
+ *
+ * @param request - The request to perform.
+ */
+function performMediaRequest(request: MediaRequest): void {
+  if (request.type === 'close') {
+    resetWorkspace(undefined);
+    return;
+  }
+  if (request.file) {
+    loadRealMedia(request.file);
+  } else {
+    void loadDemoMedia();
+  }
+}
+
+/**
+ * Routes a media request: performed immediately when nothing can be lost
+ * (no file loaded, or no unsaved changes), otherwise parked in
+ * {@link pendingMediaRequestAtom} for the app shell's confirmation dialog —
+ * nothing happens until {@link confirmMediaRequest}, and
+ * {@link cancelMediaRequest} drops it without a trace.
+ *
+ * @param request - The request to route.
+ */
+function requestMedia(request: MediaRequest): void {
+  if (store.get(loadedMediaAtom) && store.get(hasUnsavedChangesAtom)) {
+    store.set(pendingMediaRequestAtom, request);
+    return;
+  }
+  performMediaRequest(request);
+}
+
+/**
+ * Opens media — THE single entry point for the empty state's drop zone, a
+ * drop onto the loaded workspace, the top bar's `Open media…`, and a future
+ * `⌘/Ctrl+O` (an IPC-driven caller lands here too, confirmation included).
+ * With a file already loaded the new one REPLACES it — its staged jobs are
+ * discarded and the workspace resets — after the user confirms, if that
+ * file has unsaved changes (see {@link requestMedia}); nothing happens on
+ * cancel. Reopening the very same file works the same way, as a deliberate
+ * "start over" for that file.
+ *
+ * @param file - The dropped/picked file, or `undefined` for the built-in
+ *   demo file (`Open media…` until the OS open dialog arrives with step 5).
+ */
+export function openMedia(file?: File): void {
+  requestMedia({ type: 'open', file });
+}
+
+/**
+ * Closes the loaded file — after confirmation if it has unsaved changes (see
+ * {@link requestMedia}) — leaving the empty/drop state. Staged (never-run)
+ * jobs are discarded; running ones finish as Jobs-screen history, finished
+ * ones stay until the user clears them. A no-op with nothing loaded.
  */
 export function closeFile(): void {
-  const media = store.get(loadedMediaAtom);
-  if (!media) return;
-  const staged = store
-    .get(jobsAtom)
-    .filter(
-      (job) =>
-        (job.type === 'add-stream' || job.type === 'remove-stream') &&
-        (job.status === 'pending' || job.status === 'queued') &&
-        job.source.name === media.file.name
-    );
-  for (const job of staged) discardJob(job.id);
-  resetWorkspace(undefined);
+  if (!store.get(loadedMediaAtom)) return;
+  requestMedia({ type: 'close' });
+}
+
+/**
+ * Confirms the pending {@link MediaRequest}: the loaded file's unsaved
+ * changes are discarded and the request performed. A no-op without one.
+ */
+export function confirmMediaRequest(): void {
+  const request = store.get(pendingMediaRequestAtom);
+  if (!request) return;
+  store.set(pendingMediaRequestAtom, undefined);
+  performMediaRequest(request);
+}
+
+/** Cancels the pending {@link MediaRequest}: nothing changes, the loaded file stays. */
+export function cancelMediaRequest(): void {
+  store.set(pendingMediaRequestAtom, undefined);
 }
 
 /**
@@ -695,10 +823,11 @@ export function selectSubtitle(index: number | undefined): void {
 export type LoadedMediaState = {
   /** The loaded media; `undefined` shows the empty/drop state. */
   media: LoadedMedia | undefined;
-  /** Loads the demo file (see {@link loadDemoMedia}). */
-  loadDemoMedia: () => void;
-  /** Loads a real dropped/picked file (see {@link loadRealMedia}). */
-  loadRealMedia: (file: File) => void;
+  /**
+   * Opens a dropped/picked file, or the demo file without one — confirming
+   * first when the loaded file has unsaved changes (see {@link openMedia}).
+   */
+  openMedia: (file?: File) => void;
   /**
    * URL backing the real `<video>` element; `undefined` only for the empty
    * state (see {@link videoObjectUrlAtom}).
@@ -711,7 +840,10 @@ export type LoadedMediaState = {
    * clock/duration.
    */
   isDemoVideo: boolean;
-  /** Closes the loaded file (see {@link closeFile}). */
+  /**
+   * Closes the loaded file — confirming first when it has unsaved changes
+   * (see {@link closeFile}).
+   */
   closeFile: () => void;
 };
 
@@ -724,11 +856,42 @@ export type LoadedMediaState = {
 export function useLoadedMedia(): LoadedMediaState {
   return {
     media: useAtomValue(loadedMediaAtom),
-    loadDemoMedia,
-    loadRealMedia,
+    openMedia,
     videoUrl: useAtomValue(videoObjectUrlAtom),
     isDemoVideo: useAtomValue(isDemoVideoAtom),
     closeFile,
+  };
+}
+
+/** What {@link usePendingMediaRequest} returns — feeds the shell's `DiscardChangesDialog`. */
+export type PendingMediaRequestState = {
+  /** The request awaiting confirmation; `undefined` = no dialog to show. */
+  request: MediaRequest | undefined;
+  /** Whether the loaded file has staged stream changes (pending add/remove jobs). */
+  hasStagedChanges: boolean;
+  /** Whether the loaded file has unapplied cue edits, on any stream. */
+  hasUnsavedEdits: boolean;
+  /** Discards the changes and performs the request (see {@link confirmMediaRequest}). */
+  confirm: () => void;
+  /** Drops the request; nothing changes (see {@link cancelMediaRequest}). */
+  cancel: () => void;
+};
+
+/**
+ * The open/close request waiting for the user to confirm discarding the
+ * loaded file's unsaved changes, plus what those changes are — for the ONE
+ * confirmation dialog the app shell renders, whichever caller made the
+ * request (drop, `Open media…`, close, a future shortcut).
+ *
+ * @returns The current {@link PendingMediaRequestState}.
+ */
+export function usePendingMediaRequest(): PendingMediaRequestState {
+  return {
+    request: useAtomValue(pendingMediaRequestAtom),
+    hasStagedChanges: useAtomValue(hasStagedChangesAtom),
+    hasUnsavedEdits: useAtomValue(hasAnyCueEditsAtom),
+    confirm: confirmMediaRequest,
+    cancel: cancelMediaRequest,
   };
 }
 

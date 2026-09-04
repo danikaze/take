@@ -4,6 +4,7 @@ import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
 import { Code } from '@renderer/components/ui/code';
 import { ExecutionLog } from '@renderer/components/ui/execution-log';
+import { FileInfo } from '@renderer/components/ui/file-info';
 import {
   CancelJobIcon,
   CloseIcon,
@@ -76,9 +77,14 @@ function jobBody(job: Job): ReactNode {
 
 /**
  * One job on the Jobs screen. Factory/dispatcher component: renders the
- * shared shell (title, status tag, per-status actions, ffmpeg command,
- * progress, collapsible log) and switches on `job.type` for the summary line
- * — see "Job cards — factory pattern" in AGENTS.md.
+ * shared shell (title, status tag, per-status actions, the SOURCE file it
+ * targets, ffmpeg command, progress, collapsible log) and switches on
+ * `job.type` for the summary line — see "Job cards — factory pattern" in
+ * AGENTS.md. The source file is the shell's job, not the per-type bodies':
+ * every `Job` variant has one, and a finished card outlives the file it
+ * came from (opening another file discards only STAGED jobs), so each card
+ * must stay attributable at a glance — via `ui/file-info`, the one way files
+ * are labeled in the app.
  *
  * @param props - {@link JobCardProps}.
  * @returns The rendered job card.
@@ -147,6 +153,10 @@ export const JobCard: FC<JobCardProps> = ({
             </Button>
           )}
         </header>
+        <div className="flex items-baseline gap-1.5 text-xs text-ink-soft">
+          <span>Source</span>
+          <FileInfo file={job.source} />
+        </div>
         <div className="font-mono text-[11px] text-ink-soft">
           {jobBody(job)}
           {job.status === 'done' &&

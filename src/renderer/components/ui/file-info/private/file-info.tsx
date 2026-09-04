@@ -1,6 +1,7 @@
 import { clsx } from 'clsx';
 import type { FC } from 'react';
 
+import { Code } from '@renderer/components/ui/code';
 import { DetailLine } from '@renderer/components/ui/detail-line';
 import type { FileDescriptor } from '@renderer/shared/media';
 
@@ -33,7 +34,7 @@ export type FileInfoProps = {
 export const FileInfo: FC<FileInfoProps> = ({ file, className }) => {
   return (
     <span className={clsx('inline-flex items-baseline gap-2', className)}>
-      <b className="text-ink">{file.name}</b>
+      <Code>{file.name}</Code>
       <DetailLine
         details={{
           container: file.container,

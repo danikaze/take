@@ -1,9 +1,7 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-
 import { _electron as electron, expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+import { dropAsset, dropBytes } from './drop';
 import { createUserDataDir, launchArgs } from './launch';
 
 /**
@@ -45,66 +43,14 @@ type VideoElementLike = {
 };
 
 /**
- * Drops bytes onto the Workspace's empty-state drop zone as a browser `File`
- * (via a synthetic `DataTransfer`) — the same browser-native path a user
- * dragging a real file in takes, no ffmpeg/IPC involved (see `loadRealMedia`
- * in `state/workspace.ts`).
+ * The empty state's drop zone — the drop target of every test here (the
+ * loaded workspace accepts drops too; `app.spec.ts` covers that).
  *
  * @param window - The app window.
- * @param base64 - The file's content, base64-encoded.
- * @param name - The file name (its extension is what the drop zone gates on).
- * @param mime - The `File`'s MIME type.
+ * @returns The drop zone's prompt text, inside the drop target.
  */
-async function dropBytes(
-  window: Page,
-  base64: string,
-  name: string,
-  mime: string
-): Promise<void> {
-  const dropZone = window.getByText('Drop a video here to start working');
-  await dropZone.waitFor({ state: 'visible' });
-  // `File`/`DataTransfer` are DOM-only globals, unavailable under the node
-  // tsconfig — this callback only ever runs in the (browser) page, so a
-  // loose structural cast on `globalThis` stands in for the DOM lib type.
-  const dataTransfer = await window.evaluateHandle(
-    ({ base64, name, mime }) => {
-      const binary = atob(base64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      const file = new File([bytes], name, { type: mime });
-      const browserGlobal = globalThis as unknown as {
-        DataTransfer: new () => { items: { add: (file: File) => void } };
-      };
-      const dt = new browserGlobal.DataTransfer();
-      dt.items.add(file);
-      return dt;
-    },
-    { base64, name, mime }
-  );
-  await dropZone.dispatchEvent('drop', { dataTransfer });
-}
-
-/**
- * Drops a real fixture file (read from disk) onto the drop zone — see
- * {@link dropBytes}.
- *
- * @param window - The app window.
- * @param fixture - One of {@link VIDEO_FIXTURES}.
- */
-async function dropFixture(
-  window: Page,
-  fixture: (typeof VIDEO_FIXTURES)[number]
-): Promise<void> {
-  const buffer = await readFile(
-    path.join(__dirname, '..', 'assets', fixture.file)
-  );
-  await dropBytes(
-    window,
-    buffer.toString('base64'),
-    fixture.file,
-    fixture.mime
-  );
-}
+const dropZone = (window: Page) =>
+  window.getByText('Drop a video here to start working');
 
 test.describe('real <video> playback (no ffmpeg/ffprobe involved)', () => {
   test('drives play/pause, seek, frame-step and volume on a real element', async () => {
@@ -114,7 +60,11 @@ test.describe('real <video> playback (no ffmpeg/ffprobe involved)', () => {
     const window = await app.firstWindow();
     await window.setViewportSize({ width: 1280, height: 800 });
 
-    await dropFixture(window, PRIMARY_FIXTURE);
+    await dropAsset(
+      dropZone(window),
+      PRIMARY_FIXTURE.file,
+      PRIMARY_FIXTURE.mime
+    );
     await expect(
       window.getByRole('heading', { name: 'Preview' })
     ).toBeVisible();
@@ -225,7 +175,7 @@ test.describe('real <video> playback (no ffmpeg/ffprobe involved)', () => {
       const window = await app.firstWindow();
       await window.setViewportSize({ width: 1280, height: 800 });
 
-      await dropFixture(window, fixture);
+      await dropAsset(dropZone(window), fixture.file, fixture.mime);
       const video = window.locator('video');
       await expect(video).toBeAttached();
 
@@ -265,7 +215,12 @@ test.describe('rejecting non-video drops', () => {
     // Content doesn't matter — the drop zone gates on the file's extension
     // (see `isVideoFileName`, `@shared/utils/video-file`), not its bytes.
     const garbage = Buffer.from([1, 2, 3, 4]).toString('base64');
-    await dropBytes(window, garbage, 'vacation-photo.png', 'image/png');
+    await dropBytes(
+      dropZone(window),
+      garbage,
+      'vacation-photo.png',
+      'image/png'
+    );
 
     await expect(
       window.getByRole('heading', { name: 'Unsupported file' })
@@ -301,7 +256,12 @@ test.describe('rejecting non-video drops', () => {
       const window = await app.firstWindow();
       await window.setViewportSize({ width: 1280, height: 800 });
 
-      await dropBytes(window, Buffer.from([1]).toString('base64'), name, mime);
+      await dropBytes(
+        dropZone(window),
+        Buffer.from([1]).toString('base64'),
+        name,
+        mime
+      );
       await expect(
         window.getByRole('heading', { name: 'Unsupported file' })
       ).toBeVisible();
@@ -326,15 +286,7 @@ test.describe('undecodable-but-correctly-extensioned file', () => {
     // — a real container header with no playable data, so it passes the
     // drop zone's extension gate (`isVideoFileName` only checks the name)
     // but the `<video>` element itself can't decode it.
-    const buffer = await readFile(
-      path.join(__dirname, '..', 'assets', 'corrupted.mp4')
-    );
-    await dropBytes(
-      window,
-      buffer.toString('base64'),
-      'corrupted.mp4',
-      'video/mp4'
-    );
+    await dropAsset(dropZone(window), 'corrupted.mp4', 'video/mp4');
 
     await expect(
       window.getByRole('heading', { name: 'Playback error' })
@@ -360,15 +312,7 @@ test.describe('undecodable-but-correctly-extensioned file', () => {
     const window = await app.firstWindow();
     await window.setViewportSize({ width: 1280, height: 800 });
 
-    const buffer = await readFile(
-      path.join(__dirname, '..', 'assets', 'corrupted.mp4')
-    );
-    await dropBytes(
-      window,
-      buffer.toString('base64'),
-      'corrupted.mp4',
-      'video/mp4'
-    );
+    await dropAsset(dropZone(window), 'corrupted.mp4', 'video/mp4');
     await expect(
       window.getByRole('heading', { name: 'Playback error' })
     ).toBeVisible({ timeout: 10_000 });

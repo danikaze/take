@@ -77,7 +77,18 @@ export const Select = <T extends string = string>({
   const selected = options.find((option) => option.value === value) ?? null;
 
   return (
-    <Listbox value={value ?? undefined} onChange={onChange} disabled={disabled}>
+    <Listbox
+      // `null` keeps the Listbox CONTROLLED while nothing is selected —
+      // `undefined` would flip it to uncontrolled, which React flags when a
+      // select loses its value at runtime (the preview's track selects do,
+      // when a file with no streams replaces one that had them).
+      value={value}
+      onChange={(next: T | null) => {
+        if (next === null) return;
+        onChange(next);
+      }}
+      disabled={disabled}
+    >
       <ListboxButton
         className={clsx(
           'relative rounded-md border border-line bg-panel text-left text-ink',

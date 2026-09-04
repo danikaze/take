@@ -4,6 +4,7 @@ import type { FC, ReactNode } from 'react';
 import { AppNavBar } from '@renderer/components/shared/app-nav-bar';
 import { AppStatusBar } from '@renderer/components/shared/app-status-bar';
 import { AppTopBar } from '@renderer/components/shared/app-top-bar';
+import { DiscardChangesDialog } from '@renderer/components/shared/discard-changes-dialog';
 import { AboutScreen } from '@renderer/screens/about-screen';
 import { JobsScreen } from '@renderer/screens/jobs-screen';
 import { SettingsScreen } from '@renderer/screens/settings-screen';
@@ -13,7 +14,10 @@ import { useJobsSummary } from '@renderer/state/jobs';
 import { useNavigation } from '@renderer/state/navigation';
 import type { ScreenName } from '@renderer/state/navigation';
 import { useThemeClass } from '@renderer/state/settings';
-import { useLoadedMedia } from '@renderer/state/workspace';
+import {
+  useLoadedMedia,
+  usePendingMediaRequest,
+} from '@renderer/state/workspace';
 import { formatJobsStatus } from '@shared/utils/format';
 
 /**
@@ -32,14 +36,19 @@ const SCREEN_VIEWS: Record<ScreenName, ReactNode> = {
 /**
  * The app shell: top bar (loaded-file chip, Open media…), nav rail, status
  * bar, and the active screen between them. Screen switching is the
- * navigation atom (no router — see AGENTS.md "State management").
+ * navigation atom (no router — see AGENTS.md "State management"). Also
+ * home of the ONE "discard unsaved changes?" dialog: every way of opening or
+ * closing media (top bar, drop, a future shortcut) funnels into the
+ * workspace state's pending media request, and the shell renders it —
+ * whichever screen is active.
  *
  * @returns The rendered app.
  */
 const App: FC = () => {
   useThemeClass();
   const { activeScreen, navigate } = useNavigation();
-  const { media, loadDemoMedia, closeFile } = useLoadedMedia();
+  const { media, openMedia, closeFile } = useLoadedMedia();
+  const pendingRequest = usePendingMediaRequest();
   const { badgeCount, runningCount, pendingCount } = useJobsSummary();
   const { productName } = useAppConstants();
 
@@ -51,12 +60,33 @@ const App: FC = () => {
     document.title = productName;
   }, [productName]);
 
+  // Chromium's default for a file dropped where nothing handles it is to
+  // NAVIGATE the window to that file. The Workspace handles its own drops
+  // (its handlers call `preventDefault`, so `defaultPrevented` is already set
+  // when the event bubbles up here); everywhere else this swallows the drop
+  // and shows the "not allowed" cursor. Main denies `will-navigate` as the
+  // backstop (see `src/main/index.ts`).
+  useEffect(() => {
+    const swallowStrayDrop = (event: DragEvent): void => {
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      if (!event.dataTransfer) return;
+      event.dataTransfer.dropEffect = 'none';
+    };
+    document.addEventListener('dragover', swallowStrayDrop);
+    document.addEventListener('drop', swallowStrayDrop);
+    return () => {
+      document.removeEventListener('dragover', swallowStrayDrop);
+      document.removeEventListener('drop', swallowStrayDrop);
+    };
+  }, []);
+
   return (
     <div className="flex h-screen flex-col bg-app text-ink">
       <AppTopBar
         title={productName}
         file={media?.file}
-        onOpenMedia={loadDemoMedia}
+        onOpenMedia={() => openMedia()}
         onCloseFile={closeFile}
       />
       <div className="flex min-h-0 grow">
@@ -74,6 +104,22 @@ const App: FC = () => {
         jobsStatus={formatJobsStatus(runningCount, pendingCount)}
         onJobsClick={() => navigate({ screen: 'jobs' })}
       />
+      {pendingRequest.request && media && (
+        <DiscardChangesDialog
+          open
+          action={pendingRequest.request.type}
+          fileName={media.file.name}
+          nextFileName={
+            pendingRequest.request.type === 'open'
+              ? pendingRequest.request.file?.name
+              : undefined
+          }
+          hasStagedChanges={pendingRequest.hasStagedChanges}
+          hasUnsavedEdits={pendingRequest.hasUnsavedEdits}
+          onConfirm={pendingRequest.confirm}
+          onCancel={pendingRequest.cancel}
+        />
+      )}
     </div>
   );
 };
