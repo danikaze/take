@@ -51,7 +51,15 @@ subtitle synchronization (global delay, per-line time/duration edits).
      `zoomBy(0.5)`/`zoomBy(2)`) — its blocks drag-edit cues per the
      wireframe (body = move preserving duration, edge handles = start/end
      preserving the other bound; 10 ms snap, 200 ms minimum; dragging also
-     selects, so table + details strip track it live), and its waveform
+     selects, so table + details strip track it live) — the strip fills the
+     panel's height: ruler on top, then waveform and cue lane arranged per
+     the "Timeline layout" SETTING (`timelineLayout`): 50/50 split
+     (default), taller cues over a compact waveform, or cue blocks overlaid
+     on a full-height waveform (unselected blocks go translucent there) —
+     cue text wrapping across lines (pre-line, so a cue's own line breaks
+     render; owner-tuned to the same roomy size/padding in every mode), the
+     playhead spanning the full strip (pointer-transparent) — and its
+     waveform
      strip is a deterministic per-stream placeholder (`--color-wave` token;
      real peaks arrive with steps 4/5) for the audio picked in the header's
      waveform select — shared with the preview's Audio select, label-only
@@ -96,7 +104,8 @@ subtitle synchronization (global delay, per-line time/duration edits).
      `alsoMatches` term matched) — theme (light/dark/system
      radios, live via `useThemeClass`; `system` follows the OS through a
      `prefers-color-scheme` listener), jump spans, overlapping-cue warning,
-     max parallel jobs — all through `useSetting` (persisted per key, see
+     timeline layout (see 3.3's timeline notes), max parallel jobs — all
+     through `useSetting` (persisted per key, see
      "State management"). Wireframe rows without a real feature behind them
      stay out until that feature lands; the shortcut notes moved from inline
      `Kbd` labels behind a `ui/tooltip-icon` (owner-requested deviation from
@@ -963,6 +972,21 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   redistributed by us), so the remaining choice is the builder + pin policy.
 - CI workflow (lint + typecheck + test on push) — once a remote exists.
 - Runtime validation of IPC payloads (e.g. zod) — before real file operations.
+- **React DevTools in the app's own DevTools — tried, doesn't work, don't
+  re-attempt without a new upstream fix.** `electron-devtools-installer` DOES
+  load the extension (confirmed via `session.defaultSession.extensions.getAllExtensions()`),
+  but its "⚛ Components"/"⚛ Profiler" panels never render: React DevTools
+  7.x is Manifest V3 and needs `chrome.scripting.registerContentScripts()`,
+  which Electron has never implemented (tracked upstream:
+  [electron/electron#37876](https://github.com/electron/electron/issues/37876),
+  [electron/electron#36545](https://github.com/electron/electron/issues/36545);
+  React's own side: [facebook/react#25843](https://github.com/facebook/react/issues/25843)).
+  Devtron is unaffected — it only uses old-style static `content_scripts`, no
+  `chrome.scripting` calls. Revisit only if Electron ships `chrome.scripting`
+  or React DevTools regains a non-MV3 Electron-compatible build; the
+  standalone `react-devtools` package (separate window + a dev-only
+  `<script src="http://localhost:8097">` tag, no Chrome-extension machinery)
+  is the fallback if this is needed sooner.
 - **Settings backing: moves to disk WITH step 4** (main becomes a consumer: the
   configured ffmpeg path; later `maxParallelJobs` for the queue runner). Today settings
   are renderer-owned (`atomWithStorage` → `localStorage`, see "State management") — fine

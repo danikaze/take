@@ -49,7 +49,7 @@ const InteractiveTimeline: FC = () => {
   const [audioIndex, setAudioIndex] = useState(1);
   const [windowDuration, setWindowDuration] = useState(30_000);
   return (
-    <div className="max-w-3xl">
+    <div className="grid h-42 max-w-3xl">
       <Timeline
         cues={cues}
         clock={{ position: 261_300 }}
@@ -99,7 +99,7 @@ const PlayingTimeline: FC = () => {
     startedAt: performance.now(),
   }));
   return (
-    <div className="max-w-3xl">
+    <div className="grid h-42 max-w-3xl">
       <Timeline
         cues={SAMPLE_CUES}
         clock={clock}
@@ -120,4 +120,37 @@ export const Playing: Story = {
     windowDuration: 30_000,
   },
   render: () => <PlayingTimeline />,
+};
+
+/** All three "Timeline layout" setting modes, stacked for comparison. */
+const LayoutsShowcase: FC = () => (
+  <div className="flex max-w-3xl flex-col gap-4">
+    {(['split', 'cues', 'overlay'] as const).map((layout) => (
+      <div key={layout}>
+        <p className="mb-1 font-mono text-xs text-ink-soft">{layout}</p>
+        <div className="grid h-42">
+          <Timeline
+            cues={SAMPLE_CUES}
+            clock={{ position: 261_300 }}
+            duration={DURATION}
+            windowDuration={30_000}
+            selectedIndex={2}
+            layout={layout}
+            audioStreams={SAMPLE_AUDIO_STREAMS}
+            selectedAudioIndex={1}
+          />
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
+export const Layouts: Story = {
+  args: {
+    cues: SAMPLE_CUES,
+    clock: { position: 261_300 },
+    duration: DURATION,
+    windowDuration: 30_000,
+  },
+  render: () => <LayoutsShowcase />,
 };

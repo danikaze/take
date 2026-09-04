@@ -10,6 +10,35 @@ import { formatTimecode } from '@shared/utils/format';
 
 import { TimelineWaveform } from './timeline-waveform';
 
+/**
+ * How the strip divides its height below the ruler (a user setting):
+ * - `split` — waveform and cue lane share it 50/50;
+ * - `cues` — compact waveform, the cue lane takes the rest;
+ * - `overlay` — the waveform fills everything and the cue blocks float on
+ *   top of it (unselected blocks go slightly translucent so it shows
+ *   through).
+ */
+export type TimelineLayout = 'split' | 'cues' | 'overlay';
+
+/** The waveform's / cue lane's placement classes per {@link TimelineLayout}. */
+const LAYOUT_CLASSES: Record<
+  TimelineLayout,
+  { waveform: string; lane: string }
+> = {
+  split: {
+    waveform: 'min-h-0 flex-1 basis-0',
+    lane: 'relative my-1 min-h-0 flex-1 basis-0',
+  },
+  cues: {
+    waveform: 'h-11 flex-none',
+    lane: 'relative my-1 min-h-0 flex-1',
+  },
+  overlay: {
+    waveform: 'min-h-0 flex-1',
+    lane: 'absolute inset-x-0 top-5 bottom-1',
+  },
+};
+
 /** Props for {@link TimelineBody} — the clock/window slice of `Timeline`. */
 export type TimelineBodyProps = {
   /** All cues; only those inside the window render. */
@@ -33,6 +62,8 @@ export type TimelineBodyProps = {
    * omitted renders the flat placeholder strip instead.
    */
   waveformSeed?: number;
+  /** How the strip divides its height (see {@link TimelineLayout}). */
+  layout: TimelineLayout;
   /** Called with the new window center while wheel/trackpad-panning. */
   onPan?: (center: Milliseconds) => void;
   /**
@@ -112,6 +143,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   panCenter,
   selectedIndex,
   waveformSeed,
+  layout,
   onPan,
   onZoomBy,
   onSelectCue,
@@ -286,7 +318,14 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   };
 
   return (
-    <div ref={stripRef} className="relative h-24 overflow-hidden select-none">
+    // The strip fills the panel body (min-h keeps it usable where the parent
+    // doesn't constrain it, e.g. Storybook docs); below the ruler, the
+    // waveform and the cue lane arrange per `layout` (a user setting — see
+    // TimelineLayout and LAYOUT_CLASSES).
+    <div
+      ref={stripRef}
+      className="relative flex min-h-24 flex-1 flex-col overflow-hidden select-none"
+    >
       {/* ruler — a seek surface like the preview's bar: click to jump,
           drag (pointer captured) to scrub. The window is pinned for the
           whole gesture, so the mapping stays as precise as the preview
@@ -306,7 +345,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
         onPointerUp={() => setPinnedWindowStart(undefined)}
         onPointerCancel={() => setPinnedWindowStart(undefined)}
         className={clsx(
-          'absolute inset-x-0 top-0 h-4 border-b border-line-soft',
+          'relative h-4 flex-none border-b border-line-soft',
           onSeek && 'cursor-pointer'
         )}
       >
@@ -323,7 +362,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
       {/* waveform — a deterministic pseudo-waveform of the selected audio
           stream (real peaks arrive with the ffmpeg backend, steps 4/5);
           the flat strip while the file has no audio stream */}
-      <div className="absolute inset-x-0 top-4 bottom-9 bg-line-soft/40">
+      <div className={clsx('bg-line-soft/40', LAYOUT_CLASSES[layout].waveform)}>
         {waveformSeed !== undefined && (
           <TimelineWaveform
             windowStart={windowStart}
@@ -335,7 +374,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
       {/* cue blocks — click selects; with `onChangeCue`, dragging the body
           moves the cue along time (duration preserved) and dragging an
           edge handle moves just that bound */}
-      <div className="absolute inset-x-0 bottom-1 h-7">
+      <div className={LAYOUT_CLASSES[layout].lane}>
         {cues.map((cue, index) => {
           const left = fraction(cue.start);
           const right = fraction(cue.end);
@@ -362,15 +401,24 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
                 width: `${(Math.min(1, right) - Math.max(0, left)) * 100}%`,
               }}
               className={clsx(
-                'absolute inset-y-0 overflow-hidden px-1.5 text-left',
-                'rounded border text-[10px] whitespace-nowrap',
+                'absolute inset-y-0 flex items-start overflow-hidden text-left',
+                'rounded border whitespace-pre-line',
+                'px-2 py-1 text-xs',
                 onChangeCue && 'cursor-grab',
                 index === selectedIndex
                   ? 'border-accent bg-accent text-white'
-                  : 'border-accent bg-accent-soft text-ink hover:brightness-105'
+                  : clsx(
+                      'border-accent text-ink hover:brightness-105',
+                      layout === 'overlay'
+                        ? 'bg-accent-soft/80'
+                        : 'bg-accent-soft'
+                    )
               )}
             >
-              {cue.text}
+              {/* min-w-0 lets the flex item shrink so long text WRAPS
+                  (pre-line: the cue's own line breaks render too) instead
+                  of overflowing on one line */}
+              <span className="min-w-0">{cue.text}</span>
               {onChangeCue && (
                 <>
                   <span
@@ -387,11 +435,12 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
           );
         })}
       </div>
-      {/* playhead */}
+      {/* playhead — pointer-transparent: it crosses the (now full-height)
+          cue blocks, and a 2px line must not eat their clicks */}
       {playheadFraction >= 0 && playheadFraction <= 1 && (
         <div
           style={{ left: `${playheadFraction * 100}%` }}
-          className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-danger"
+          className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-danger"
         />
       )}
     </div>

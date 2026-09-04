@@ -2,6 +2,7 @@ import type { FC } from 'react';
 
 import { Timeline } from '@renderer/components/shared/timeline';
 import type { AudioStreamDescriptor } from '@renderer/shared/media';
+import { useSetting } from '@renderer/state/settings';
 import { useTimeline } from '@renderer/state/subtitle-editing';
 import { usePlayback } from '@renderer/state/workspace';
 import type { LoadedMedia } from '@renderer/state/workspace';
@@ -29,6 +30,7 @@ export type WorkspaceTimelineProps = {
 export const WorkspaceTimeline: FC<WorkspaceTimelineProps> = ({ media }) => {
   const timeline = useTimeline();
   const { selectedAudioIndex, selectAudio, seek } = usePlayback();
+  const [timelineLayout] = useSetting('timelineLayout');
 
   const audioStreams = media.streams.filter(
     (stream): stream is AudioStreamDescriptor => stream.type === 'audio'
@@ -41,6 +43,7 @@ export const WorkspaceTimeline: FC<WorkspaceTimelineProps> = ({ media }) => {
       duration={timeline.duration}
       windowDuration={timeline.windowDuration}
       selectedIndex={timeline.selectedIndex}
+      layout={timelineLayout}
       audioStreams={audioStreams}
       selectedAudioIndex={selectedAudioIndex}
       onSelectAudio={selectAudio}

@@ -9,6 +9,15 @@ import type { Seconds } from '@shared/types';
 export type ThemeName = 'light' | 'dark' | 'system';
 
 /**
+ * How the Timeline strip divides its height: waveform/cues 50/50, a taller
+ * cue lane over a compact waveform, or cue blocks overlaid on a full-height
+ * waveform. Mirrors `TimelineLayout` in `components/shared/timeline` (state
+ * may not import components — see "State management" in AGENTS.md);
+ * structural typing joins them at the workspace screen.
+ */
+export type TimelineLayout = 'split' | 'cues' | 'overlay';
+
+/**
  * Every implemented setting and its value type. The Settings screen only
  * renders what exists here (the wireframe's other rows are candidates that
  * arrive together with their feature — see AGENTS.md "Roadmap").
@@ -22,6 +31,8 @@ export type AppSettings = {
   longJumpSpan: Seconds;
   /** Tint overlapping cues red in the cue table (and later the timeline). */
   warnOverlappingCues: boolean;
+  /** How the Timeline strip divides its height (see {@link TimelineLayout}). */
+  timelineLayout: TimelineLayout;
   /** How many jobs may run at once; the rest queue (`1` = queue everything). */
   maxParallelJobs: number;
 };
@@ -32,6 +43,7 @@ export const SETTING_DEFAULTS: AppSettings = {
   shortJumpSpan: 5,
   longJumpSpan: 30,
   warnOverlappingCues: true,
+  timelineLayout: 'split',
   maxParallelJobs: 2,
 };
 
@@ -58,6 +70,7 @@ const settingAtoms = {
   shortJumpSpan: settingAtom('shortJumpSpan'),
   longJumpSpan: settingAtom('longJumpSpan'),
   warnOverlappingCues: settingAtom('warnOverlappingCues'),
+  timelineLayout: settingAtom('timelineLayout'),
   maxParallelJobs: settingAtom('maxParallelJobs'),
 } satisfies Record<keyof AppSettings, unknown>;
 

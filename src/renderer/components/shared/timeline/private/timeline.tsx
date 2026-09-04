@@ -14,6 +14,7 @@ import type { PlaybackClock } from '@renderer/shared/playback';
 import type { Milliseconds } from '@shared/types';
 
 import { TimelineBody } from './timeline-body';
+import type { TimelineLayout } from './timeline-body';
 
 /** Props for {@link Timeline}. */
 export type TimelineProps = {
@@ -31,6 +32,12 @@ export type TimelineProps = {
   windowDuration: Milliseconds;
   /** Index (into `cues`) of the selected cue block, if any. */
   selectedIndex?: number;
+  /**
+   * How the strip divides its height below the ruler (the "Timeline layout"
+   * setting): waveform/cues 50/50, a taller cue lane, or cue blocks overlaid
+   * on a full-height waveform. Defaults to `split`.
+   */
+  layout?: TimelineLayout;
   /**
    * The audio streams offered as the waveform's source: the header shows a
    * select over them (a single stream renders as a plain label instead; none
@@ -89,6 +96,7 @@ export const Timeline: FC<TimelineProps> = ({
   duration,
   windowDuration,
   selectedIndex,
+  layout = 'split',
   audioStreams = [],
   selectedAudioIndex,
   onSelectAudio,
@@ -189,6 +197,7 @@ export const Timeline: FC<TimelineProps> = ({
         panCenter={panCenter}
         selectedIndex={selectedIndex}
         waveformSeed={selectedAudioIndex ?? soleAudio?.index}
+        layout={layout}
         onPan={pan}
         onZoomBy={onZoomBy}
         onSelectCue={onSelectCue}
