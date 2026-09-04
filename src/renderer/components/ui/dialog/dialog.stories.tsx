@@ -82,6 +82,37 @@ export const ViaHook: Story = {
   render: () => <HookExample />,
 };
 
+const HookWithOnCloseExample: FC = () => {
+  const [closeCount, setCloseCount] = useState(0);
+  const { show, Dialog: PlaybackErrorDialog } = useDialog({
+    title: 'Playback error',
+    onClose: () => setCloseCount((count) => count + 1),
+    children: (
+      <p className="text-sm text-ink-soft">
+        <Code>onClose</Code> runs no matter how this dismisses — Escape, a
+        backdrop click, the <Code>X</Code>, or <b>OK</b> below — unlike an
+        action's own <Code>onClick</Code>, which only fires for that action.
+      </p>
+    ),
+    actions: [{ label: 'OK', onClick: ({ close }) => close() }],
+  });
+
+  return (
+    <>
+      <Button onClick={show}>Simulate a playback error</Button>
+      <p className="mt-2 text-sm text-ink-soft">
+        Dismissed <b>{closeCount}</b> time{closeCount === 1 ? '' : 's'}.
+      </p>
+      <PlaybackErrorDialog />
+    </>
+  );
+};
+
+export const ViaHookWithOnClose: Story = {
+  args: { open: false, onClose: () => undefined, children: null },
+  render: () => <HookWithOnCloseExample />,
+};
+
 const ActionVariantsExample: FC = () => {
   const [open, setOpen] = useState(false);
   return (

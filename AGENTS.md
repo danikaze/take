@@ -275,6 +275,31 @@ subtitle synchronization (global delay, per-line time/duration edits).
      hide correctly when omitted. Verified the same three ways as
      3.13/3.14 — packaged, the button is simply absent (checked with a REAL
      video file loaded, the exact scenario that made this reachable).
+   - 3.16 ✅ **Undecodable-real-file `onError` — the Known TODO this section
+     used to carry.** `WorkspacePreview`'s `<video>` now has an `onError`
+     handler (real files only — never wired for the demo fixture, a
+     committed, already-decode-tested asset) that shows a `ui/dialog`
+     naming the file (`ui/code`, same copy style as the drop zone's
+     "Unsupported file" — see 3.12), then CLOSES the file back to the empty
+     state on dismissal, since nothing plays — regardless of HOW it's
+     dismissed (OK, the X, Escape, backdrop). First built via the raw
+     `Dialog` component, since `useDialog` had no hook for that "regardless
+     of how" requirement (its `close` only ever did `setOpen(false)`).
+     Rather than leave that one-off, `useDialog`/`UseDialogOptions`
+     (`ui/dialog`) gained a genuinely reusable `onClose?: () => void`
+     option — a side effect its `close` now always runs alongside
+     `setOpen(false)`, so it fires for EVERY dismissal path, not just a
+     named action's own `onClick` — and `WorkspacePreview` went back to the
+     hook (`useDialog({ onClose: closeFile, ... })`). The two dialogs still
+     on the Known TODOs list (Subtitles Save re-use, unapplied-changes
+     confirmation) can reuse this too if they turn out to need it. New
+     fixture: `tests/assets/corrupted.mp4` (a truncated `sample-h264.mp4` —
+     a real container header, no playable data — passes the extension gate
+     but not real decode), covered by `tests/e2e/video-playback.spec.ts`'s
+     "undecodable-but-correctly-extensioned file" suite (dialog appears
+     naming the file; both the OK button and the dialog's own close button
+     correctly close the file, not just the dialog) — unchanged by the
+     `useDialog` refactor, re-run and still green.
 4. ⏳ ffmpeg availability & invocation (design DECIDED — replaces the earlier
    "bundle via extraResources" idea: binaries are RESOLVED at runtime, never
    shipped in the installers, so the app never distributes ffmpeg — GPL
@@ -927,12 +952,6 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
     elsewhere (the Workspace drop zone's unsupported-file rejection, see
     roadmap 3.12): a title, a body, and action buttons passed as props so
     they render consistently (`Accept`, `Cancel`, …).
-- **A correctly-extensioned but undecodable real file fails silently**
-  (roadmap 3.12's gate is an extension allowlist, not a real decode check —
-  see there). `WorkspacePreview`'s `<video>` has no `onError` handler today,
-  so a corrupt file or a codec Chromium can't decode just sits there
-  (black/frozen), no message. Worth an `onError` → `ui/dialog` message
-  eventually, same shape as the drop-zone's rejection.
 - **Unapplied-changes confirmation on open/close** (wireframe note 4): closing or
   re-loading a file while `hasStagedChanges` (streams panel) or `hasUnsavedEdits`
   (cue editor) is true should confirm first (`ui/dialog` exists for it). Do it when

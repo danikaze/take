@@ -303,3 +303,68 @@ test.describe('rejecting non-video drops', () => {
     });
   }
 });
+
+test.describe('undecodable-but-correctly-extensioned file', () => {
+  test('a corrupt .mp4 shows a playback-error dialog and closes the file', async () => {
+    const app = await electron.launch({ args: ['.'] });
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 1280, height: 800 });
+
+    // `corrupted.mp4` (tests/assets/) is a truncated copy of sample-h264.mp4
+    // — a real container header with no playable data, so it passes the
+    // drop zone's extension gate (`isVideoFileName` only checks the name)
+    // but the `<video>` element itself can't decode it.
+    const buffer = await readFile(
+      path.join(__dirname, '..', 'assets', 'corrupted.mp4')
+    );
+    await dropBytes(
+      window,
+      buffer.toString('base64'),
+      'corrupted.mp4',
+      'video/mp4'
+    );
+
+    await expect(
+      window.getByRole('heading', { name: 'Playback error' })
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(window.getByRole('dialog')).toContainText('corrupted.mp4');
+
+    // Dismissing (any way — OK here) closes the file: nothing plays, so
+    // there's nothing to stay loaded for.
+    await window.getByRole('button', { name: 'OK' }).click();
+    await expect(window.getByRole('dialog')).toHaveCount(0);
+    await expect(
+      window.getByText('Drop a video here to start working')
+    ).toBeVisible();
+    await expect(window.locator('video')).toHaveCount(0);
+
+    await app.close();
+  });
+
+  test("dismissing via the dialog's own close button also closes the file", async () => {
+    const app = await electron.launch({ args: ['.'] });
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 1280, height: 800 });
+
+    const buffer = await readFile(
+      path.join(__dirname, '..', 'assets', 'corrupted.mp4')
+    );
+    await dropBytes(
+      window,
+      buffer.toString('base64'),
+      'corrupted.mp4',
+      'video/mp4'
+    );
+    await expect(
+      window.getByRole('heading', { name: 'Playback error' })
+    ).toBeVisible({ timeout: 10_000 });
+
+    await window.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(window.getByRole('dialog')).toHaveCount(0);
+    await expect(
+      window.getByText('Drop a video here to start working')
+    ).toBeVisible();
+
+    await app.close();
+  });
+});

@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import type { FC } from 'react';
 
 import { PanelVideo } from '@renderer/components/shared/panel-video';
+import { Code } from '@renderer/components/ui/code';
+import { useDialog } from '@renderer/components/ui/dialog';
 import type {
   AudioStreamDescriptor,
   SubtitleStreamDescriptor,
@@ -45,14 +47,34 @@ const SEEK_TOLERANCE_SECONDS = 0.05;
  * using it directly — playing or seeking anywhere across the fictional
  * timeline always lands somewhere valid in the real, looping clip.
  *
+ * A REAL file's `onError` (never wired for the demo fixture, a committed,
+ * already-decode-tested asset) catches what the drop zone's extension gate
+ * can't: a correctly-named but corrupt file, or a codec Chromium can't
+ * decode — `isVideoFileName` only ever checked the name (see
+ * `WorkspaceDropZone`). Shown with the SAME `ui/dialog` pattern (naming the
+ * file via `ui/code`) via `useDialog`'s `onClose` option, which runs
+ * `closeFile()` no matter how the dialog is dismissed — not just its "OK"
+ * button — since nothing plays, so there's nothing to return to.
+ *
  * @param props - {@link WorkspacePreviewProps}.
  * @returns The wired Preview panel.
  */
 export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
   const playback = usePlayback();
-  const { videoUrl, isDemoVideo } = useLoadedMedia();
+  const { videoUrl, isDemoVideo, closeFile } = useLoadedMedia();
   const overlayCues = useSubtitleOverlayCues();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const { show: showPlaybackError, Dialog: PlaybackErrorDialog } = useDialog({
+    title: 'Playback error',
+    onClose: closeFile,
+    children: (
+      <p>
+        <Code>{media.file.name}</Code> could not be played. It may be corrupted,
+        or use a codec this app can't decode.
+      </p>
+    ),
+    actions: [{ label: 'OK', onClick: ({ close }) => close() }],
+  });
 
   // Commands the real element on play/pause/seek — the clock changes only
   // then (see `renderer/shared/playback`), so this never fights the
@@ -104,49 +126,53 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
   );
 
   return (
-    <PanelVideo
-      audioStreams={audioStreams}
-      subtitleStreams={subtitleStreams}
-      selectedAudioIndex={playback.selectedAudioIndex}
-      selectedSubtitleIndex={playback.selectedSubtitleIndex}
-      overlayCues={overlayCues}
-      clock={playback.clock}
-      duration={playback.duration}
-      volume={playback.volume}
-      onSelectAudio={playback.selectAudio}
-      onSelectSubtitle={playback.selectSubtitle}
-      onTogglePlay={playback.togglePlay}
-      onSeek={playback.seek}
-      onJumpBack={playback.jumpBack}
-      onJumpForward={playback.jumpForward}
-      onPreviousFrame={playback.previousFrame}
-      onNextFrame={playback.nextFrame}
-      onVolumeChange={playback.setVolume}
-    >
-      {videoUrl && (
-        <video
-          ref={videoRef}
-          src={videoUrl}
-          loop={isDemoVideo}
-          className="h-full w-full object-contain"
-          onLoadedMetadata={
-            isDemoVideo
-              ? undefined
-              : (event) =>
-                  playback.reportVideoMetadata(
-                    event.currentTarget.duration * 1000
-                  )
-          }
-          onTimeUpdate={
-            isDemoVideo
-              ? undefined
-              : (event) =>
-                  playback.syncVideoPosition(
-                    event.currentTarget.currentTime * 1000
-                  )
-          }
-        />
-      )}
-    </PanelVideo>
+    <>
+      <PanelVideo
+        audioStreams={audioStreams}
+        subtitleStreams={subtitleStreams}
+        selectedAudioIndex={playback.selectedAudioIndex}
+        selectedSubtitleIndex={playback.selectedSubtitleIndex}
+        overlayCues={overlayCues}
+        clock={playback.clock}
+        duration={playback.duration}
+        volume={playback.volume}
+        onSelectAudio={playback.selectAudio}
+        onSelectSubtitle={playback.selectSubtitle}
+        onTogglePlay={playback.togglePlay}
+        onSeek={playback.seek}
+        onJumpBack={playback.jumpBack}
+        onJumpForward={playback.jumpForward}
+        onPreviousFrame={playback.previousFrame}
+        onNextFrame={playback.nextFrame}
+        onVolumeChange={playback.setVolume}
+      >
+        {videoUrl && (
+          <video
+            ref={videoRef}
+            src={videoUrl}
+            loop={isDemoVideo}
+            className="h-full w-full object-contain"
+            onLoadedMetadata={
+              isDemoVideo
+                ? undefined
+                : (event) =>
+                    playback.reportVideoMetadata(
+                      event.currentTarget.duration * 1000
+                    )
+            }
+            onTimeUpdate={
+              isDemoVideo
+                ? undefined
+                : (event) =>
+                    playback.syncVideoPosition(
+                      event.currentTarget.currentTime * 1000
+                    )
+            }
+            onError={isDemoVideo ? undefined : showPlaybackError}
+          />
+        )}
+      </PanelVideo>
+      <PlaybackErrorDialog />
+    </>
   );
 };
