@@ -58,13 +58,15 @@ const LAYOUT_GRID_COLUMNS: Record<LayoutPreset, string> = {
  * @returns The rendered Workspace screen.
  */
 export const WorkspaceScreen: FC = () => {
-  const { media, loadDemoMedia } = useLoadedMedia();
+  const { media, loadDemoMedia, loadRealMedia } = useLoadedMedia();
   const [preset, setPreset] = useLayoutPreset();
 
   if (!media) {
     return (
       <section className="flex h-full flex-col">
-        <WorkspaceDropZone onOpen={loadDemoMedia} />
+        <WorkspaceDropZone
+          onOpen={(file) => (file ? loadRealMedia(file) : loadDemoMedia())}
+        />
       </section>
     );
   }

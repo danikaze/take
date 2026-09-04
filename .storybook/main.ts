@@ -10,6 +10,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const config: StorybookConfig = {
   framework: { name: '@storybook/react-vite', options: {} },
   stories: ['../src/renderer/components/**/*.stories.@(ts|tsx)'],
+  // Serves tests/assets/* at the dev-server root (e.g. /sample-h264.mp4) —
+  // the real-file fixtures PanelVideo's `WithVideoElement` story plays,
+  // shared with the e2e suite (see AGENTS.md roadmap 3.10).
+  staticDirs: ['../tests/assets'],
   core: { disableTelemetry: true },
   viteFinal: (viteConfig) =>
     mergeConfig(viteConfig, {

@@ -6,6 +6,9 @@ test-results/
 playwright-report/
 storybook-static/
 
+# Not-code
+tests/assets/
+
 # env
 .claude
 .prettierignore

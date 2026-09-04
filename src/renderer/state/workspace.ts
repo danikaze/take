@@ -93,6 +93,12 @@ const DEFAULT_VOLUME = 80;
 const STAGED_STATUSES: readonly JobStatus[] = ['pending', 'queued', 'running'];
 
 /**
+ * Drift tolerance (see {@link syncVideoPosition}) before a real `<video>`
+ * element's own `timeupdate` re-anchors the playback clock.
+ */
+const VIDEO_SYNC_DRIFT_MS: Milliseconds = 150;
+
+/**
  * The loaded media, `undefined` while the Workspace shows the empty/drop
  * state. State-layer internal (subtitle-editing derives from it); components
  * use {@link useLoadedMedia}.
@@ -136,6 +142,15 @@ const selectedAudioIndexAtom = atom<number | undefined>(undefined);
  * derives the overlay text); components use {@link usePlayback}.
  */
 export const overlaySubtitleIndexAtom = atom<number | undefined>(undefined);
+
+/**
+ * Object URL backing the real `<video>` element — set only when the loaded
+ * file came from {@link loadRealMedia} (a browser-native drop/pick, no
+ * ffmpeg/ffprobe involved); `undefined` for the demo file, which has no real
+ * bytes, so the Preview panel falls back to its placeholder glyph.
+ * State-layer internal; components read it via {@link useLoadedMedia}.
+ */
+const videoObjectUrlAtom = atom<string | undefined>(undefined);
 
 /** Whether an add/remove job currently counts as a staged change. */
 const isStagedAdd = (job: Job): job is AddStreamJob =>
@@ -296,9 +311,11 @@ function scheduleEndOfPlayback(): void {
  * animating UI interpolates the anchor per animation frame (see
  * `renderer/shared/playback`), and {@link scheduleEndOfPlayback} pauses at
  * the media's end. Playing at the end re-anchors paused (nothing to play).
- * Runs outside React (like the runner and the future real-player events),
- * so playback survives screen switches; the real `<video>` element's timing
- * re-anchors the same clock in step 5.
+ * Runs outside React (like the runner and the real `<video>` element's own
+ * events), so playback survives screen switches; a real element (see
+ * {@link loadRealMedia}) re-anchors THIS SAME clock via `WorkspacePreview`'s
+ * effect commanding `video.play()`/`video.pause()` — this function stays the
+ * single source of truth for "should it be playing" either way.
  */
 function setPlaying(playing: boolean): void {
   const current = livePosition();
@@ -311,9 +328,24 @@ function setPlaying(playing: boolean): void {
   scheduleEndOfPlayback();
 }
 
-/** Resets every workspace (and subtitle-editing) atom for a load/close. */
-function resetWorkspace(media: LoadedMedia | undefined): void {
+/**
+ * Resets every workspace (and subtitle-editing) atom for a load/close,
+ * including the real `<video>` object URL: any previous one is revoked
+ * (freeing the browser-held file handle) before the new one, if any, takes
+ * its place.
+ *
+ * @param media - The newly loaded media, or `undefined` to reset to empty.
+ * @param videoUrl - Object URL for a real file (see {@link loadRealMedia});
+ *   omitted for the demo file/empty state.
+ */
+function resetWorkspace(
+  media: LoadedMedia | undefined,
+  videoUrl?: string
+): void {
   setPlaying(false);
+  const previousVideoUrl = store.get(videoObjectUrlAtom);
+  if (previousVideoUrl) URL.revokeObjectURL(previousVideoUrl);
+  store.set(videoObjectUrlAtom, videoUrl);
   store.set(loadedMediaAtom, media);
   store.set(streamFilterAtom, 'all');
   store.set(layoutPresetAtom, 'streams');
@@ -339,6 +371,66 @@ export function loadDemoMedia(): void {
     streams: MOCK_STREAMS,
     cuesByStream: MOCK_CUES_BY_STREAM,
   });
+}
+
+/**
+ * Loads a real, browser-dropped/picked video file — no ffprobe data exists
+ * for it (streams/cues stay empty; the Streams/Subtitles panels simply show
+ * nothing until the real probing pipeline lands with steps 4/5), but its
+ * bytes back the Preview's actual `<video>` element via a revocable object
+ * URL, so play/pause, seek, volume and frame-step can be exercised for real
+ * ahead of the ffmpeg work. Its real duration arrives async from the
+ * element's own `loadedmetadata` (see {@link reportVideoMetadata}).
+ *
+ * @param file - The dropped/picked file (see `WorkspaceDropZone`).
+ */
+export function loadRealMedia(file: File): void {
+  resetWorkspace(
+    {
+      file: { name: file.name, size: file.size },
+      streams: [],
+      cuesByStream: new Map(),
+    },
+    URL.createObjectURL(file)
+  );
+}
+
+/**
+ * Fills in the loaded file's real duration once the `<video>` element
+ * reports it (`loadedmetadata`) — unknown up front for a
+ * {@link loadRealMedia} file, since no ffprobe ran. No-op once no file is
+ * loaded (a stale event from a since-closed/replaced file).
+ *
+ * @param duration - The video element's real duration.
+ */
+export function reportVideoMetadata(duration: Milliseconds): void {
+  const media = store.get(loadedMediaAtom);
+  if (!media) return;
+  store.set(loadedMediaAtom, { ...media, file: { ...media.file, duration } });
+}
+
+/**
+ * Corrects the playback clock from the real `<video>` element's own
+ * `timeupdate`, so the interpolated UI (seek bar, timecode) can't drift from
+ * actual playback (buffering stalls, a throttled background tab, …) — only
+ * re-anchors past {@link VIDEO_SYNC_DRIFT_MS} so normal playback (which
+ * already tracks wall-clock time) doesn't fight the animation-frame
+ * interpolation with a constant stream of no-op writes.
+ *
+ * @param position - The video element's real current position.
+ */
+export function syncVideoPosition(position: Milliseconds): void {
+  const clock = store.get(playbackClockAtom);
+  const now = performance.now();
+  if (
+    Math.abs(playbackPositionAt(clock, now) - position) < VIDEO_SYNC_DRIFT_MS
+  ) {
+    return;
+  }
+  store.set(
+    playbackClockAtom,
+    clock.startedAt === undefined ? { position } : { position, startedAt: now }
+  );
 }
 
 /**
@@ -518,6 +610,13 @@ export type LoadedMediaState = {
   media: LoadedMedia | undefined;
   /** Loads the demo file (see {@link loadDemoMedia}). */
   loadDemoMedia: () => void;
+  /** Loads a real dropped/picked file (see {@link loadRealMedia}). */
+  loadRealMedia: (file: File) => void;
+  /**
+   * Object URL backing the real `<video>` element; `undefined` for the demo
+   * file (see {@link loadRealMedia}).
+   */
+  videoUrl: string | undefined;
   /** Closes the loaded file (see {@link closeFile}). */
   closeFile: () => void;
 };
@@ -529,7 +628,13 @@ export type LoadedMediaState = {
  * @returns The current {@link LoadedMediaState}.
  */
 export function useLoadedMedia(): LoadedMediaState {
-  return { media: useAtomValue(loadedMediaAtom), loadDemoMedia, closeFile };
+  return {
+    media: useAtomValue(loadedMediaAtom),
+    loadDemoMedia,
+    loadRealMedia,
+    videoUrl: useAtomValue(videoObjectUrlAtom),
+    closeFile,
+  };
 }
 
 /** What {@link useStreamsPanel} returns. */
@@ -623,15 +728,28 @@ export type PlaybackState = {
   selectAudio: (index: number) => void;
   /** Selects the overlay subtitle track (`undefined` = off). */
   selectSubtitle: (index: number | undefined) => void;
+  /**
+   * Reports the real `<video>` element's duration once known (see
+   * {@link reportVideoMetadata}) — a no-op for the demo file, which already
+   * carries its (mock) duration.
+   */
+  reportVideoMetadata: (duration: Milliseconds) => void;
+  /**
+   * Corrects clock drift from the real `<video>` element's own position (see
+   * {@link syncVideoPosition}).
+   */
+  syncVideoPosition: (position: Milliseconds) => void;
 };
 
 /**
  * The preview's playback state and transport actions. Position deliberately
  * travels as the {@link PlaybackClock} anchor, NOT a per-tick number — the
  * consuming tree stays quiet during playback and the animating leaves
- * interpolate the clock per frame. Mock: "playing" is the coarse ticker in
- * {@link setPlaying}; the real `<video>` element re-anchors the same clock
- * in step 5 while this hook's surface stays.
+ * interpolate the clock per frame. For the demo file, "playing" is the
+ * coarse ticker in {@link setPlaying}; for a real file (see
+ * {@link loadRealMedia}), `WorkspacePreview`'s `<video>` element re-anchors
+ * the SAME clock from its own timing — this hook's surface doesn't change
+ * either way.
  *
  * @returns The current {@link PlaybackState}.
  */
@@ -651,5 +769,7 @@ export function usePlayback(): PlaybackState {
     setVolume,
     selectAudio,
     selectSubtitle,
+    reportVideoMetadata,
+    syncVideoPosition,
   };
 }

@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 
+import { Select, type SelectOption } from '@renderer/components/ui/select';
 import type { SubtitleCue } from '@renderer/shared/media';
 import { playbackPositionAt } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
@@ -154,22 +155,162 @@ export const SubtitlesOff: Story = {
   ),
 };
 
+/**
+ * Real-file fixtures (`tests/assets/`, served at the Storybook root by
+ * `staticDirs` — `.storybook/main.ts`) covering the containers/codecs the
+ * app should hand to a plain `<video>` element: h264 in both its MP4 home
+ * and the app's flagship MKV container, HEVC (inconsistent browser support
+ * elsewhere, but decodes here), and the two codecs YouTube actually ships
+ * (VP9, AV1) — see AGENTS.md roadmap 3.10 for how/why these were probed.
+ */
+const VIDEO_FIXTURES: readonly SelectOption[] = [
+  { value: '/sample-h264.mp4', label: 'H.264 (MP4)' },
+  { value: '/sample-h264.mkv', label: 'H.264 (MKV)' },
+  { value: '/sample-h265.mp4', label: 'H.265 / HEVC (MP4)' },
+  { value: '/sample-vp9.webm', label: 'VP9 (WebM)' },
+  { value: '/sample-av1.webm', label: 'AV1 (WebM)' },
+];
+
+/** Seconds of drift tolerated while playing (mirrors `WorkspacePreview`). */
+const REAL_SEEK_TOLERANCE_SECONDS = 0.05;
+
+/** Frame-step size with no real stream info to derive one from (24fps). */
+const REAL_FRAME_DURATION_MS = 1000 / 24;
+
+/**
+ * A REAL `<video>` element, driven the same way `WorkspacePreview` drives
+ * the app's — an effect commands play/pause/seek from the clock anchor
+ * (exact while paused, tolerant while playing — see AGENTS.md roadmap
+ * 3.10), and the element's own `loadedmetadata`/`timeupdate` report the
+ * real duration and correct drift back. Local state only (stories don't
+ * import app state, like `InteractivePanel` above); a select swaps between
+ * the codec/container fixtures.
+ */
+const RealVideoPanel: FC = () => {
+  const [src, setSrc] = useState(VIDEO_FIXTURES[0]?.value ?? '');
+  const [clock, setClock] = useState<PlaybackClock>({ position: 0 });
+  const [duration, setDuration] = useState(0);
+  const [volume, setVolume] = useState(60);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const targetSeconds = clock.position / 1000;
+    const playing = clock.startedAt !== undefined;
+    if (
+      !playing ||
+      Math.abs(video.currentTime - targetSeconds) > REAL_SEEK_TOLERANCE_SECONDS
+    ) {
+      video.currentTime = targetSeconds;
+    }
+    if (playing) {
+      if (video.paused) void video.play().catch(() => undefined);
+    } else if (!video.paused) {
+      video.pause();
+    }
+  }, [clock]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.volume = volume / 100;
+  }, [volume]);
+
+  /** The clock's live position right now, clamped to the real duration. */
+  const livePosition = (): number =>
+    Math.min(
+      Math.max(0, playbackPositionAt(clock, performance.now())),
+      duration
+    );
+
+  /** Re-anchors the clock at a position, preserving play/pause. */
+  const seekTo = (position: number): void => {
+    const clamped = Math.min(Math.max(0, position), duration);
+    setClock(
+      clock.startedAt !== undefined
+        ? { position: clamped, startedAt: performance.now() }
+        : { position: clamped }
+    );
+  };
+
+  const togglePlay = (): void => {
+    const position = livePosition();
+    setClock(
+      clock.startedAt === undefined
+        ? { position, startedAt: performance.now() }
+        : { position }
+    );
+  };
+
+  return (
+    <div className="flex h-96 max-w-2xl flex-col gap-2">
+      <label className="flex items-center gap-1.5 text-[11px] text-ink-soft">
+        Fixture
+        <Select
+          size="sm"
+          options={VIDEO_FIXTURES}
+          value={src}
+          onChange={(value) => {
+            setSrc(value);
+            setClock({ position: 0 });
+            setDuration(0);
+          }}
+        />
+      </label>
+      <div className="min-h-0 flex-1">
+        <PanelVideo
+          audioStreams={[]}
+          subtitleStreams={[]}
+          clock={clock}
+          duration={duration}
+          volume={volume}
+          onTogglePlay={togglePlay}
+          onSeek={seekTo}
+          onJumpBack={() => seekTo(livePosition() - 5000)}
+          onJumpForward={() => seekTo(livePosition() + 5000)}
+          onPreviousFrame={() =>
+            seekTo(livePosition() - REAL_FRAME_DURATION_MS)
+          }
+          onNextFrame={() => seekTo(livePosition() + REAL_FRAME_DURATION_MS)}
+          onVolumeChange={setVolume}
+        >
+          <video
+            ref={videoRef}
+            src={src}
+            className="h-full w-full object-contain"
+            onLoadedMetadata={(event) =>
+              setDuration(event.currentTarget.duration * 1000)
+            }
+            onTimeUpdate={(event) => {
+              // Drift correction, mirroring `syncVideoPosition` in
+              // `state/workspace.ts` (duplicated locally — stories don't
+              // import app state).
+              const position = event.currentTarget.currentTime * 1000;
+              const now = performance.now();
+              if (Math.abs(playbackPositionAt(clock, now) - position) < 150) {
+                return;
+              }
+              setClock(
+                clock.startedAt === undefined
+                  ? { position }
+                  : { position, startedAt: now }
+              );
+            }}
+          />
+        </PanelVideo>
+      </div>
+    </div>
+  );
+};
+
 export const WithVideoElement: Story = {
   args: {
-    audioStreams: AUDIO_STREAMS,
-    subtitleStreams: SUBTITLE_STREAMS,
-    selectedAudioIndex: 1,
-    selectedSubtitleIndex: 4,
-    overlayCues: OVERLAY_CUES,
-    clock: { position: CURRENT },
-    duration: DURATION,
+    audioStreams: [],
+    subtitleStreams: [],
+    clock: { position: 0 },
+    duration: 0,
     volume: 60,
   },
-  render: (args) => (
-    <div className="h-96 max-w-2xl">
-      <PanelVideo {...args}>
-        <span className="text-sm text-panel">real &lt;video&gt; goes here</span>
-      </PanelVideo>
-    </div>
-  ),
+  render: () => <RealVideoPanel />,
 };

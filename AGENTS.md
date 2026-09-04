@@ -125,9 +125,10 @@ subtitle synchronization (global delay, per-line time/duration edits).
      drives the failed job through Retry → running → done and dismisses it
      down to the empty state.
    - 3.9 ✅ Workspace screen (finishes step 3): the drop-zone empty state
-     (the WHOLE area clicks/drops — mock: both load the demo file; the
-     wireframe's "Recent files" list stays out until that feature exists),
-     the loaded state as a CSS grid switched by the toolbar's layout presets
+     (the WHOLE area clicks/drops — click loads the demo file, drop loads
+     the real dropped file if any, see 3.10; the wireframe's "Recent files"
+     list stays out until that feature exists), the loaded state as a CSS
+     grid switched by the toolbar's layout presets
      (`useLayoutPreset`; auto-placement + a spanning timeline row, no named
      areas), and one screen-private wiring component per panel
      (`workspace-preview/-streams/-subtitles/-timeline`) so each subscribes
@@ -141,7 +142,110 @@ subtitle synchronization (global delay, per-line time/duration edits).
      (attachments have no chip; `all` is the only view revealing them). The
      e2e covers drop-zone load → subtitle-select auto-layout-switch → preset
      swap → "+ Add" staging (status bar) → close-file cleanup.
-4. ⏳ Bundle `ffmpeg`/`ffprobe` binaries per platform (extraResources), invoked from main
+   - 3.10 ✅ **Real `<video>` element, tested ahead of ffmpeg (step 4).**
+     Dropping a real file onto the Workspace's empty state (not clicking it,
+     which still loads the demo file) backs an actual `<video>` element with
+     the file's real bytes via a revocable `URL.createObjectURL`
+     (`loadRealMedia` in `state/workspace.ts`) — entirely browser-native, no
+     ffmpeg/ffprobe involved, and deliberately no real streams/subtitles
+     either yet (`streams`/`cuesByStream` stay empty; the Streams panel just
+     shows its normal empty state). The existing playback-clock architecture
+     (see "Playback position is a clock anchor" below) needed no redesign
+     for this: play/pause/seek/frame-step/volume already only touch the
+     clock/volume atoms on user action, so `WorkspacePreview` just commands
+     the element from those same atoms — an effect keyed on the clock
+     REFERENCE (not a tick) calls `video.play()`/`.pause()`/sets
+     `.currentTime` — and feeds two facts back: the element's real duration
+     (`loadedmetadata` → `reportVideoMetadata`, since no ffprobe ran) and
+     drift correction from `timeupdate` (`syncVideoPosition`). The
+     commanding effect tolerates drift only while PLAYING; a paused seek
+     always applies exactly, because frame-stepping moves by less than the
+     playing-tolerance (a 25fps step is 40ms) and a tolerant check would
+     silently swallow it. Required loosening the renderer's CSP
+     (`src/renderer/index.html`): `media-src` had no entry, so it fell back
+     to `default-src 'self'` and silently blocked `blob:` video — the
+     symptom was `loadedmetadata` never firing, not a CSP console error
+     jumping out; fixed by adding `media-src 'self' blob:`.
+   - 3.11 ✅ **Real-file container/codec fixtures, committed** (`tests/assets/`
+     — generated with local ffmpeg, itself NOT an app dependency; see roadmap
+     4 for why the app never bundles it): `sample-h264.mp4`/`.mkv` (the app's
+     two named containers), `sample-h265.mp4` (HEVC — inconsistent browser
+     support elsewhere), `sample-vp9.webm`/`sample-av1.webm` (the codecs
+     YouTube actually ships). Reused by `tests/e2e/video-playback.spec.ts`
+     (one full transport-control run on the h264 fixture, plus one
+     decode-only smoke test per fixture — dropping each and polling the
+     element's `duration`/`videoWidth`, since a codec it can't decode simply
+     never leaves `NaN`/`0`) AND by `PanelVideo`'s `WithVideoElement`
+     Storybook story (a fixture-switching real `<video>` element, driven the
+     same way `WorkspacePreview` drives the app's — see 3.10), via
+     `.storybook/main.ts`'s `staticDirs: ['../tests/assets']`. Empirically,
+     THIS Electron build (43.x) decodes all five — HEVC included, likely via
+     the OS decoder — so nothing here is skipped/soft-checked; re-probe if
+     that ever changes (e.g. an Electron upgrade).
+   - 3.12 ✅ **Drop-zone file-type gate.** A dropped file that isn't a
+     recognized video container (image, archive, document, …) is REJECTED
+     right in `WorkspaceDropZone`, before it ever reaches `loadRealMedia` —
+     the workspace never flips into a "loaded" state for a file it can't
+     play. The check is a client-side extension allowlist
+     (`isVideoFileName`/`VIDEO_FILE_EXTENSIONS`, `@shared/utils/video-file`,
+     unit-tested) — NOT authoritative (no ffprobe yet, roadmap step 4), just
+     a pre-filter for the obviously-wrong cases; a wrongly-extensioned or
+     undecodable file still only surfaces however the `<video>` element
+     itself reports it (unhandled today — see Known TODOs if that needs a
+     message too). Rejection shows the existing `ui/dialog` component
+     (`useDialog`) naming the file — its first real usage outside its own
+     story; the Known TODOs' two future dialogs (Subtitles Save re-use,
+     unapplied-changes confirmation) reuse the same component. Covered by
+     `tests/e2e/video-playback.spec.ts`'s "rejecting non-video drops" suite.
+4. ⏳ ffmpeg availability & invocation (design DECIDED — replaces the earlier
+   "bundle via extraResources" idea: binaries are RESOLVED at runtime, never
+   shipped in the installers, so the app never distributes ffmpeg — GPL
+   conveyance stays with the builder/user, and GPL full-codec builds are fine
+   since we spawn a separate process, never link):
+   - 4.1 **Three-way source setting** (Settings → Advanced + the first-run
+     dialog): (a) the system-installed ffmpeg — auto-detected best-effort:
+     known locations plus a login-shell `command -v` probe (a GUI app's own
+     PATH is launchd's minimal one on macOS); the option renders disabled
+     when nothing is found — (b) an app-managed download (the DEFAULT
+     offer), or (c) a user-picked binary via the OS file picker.
+   - 4.2 **Managed download** goes to `app.getPath('userData')/bin/…`
+     (per platform+arch) — NEVER the install dir (signed/read-only). Full
+     transparency before fetching: the dialog first resolves and shows the
+     version, sha256, and source URL, and the user confirms (copy must stay
+     clean and non-technical); then a progress bar during download — the
+     FIRST real main→renderer push events, the same pattern job progress
+     reuses in step 5 — hash verified, `chmod +x` on mac/linux, cancel and
+     offline failures handled. Builder + pinned-vs-latest policy: still to
+     decide when implementing (leaning pinned releases of a known builder,
+     e.g. BtbN/gyan/martin-riedl).
+   - 4.3 **The stored setting is ONLY a path per binary — never a version.**
+     Main derives version/license by PROBING the configured binary
+     (`spawn <path> -version`, args array, never a shell string) and that
+     probe IS the validation: it proves the path exists, executes, and is
+     actually ffmpeg (also for user-picked files). Re-probed at every launch
+     and before each job — paths rot (deleted file, brew upgrade). No
+     configured path (or a failed probe) → version `undefined`.
+   - 4.4 **Scope: `ffmpeg` first.** The resolution treats the binaries as a
+     SET so `ffprobe` can join later without rework — structured stream
+     probing without it means parsing `ffmpeg -i` stderr (no JSON output),
+     so expect ffprobe to become required when the real media API lands
+     (step 5).
+   - 4.5 **`ffmpeg` API namespace** — its own typed async IPC methods, a
+     wrapper "library" over the binary: resolution status/version, system
+     detection, download (with progress events), set-source.
+     `AppInfo.ffmpegVersion` derives from the same resolution.
+   - 4.6 **First-run / degraded flow**: on start the renderer checks the
+     resolved ffmpeg version over IPC; `undefined` → the setup dialog shows,
+     EVERY launch (configuring ffmpeg is core — deliberately no "don't show
+     again"), dismissible into degraded mode: panels needing probe data
+     (streams, subtitles, timeline) render their skeleton (header) with an
+     explanatory message + "Set up ffmpeg" action instead of content; the
+     status bar swaps the jobs summary for a clickable warning reopening the
+     dialog; the jobs runner hard-guards (staging is naturally impossible
+     without probed streams).
+   - 4.7 **Prerequisite folded in — settings move to disk** so main can read
+     the configured path: the "Settings backing" migration (see "Known
+     TODOs"), now decided as `electron-store`.
 5. ⏳ Real application API (jobs) callable from the renderer
 6. ⏳ Implement real actions
 
@@ -303,6 +407,10 @@ src/
 tests/
   unit/       vitest — pure logic (bridge mapping, later: ffmpeg command building)
   e2e/        Playwright Electron — drives the built app in out/
+  assets/     Real (tiny, synthetic) media fixtures committed to the repo —
+              shared by the e2e suite AND `PanelVideo`'s `WithVideoElement`
+              Storybook story (served at the Storybook root by `staticDirs`,
+              `.storybook/main.ts`) — see roadmap 3.11
 .husky/       Git hooks (pre-commit, pre-push); `_/` is husky's own, self-ignored
 out/          electron-vite build output (gitignored)
 dist/         electron-builder distributables (gitignored)
@@ -405,10 +513,11 @@ itself once the extension's service worker registers.
 - Git info is best-effort: built from a checkout without git (source tarball),
   both fields are `undefined` and the About screen hides the commit fragments.
   In dev they're frozen at dev-server start.
-- `AppInfo.ffmpegVersion` is `undefined` until step 4 bundles the binaries (it
-  will then report the RESOLVED binary — bundled or the custom path from
-  Settings → Advanced). The About screen's build block skips valueless rows, so
-  filling it later needs no UI change.
+- `AppInfo.ffmpegVersion` is `undefined` until step 4 lands: it reports the
+  RESOLVED binary — the system install, the app-managed download, or a
+  user-picked path (the three-way source setting, see roadmap step 4) — always
+  derived by probing the configured path, never persisted. The About screen's
+  build block skips valueless rows, so filling it later needs no UI change.
 - About links live in `ABOUT_LINKS` (`src/shared/constants.ts`); an entry with
   `url: undefined` renders disabled. Real links must stay `target="_blank"`
   anchors: the main process' `setWindowOpenHandler` deflects them to
@@ -545,9 +654,12 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   SMALLEST component that renders the moving value — so cue boundaries are
   frame-exact. End of media is a one-shot timer at the known remaining time
   (rescheduled on every re-anchor); firing it pauses, which re-anchors the
-  clock and thereby stops the rAF loops. The real `<video>` element
-  (step 5) slots into the same shape: its timing events re-anchor the
-  clock.
+  clock and thereby stops the rAF loops. A real `<video>` element already
+  slots into the same shape, ahead of schedule, for dropped files with no
+  ffprobe data (roadmap 3.10): `WorkspacePreview` commands it from the SAME
+  clock atom and its `timeupdate`/`loadedmetadata` re-anchor/fill in the
+  clock/duration back — ffprobe-backed real files (step 4/5) reuse this
+  exact wiring, nothing to redo.
 - Why jotai over React context: job progress events arrive over IPC several times per
   second; context would re-render every consumer under the provider, while per-job atoms
   (`atomFamily(jobId)` derived from the list) re-render only the affected card. IPC event
@@ -732,29 +844,38 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
     new job, but instead the existing job will use the latest version of the
     edited Subtitle.”_ with a "Don't show this dialog again" checkbox (scope —
     this session vs. forever — to decide when implemented).
-  - That dialog queues a new generic `components/ui` **`dialog`** component:
-    an icon (e.g. `info`), a title, a body, and the action buttons passed as
-    props so they render consistently (`Accept`, `Cancel`, …) — API to define
-    when implemented (likely composing the existing `ui/modal`).
+  - That dialog uses the existing `components/ui/dialog` (`Dialog`/
+    `useDialog`) — built for this originally, and already in real use
+    elsewhere (the Workspace drop zone's unsupported-file rejection, see
+    roadmap 3.12): a title, a body, and action buttons passed as props so
+    they render consistently (`Accept`, `Cancel`, …).
+- **A correctly-extensioned but undecodable real file fails silently**
+  (roadmap 3.12's gate is an extension allowlist, not a real decode check —
+  see there). `WorkspacePreview`'s `<video>` has no `onError` handler today,
+  so a corrupt file or a codec Chromium can't decode just sits there
+  (black/frozen), no message. Worth an `onError` → `ui/dialog` message
+  eventually, same shape as the drop-zone's rejection.
 - **Unapplied-changes confirmation on open/close** (wireframe note 4): closing or
   re-loading a file while `hasStagedChanges` (streams panel) or `hasUnsavedEdits`
-  (cue editor) is true should confirm first (`ui/modal` exists for it). Do it when
+  (cue editor) is true should confirm first (`ui/dialog` exists for it). Do it when
   the real file dialogs land (step 5) — today's demo load/close just resets, and
   `closeFile` already discards the staged jobs.
-- ffmpeg build variant (GPL full-codec vs LGPL) and per-platform binary sourcing — step 4.
+- ffmpeg binary sourcing for the managed download (which builder, pinned
+  releases vs latest) — decided WITHIN step 4's design (see roadmap): GPL
+  full-codec builds are acceptable (spawned, never linked; never
+  redistributed by us), so the remaining choice is the builder + pin policy.
 - CI workflow (lint + typecheck + test on push) — once a remote exists.
 - Runtime validation of IPC payloads (e.g. zod) — before real file operations.
-- **Settings backing: revisit when the MAIN process becomes a consumer** (step 4/5:
-  resolved ffmpeg path, `maxParallelJobs` for the queue runner). Today settings are
-  renderer-owned (`atomWithStorage` → `localStorage`, see "State management") — fine for
-  UI prefs, but localStorage is per-origin (dev server vs packaged `file://` don't share
-  values), lives in userData's LevelDB (not user-inspectable), and main can't read it.
-  Decided direction when that day comes: a `settings.json` in `app.getPath('userData')`
-  owned by main behind a `settings` API namespace (get-all + set, atomic write), with the
-  jotai atoms becoming a write-through cache — the `useSetting`/`readSetting`/
-  `useThemeClass` hook surface (and therefore the Settings screen) doesn't change. No
-  library needed for a flat key/value object; if one is ever wanted, `electron-store`
-  (maintained, atomic writes, schema/migrations) over `electron-settings` (unmaintained).
+- **Settings backing: moves to disk WITH step 4** (main becomes a consumer: the
+  configured ffmpeg path; later `maxParallelJobs` for the queue runner). Today settings
+  are renderer-owned (`atomWithStorage` → `localStorage`, see "State management") — fine
+  for UI prefs, but localStorage is per-origin (dev server vs packaged `file://` don't
+  share values), lives in userData's LevelDB (not user-inspectable), and main can't read
+  it. DECIDED: main-owned storage in `app.getPath('userData')` via **`electron-store`**
+  (maintained, atomic writes, schema/migrations; ESM-only packaging is fine — electron-vite
+  bundles main) behind a `settings` API namespace (get-all + set), with the jotai atoms
+  becoming a write-through cache — the `useSetting`/`readSetting`/`useThemeClass` hook
+  surface (and therefore the Settings screen) doesn't change. localStorage is retired.
 - **Generic `ui/Table<T>` (owner-preferred design, deliberately deferred).** Today the
   only table is `shared/cue-table`, which styles a raw `<table>` inline; wrapping it now
   would be over-engineering. Once the app accumulates several tables, refactor them onto

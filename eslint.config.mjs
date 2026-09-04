@@ -63,6 +63,7 @@ export default tseslint.config(
       'playwright-report/**',
       'test-results/**',
       'storybook-static/**',
+      'tests/assets/**',
     ],
   },
   js.configs.recommended,

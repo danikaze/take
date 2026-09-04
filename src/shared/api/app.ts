@@ -17,9 +17,11 @@
  */
 export type AppInfo = {
   /**
-   * Version of the RESOLVED ffmpeg binary — bundled, or the custom path from
-   * Settings → Advanced once that setting exists — `undefined` until
-   * binaries are bundled (step 4 in AGENTS.md "Roadmap").
+   * Version of the RESOLVED ffmpeg binary — probed from the path the
+   * three-way source setting points at (system install / app-managed
+   * download / user-picked file), never persisted — `undefined` until a
+   * binary is configured and its probe succeeds (step 4 in AGENTS.md
+   * "Roadmap").
    */
   ffmpegVersion: string | undefined;
 };

@@ -180,6 +180,26 @@ Related caution: don't write hints that read as `Ctrl`/`⌘` + `-`/`+` key
 chords — those are Chromium's native whole-window zoom accelerators, not
 app shortcuts; phrase gesture hints unambiguously ("scroll … holding ⌘").
 
+### File names, extensions, and other literal strings render via `ui/code`
+
+UI copy that quotes a literal, technical fragment — a file name, an
+extension, a codec/container name, a command flag — wraps it in `ui/code`
+(inline by default) instead of raw text or manual quote marks.
+
+```tsx
+// Bad
+<p>"{file.name}" is not a supported video file.</p>
+
+// Good
+<p><Code>{file.name}</Code> is not a supported video file.</p>
+```
+
+Why: `ui/code` renders the fragment in a monospace, bordered chip that's
+visually unambiguous regardless of what the string itself contains (a name
+with its own quote marks, an empty string, …) — quote characters in prose
+are ambiguous both visually and typographically (straight vs curly), and
+don't distinguish "this is literal data" from ordinary emphasis.
+
 ## Comments / TSDoc
 
 Every exported function, React component, hook, and utility carries a TSDoc block
