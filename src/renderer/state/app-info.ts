@@ -1,8 +1,10 @@
-import { atom, useAtomValue } from 'jotai';
+import { atom, getDefaultStore, useAtomValue } from 'jotai';
 import { unwrap } from 'jotai/utils';
 
 import { getAppInfo } from '@renderer/api';
 import type { AppInfo } from '@shared/api';
+
+const store = getDefaultStore();
 
 /**
  * The app's runtime-resolved information (`AppInfo` — today just the ffmpeg
@@ -32,4 +34,17 @@ const unwrappedAppInfoAtom = unwrap(appInfoAtom);
  */
 export function useAppInfo(): AppInfo | undefined {
   return useAtomValue(unwrappedAppInfoAtom);
+}
+
+/**
+ * {@link AppInfo}, for state-layer code that isn't a component and so can't
+ * call {@link useAppInfo} — `loadDemoMedia` in `state/workspace.ts` awaits
+ * this to gate on `isPackaged` before ever touching its mock/debug fixture.
+ * Shares the SAME cached fetch every consumer (including `useAppInfo()`)
+ * does — reading `appInfoAtom` here doesn't trigger a second IPC round trip.
+ *
+ * @returns A promise for the current {@link AppInfo}.
+ */
+export function readAppInfo(): Promise<AppInfo> {
+  return store.get(appInfoAtom);
 }

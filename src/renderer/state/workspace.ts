@@ -18,6 +18,7 @@ import { playbackPositionAt } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import type { Milliseconds } from '@shared/types';
 
+import { readAppInfo } from './app-info';
 import { discardJob, enqueueJob, jobsAtom } from './jobs';
 import {
   makeAddStreamJob,
@@ -144,13 +145,30 @@ const selectedAudioIndexAtom = atom<number | undefined>(undefined);
 export const overlaySubtitleIndexAtom = atom<number | undefined>(undefined);
 
 /**
- * Object URL backing the real `<video>` element — set only when the loaded
- * file came from {@link loadRealMedia} (a browser-native drop/pick, no
- * ffmpeg/ffprobe involved); `undefined` for the demo file, which has no real
- * bytes, so the Preview panel falls back to its placeholder glyph.
- * State-layer internal; components read it via {@link useLoadedMedia}.
+ * URL backing the real `<video>` element: an object URL for a
+ * {@link loadRealMedia} file, or the demo fixture's served URL for
+ * {@link loadDemoMedia} — `undefined` only for the empty state (nothing
+ * loaded). State-layer internal; components read it via
+ * {@link useLoadedMedia}.
  */
 const videoObjectUrlAtom = atom<string | undefined>(undefined);
+
+/**
+ * Whether {@link videoObjectUrlAtom} is the built-in DEMO fixture rather
+ * than a real dropped file. The demo clip is short and real, but
+ * `loadedMediaAtom`'s duration/cues stay a FICTIONAL, richer scenario on
+ * purpose (existing e2e coverage depends on exact cue timings, and a
+ * realistic-scale timeline demos better than a 6-second one) — so for the
+ * demo `WorkspacePreview` loops the element (`<video loop>`) and ignores
+ * its own `loadedmetadata`/`timeupdate` (never feeding them back into the
+ * clock/duration via `reportVideoMetadata`/`syncVideoPosition`, which would
+ * otherwise fight the fictional values); the app's clock position is
+ * instead wrapped onto the element's real (short) duration via modulo, for
+ * both continuous playback and seeking anywhere in the fictional timeline.
+ * `false` for a real dropped file, where the element IS authoritative.
+ * State-layer internal; components read it via {@link useLoadedMedia}.
+ */
+const isDemoVideoAtom = atom(false);
 
 /** Whether an add/remove job currently counts as a staged change. */
 const isStagedAdd = (job: Job): job is AddStreamJob =>
@@ -330,22 +348,27 @@ function setPlaying(playing: boolean): void {
 
 /**
  * Resets every workspace (and subtitle-editing) atom for a load/close,
- * including the real `<video>` object URL: any previous one is revoked
- * (freeing the browser-held file handle) before the new one, if any, takes
+ * including the real `<video>` URL: any previous object URL is revoked
+ * (freeing the browser-held file handle — a no-op if it's the demo
+ * fixture's plain URL, not an object URL) before the new one, if any, takes
  * its place.
  *
  * @param media - The newly loaded media, or `undefined` to reset to empty.
- * @param videoUrl - Object URL for a real file (see {@link loadRealMedia});
- *   omitted for the demo file/empty state.
+ * @param videoUrl - URL backing the real `<video>` element (see
+ *   {@link videoObjectUrlAtom}); omitted for the empty state.
+ * @param isDemo - Whether `videoUrl` is the demo fixture (see
+ *   {@link isDemoVideoAtom}). Defaults to `false`.
  */
 function resetWorkspace(
   media: LoadedMedia | undefined,
-  videoUrl?: string
+  videoUrl?: string,
+  isDemo = false
 ): void {
   setPlaying(false);
   const previousVideoUrl = store.get(videoObjectUrlAtom);
   if (previousVideoUrl) URL.revokeObjectURL(previousVideoUrl);
   store.set(videoObjectUrlAtom, videoUrl);
+  store.set(isDemoVideoAtom, isDemo);
   store.set(loadedMediaAtom, media);
   store.set(streamFilterAtom, 'all');
   store.set(layoutPresetAtom, 'streams');
@@ -362,15 +385,37 @@ function resetWorkspace(
 }
 
 /**
- * Loads the demo file (mock for "Open media…"/the drop zone until the real
- * file dialog arrives with step 4/5), resetting the whole workspace.
+ * Loads the built-in demo file (mock for "Open media…"/the drop zone until
+ * the real file dialog arrives with step 4/5), resetting the whole
+ * workspace. The `streams`/`cuesByStream`/`duration` stay the FICTIONAL
+ * ~24-minute scenario (`MOCK_STREAMS`/`MOCK_CUES_BY_STREAM`/`MOCK_FILE`) —
+ * a real 6-second clip (`tests/assets/sample-h264.mp4`) LOOPS underneath it
+ * for genuine, visible playback instead of the placeholder glyph (see
+ * {@link isDemoVideoAtom} for how the two reconcile).
+ *
+ * A no-op for a real, PACKAGED install (`AppInfo.isPackaged`, awaited from
+ * {@link readAppInfo} — main-process-only, so unlike a build-time flag it
+ * stays available for `npm run dev` AND an unpacked `npm run build` run,
+ * i.e. the e2e suite: see AGENTS.md roadmap 3.13 for why a build-time-only
+ * check (`import.meta.env.DEV`) broke that coverage). Mock/debug code has
+ * no business RUNNING for a real user, even though — unlike a build-time
+ * flag — this can't stop it from shipping in the bundle; that trade-off is
+ * deliberate here (see the roadmap note).
  */
-export function loadDemoMedia(): void {
-  resetWorkspace({
-    file: MOCK_FILE,
-    streams: MOCK_STREAMS,
-    cuesByStream: MOCK_CUES_BY_STREAM,
-  });
+export async function loadDemoMedia(): Promise<void> {
+  const info = await readAppInfo();
+  if (info.isPackaged) return;
+  const { default: videoUrl } =
+    await import('../../../tests/assets/sample-h264.mp4');
+  resetWorkspace(
+    {
+      file: MOCK_FILE,
+      streams: MOCK_STREAMS,
+      cuesByStream: MOCK_CUES_BY_STREAM,
+    },
+    videoUrl,
+    true
+  );
 }
 
 /**
@@ -500,8 +545,18 @@ export function stageRemoveStream(index: number): void {
  * Stages adding an external file as a new stream (pending add-stream job).
  * Mock: always adds the fixture subtitle file — the real picker dialog
  * arrives with the screens/step-4 work.
+ *
+ * A no-op for a real, PACKAGED install (same `AppInfo.isPackaged` gate as
+ * `loadDemoMedia`/the Jobs screen's mock seed — see AGENTS.md roadmap
+ * 3.13/3.15): unlike those, this is reachable from a REAL loaded file too
+ * (the "+ Add" button doesn't depend on any streams existing), so a real
+ * user could otherwise fabricate a job for a file that was never theirs.
+ * `WorkspaceStreams` also hides the button itself for the same reason —
+ * this guard is defense in depth, not the only one.
  */
-export function stageAddStream(): void {
+export async function stageAddStream(): Promise<void> {
+  const info = await readAppInfo();
+  if (info.isPackaged) return;
   const media = store.get(loadedMediaAtom);
   if (!media) return;
   enqueueJob(makeAddStreamJob(media.file, MOCK_EXTERNAL_SUBTITLE));
@@ -613,10 +668,17 @@ export type LoadedMediaState = {
   /** Loads a real dropped/picked file (see {@link loadRealMedia}). */
   loadRealMedia: (file: File) => void;
   /**
-   * Object URL backing the real `<video>` element; `undefined` for the demo
-   * file (see {@link loadRealMedia}).
+   * URL backing the real `<video>` element; `undefined` only for the empty
+   * state (see {@link videoObjectUrlAtom}).
    */
   videoUrl: string | undefined;
+  /**
+   * Whether {@link videoUrl} is the demo fixture rather than a real dropped
+   * file (see {@link isDemoVideoAtom}) — `WorkspacePreview` uses it to loop
+   * the element and skip feeding its real timing back into the (fictional)
+   * clock/duration.
+   */
+  isDemoVideo: boolean;
   /** Closes the loaded file (see {@link closeFile}). */
   closeFile: () => void;
 };
@@ -633,6 +695,7 @@ export function useLoadedMedia(): LoadedMediaState {
     loadDemoMedia,
     loadRealMedia,
     videoUrl: useAtomValue(videoObjectUrlAtom),
+    isDemoVideo: useAtomValue(isDemoVideoAtom),
     closeFile,
   };
 }

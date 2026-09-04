@@ -4,6 +4,7 @@ import { selectAtom } from 'jotai/utils';
 
 import type { Job, JobStatus } from '@renderer/shared/jobs';
 
+import { readAppInfo } from './app-info';
 import { createFakeJobRunner } from './private/fake-job-runner';
 import { MOCK_JOBS } from './private/mock-jobs';
 
@@ -22,9 +23,11 @@ import { MOCK_JOBS } from './private/mock-jobs';
 /**
  * The job list, newest first — the single source of truth. State-layer
  * internal: components go through the hooks below, other state domains may
- * derive from it or write via the action functions.
+ * derive from it or write via the action functions. Starts empty; the two
+ * mock seed jobs are populated async, right below, only for a non-packaged
+ * run (see that call for why).
  */
-export const jobsAtom = atom<readonly Job[]>(MOCK_JOBS);
+export const jobsAtom = atom<readonly Job[]>([]);
 
 /** Statuses that count as "active" for the nav-rail badge. */
 const ACTIVE_STATUSES: readonly JobStatus[] = ['pending', 'queued', 'running'];
@@ -88,6 +91,19 @@ const hasDoneJobsAtom = atom((get) =>
 
 const store = getDefaultStore();
 const runner = createFakeJobRunner(jobsAtom);
+
+/**
+ * Seeds the two mock jobs for every non-packaged run (dev, and the unpacked
+ * `npm run build` run the e2e suite launches) — never for a real user's
+ * install. Same gate, same rationale and trade-off, as `loadDemoMedia` in
+ * `state/workspace.ts` (`AppInfo.isPackaged`, NOT a build-time flag — see
+ * AGENTS.md roadmap 3.13): fire-and-forget here since `jobsAtom`'s initial
+ * value can't itself be async, so the list briefly starts empty and the
+ * mock jobs pop in once the (fast, cached) check resolves.
+ */
+void readAppInfo().then((info) => {
+  if (!info.isPackaged) store.set(jobsAtom, MOCK_JOBS);
+});
 
 /**
  * Adds a job to the top of the list. Used by the workspace/subtitle-editing

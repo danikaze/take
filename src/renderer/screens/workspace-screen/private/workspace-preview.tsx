@@ -25,23 +25,32 @@ const SEEK_TOLERANCE_SECONDS = 0.05;
 
 /**
  * The Preview panel, wired: `PanelVideo` fed by the playback state and the
- * live overlay-cue text, plus the real `<video>` element when a real file
- * was dropped (`useLoadedMedia().videoUrl` — the demo file has no bytes, so
- * it stays the placeholder glyph; see `loadRealMedia`). The position travels
- * as the clock ANCHOR (`playback.clock`) — this component re-renders on
- * play/pause/seek and cue changes only; the panel's timecode/seek-bar leaves
- * interpolate the clock per animation frame themselves (see
- * `renderer/shared/playback`). The real element is the one exception to
- * "nothing ticks": its `timeupdate` corrects the clock's drift
- * (`syncVideoPosition`) and `loadedmetadata` fills in the real duration
- * (`reportVideoMetadata`) — neither touches ffmpeg/ffprobe.
+ * live overlay-cue text, plus the real `<video>` element whenever
+ * `useLoadedMedia().videoUrl` is set — a real dropped file (`loadRealMedia`)
+ * OR the built-in demo fixture (`loadDemoMedia`, dev-only); `undefined` only
+ * for the empty state, where the panel falls back to its placeholder glyph.
+ * The position travels as the clock ANCHOR (`playback.clock`) — this
+ * component re-renders on play/pause/seek and cue changes only; the panel's
+ * timecode/seek-bar leaves interpolate the clock per animation frame
+ * themselves (see `renderer/shared/playback`).
+ *
+ * For a REAL file the element is the one exception to "nothing ticks": its
+ * `timeupdate` corrects the clock's drift (`syncVideoPosition`) and
+ * `loadedmetadata` fills in the real duration (`reportVideoMetadata`) —
+ * neither touches ffmpeg/ffprobe. For the DEMO fixture (`isDemoVideo`) it's
+ * the other way around: the clock/duration stay the FICTIONAL mock scenario
+ * (see `isDemoVideoAtom`), so those two events are ignored, the element
+ * LOOPS (`<video loop>`), and the commanding effect below WRAPS the clock's
+ * position onto the element's real (short) duration via modulo instead of
+ * using it directly — playing or seeking anywhere across the fictional
+ * timeline always lands somewhere valid in the real, looping clip.
  *
  * @param props - {@link WorkspacePreviewProps}.
  * @returns The wired Preview panel.
  */
 export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
   const playback = usePlayback();
-  const { videoUrl } = useLoadedMedia();
+  const { videoUrl, isDemoVideo } = useLoadedMedia();
   const overlayCues = useSubtitleOverlayCues();
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -52,11 +61,18 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
   // SEEK_TOLERANCE_SECONDS, e.g. 40ms at 25fps — tolerating that would
   // silently no-op the step); while PLAYING only a drift past the
   // tolerance re-seeks, so normal playback doesn't fight the element's own
-  // advancing `currentTime` with redundant writes every render.
+  // advancing `currentTime` with redundant writes every render. For the
+  // demo fixture the target wraps onto the element's own (real, short)
+  // duration via modulo — see the component doc above.
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    const targetSeconds = playback.clock.position / 1000;
+    const realDuration = video.duration;
+    const wrapsToRealDuration =
+      isDemoVideo && Number.isFinite(realDuration) && realDuration > 0;
+    const targetSeconds = wrapsToRealDuration
+      ? (playback.clock.position / 1000) % realDuration
+      : playback.clock.position / 1000;
     const playing = playback.clock.startedAt !== undefined;
     if (
       !playing ||
@@ -71,7 +87,7 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
     } else if (!video.paused) {
       video.pause();
     }
-  }, [playback.clock]);
+  }, [playback.clock, isDemoVideo]);
 
   // Volume is 0-100 in state, 0-1 on the element.
   useEffect(() => {
@@ -111,12 +127,23 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
         <video
           ref={videoRef}
           src={videoUrl}
+          loop={isDemoVideo}
           className="h-full w-full object-contain"
-          onLoadedMetadata={(event) =>
-            playback.reportVideoMetadata(event.currentTarget.duration * 1000)
+          onLoadedMetadata={
+            isDemoVideo
+              ? undefined
+              : (event) =>
+                  playback.reportVideoMetadata(
+                    event.currentTarget.duration * 1000
+                  )
           }
-          onTimeUpdate={(event) =>
-            playback.syncVideoPosition(event.currentTarget.currentTime * 1000)
+          onTimeUpdate={
+            isDemoVideo
+              ? undefined
+              : (event) =>
+                  playback.syncVideoPosition(
+                    event.currentTarget.currentTime * 1000
+                  )
           }
         />
       )}

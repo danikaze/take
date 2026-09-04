@@ -24,6 +24,19 @@ export type AppInfo = {
    * "Roadmap").
    */
   ffmpegVersion: string | undefined;
+  /**
+   * Whether this is a packaged (electron-builder/asar) install —
+   * `app.isPackaged`, main-process-only, hence here rather than
+   * `AppConstants` (whose whole contract is ZERO IPC — see its doc). `false`
+   * for `npm run dev` AND for an unpacked `npm run build` run (`electron .`
+   * against `out/`, including the e2e suite) — `true` only for a real,
+   * installed distribution. Gates mock/debug entry points (`loadDemoMedia`
+   * in `state/workspace.ts`) so they run in every dev/test context but never
+   * for a real user, without breaking e2e coverage of the built app (see
+   * AGENTS.md roadmap 3.13 for why a build-time-only check couldn't do
+   * this).
+   */
+  isPackaged: boolean;
 };
 
 /** Result of `app.ping` (see {@link AppApiNamespace}). */

@@ -1,3 +1,5 @@
+import { app } from 'electron';
+
 import type { AppApi } from '@shared/api';
 
 /**
@@ -17,6 +19,7 @@ export const appHandlers: AppApi['app'] = {
       // rendering it until then. Static identity/environment facts are NOT
       // served here — the preload bakes them into `window.appConstants`.
       ffmpegVersion: undefined,
+      isPackaged: app.isPackaged,
     };
   },
 };

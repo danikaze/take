@@ -40,7 +40,7 @@ export type PanelStreamsProps = {
   filter?: StreamFilter;
   /** Called with the target filter when a filter chip is clicked. */
   onFilterChange?: (filter: StreamFilter) => void;
-  /** Called when the "+ Add" button is clicked. */
+  /** Called when the "+ Add" button is clicked; omitted = the button is hidden. */
   onAddStream?: () => void;
   /** Called with the stream index when a row is clicked. */
   onSelectStream?: (index: number) => void;
@@ -126,10 +126,12 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
               </FilterChip>
             </Tooltip>
           ))}
-          <Button variant="primary" size="sm" onClick={onAddStream}>
-            <AddIcon size={13} />
-            Add
-          </Button>
+          {onAddStream && (
+            <Button variant="primary" size="sm" onClick={onAddStream}>
+              <AddIcon size={13} />
+              Add
+            </Button>
+          )}
         </>
       }
     >

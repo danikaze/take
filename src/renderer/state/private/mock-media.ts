@@ -41,16 +41,22 @@ export const MOCK_ENG_SUBTITLE_STREAM: StreamDescriptor = {
   cueCount: 10,
 };
 
-/** The demo file's streams, as "ffprobe" reports them. */
+/**
+ * The demo file's streams, as "ffprobe" reports them. The video entry's
+ * `width`/`height`/`frameRate` deliberately match `tests/assets/sample-h264.mp4`
+ * — the REAL clip that loops under this fictional stream list (see
+ * `loadDemoMedia`) — so frame-stepping the demo moves by an actual frame of
+ * what's genuinely on screen, not an arbitrary guess.
+ */
 export const MOCK_STREAMS: readonly StreamDescriptor[] = [
   {
     index: 0,
     type: 'video',
     codec: 'h264',
     title: 'Main video',
-    width: 1920,
-    height: 1080,
-    frameRate: 23.976,
+    width: 320,
+    height: 240,
+    frameRate: 25,
     flags: ['default'],
   },
   {

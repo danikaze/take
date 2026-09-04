@@ -197,6 +197,84 @@ subtitle synchronization (global delay, per-line time/duration edits).
      story; the Known TODOs' two future dialogs (Subtitles Save re-use,
      unapplied-changes confirmation) reuse the same component. Covered by
      `tests/e2e/video-playback.spec.ts`'s "rejecting non-video drops" suite.
+   - 3.13 ✅ **`loadDemoMedia` gated to non-packaged runs — via `AppInfo`,
+     NOT a build-time flag.** First attempt used `import.meta.env.DEV`
+     (Vite's build-mode literal): clean in principle (inlined `false`/`true`
+     per process, confirmed by inspecting `out/`), but WRONG for this app —
+     `DEV` is `false` for ANY `vite build` output, which is exactly what
+     `tests/e2e/*.spec.ts` launches (`electron .` against `out/`, per its own
+     doc). Gating on it silently broke `app.spec.ts`'s entire second half
+     (Streams/Subtitles/Timeline/Jobs-adjacent coverage all hinge on the
+     demo file loading) — caught by actually running the e2e suite after
+     the change, not by reasoning alone. Fixed by gating on
+     `AppInfo.isPackaged` (`app.isPackaged`, a NEW field — see
+     `src/shared/api/app.ts`) instead: main-process-only like every
+     `AppInfo` field, so it needs the existing async `appApi.app.getInfo()`
+     round trip (`readAppInfo()`, a new export of `state/app-info.ts` for
+     non-component state code — `loadDemoMedia` awaits it, sharing the SAME
+     cached fetch `useAppInfo()` does, no extra IPC call). Verified against
+     three distinct runs: `false` for an unpacked `out/` launch (dev AND
+     e2e), `true` for a real `electron-builder --dir` package — confirmed
+     empirically, not just by API docs.
+     **Trade-off, stated plainly:** unlike the build-time-flag attempt,
+     `app.isPackaged` can't be known until the app actually runs, so Rollup
+     can never prove the guarded code unreachable — `loadDemoMedia`'s body
+     (mock data, the fixture's dynamic import AND the fixture asset itself)
+     ships in every build, packaged installs included; only RUNNING it is
+     blocked. Accepted deliberately: e2e coverage of the built app is worth
+     far more than excluding ~86KB of inert data a real user's code path
+     never reaches. If that trade ever needs revisiting, the fix is a
+     separate concern from this one — don't re-reach for a build-time flag
+     without re-checking it against `npm run build && npm run test:e2e`
+     first.
+   - 3.14 ✅ **The Jobs screen's mock seed jobs got the SAME gate.**
+     `jobsAtom` (`state/jobs.ts`) used to initialize straight to `MOCK_JOBS`
+     — a plain `atom(initialValue)` can't itself be async, so unlike
+     `loadDemoMedia` (a function, gated at its own top) this needed
+     restructuring: the atom now starts `[]`, and a module-level
+     fire-and-forget `readAppInfo().then(...)` seeds `MOCK_JOBS` in ONLY
+     when `!isPackaged` — same call, same rationale as 3.13. The list is
+     briefly empty on boot until that (fast, cached) check resolves; nothing
+     downstream cared, e2e included (Playwright's assertions already poll/
+     retry rather than checking instantly). Verified the same three ways as
+     3.13 (dev, unpacked e2e build, a real `electron-builder --dir`
+     package) — packaged shows the genuine "Nothing here yet" empty state,
+     zero mock cards.
+     **First-pass audit of everywhere else mock/debug data lives** (kept
+     here, CORRECTED by 3.15 right below — the `stageAddStream` call was
+     wrong): the fake job runner (`state/private/fake-job-runner.ts`, which
+     simulates `pending→running→done` progress instead of real ffmpeg) is
+     deliberately left UNGATED — it only ever runs against jobs already IN
+     the queue, and once 3.15 closes the one remaining way to put a FAKE job
+     there for a real user, the runner has nothing reachable left to fake-
+     complete. It's a stand-in for a feature that doesn't exist yet at all
+     (a real jobs backend, step 5) — gating it wouldn't make jobs actually
+     run, and would only turn Run/Retry into a silent no-op for whatever
+     legitimate jobs step 4/5 eventually lets a real user stage. Revisit
+     once the real backend lands (the mock runner gets deleted outright,
+     not gated).
+   - 3.15 ✅ **`stageAddStream`/"+ Add" gated too — 3.14's audit missed it.**
+     Asked "is there anywhere else?" a second time, traced every exported
+     workspace/subtitle-editing action instead of pattern-matching on "looks
+     like a seed," and found one real gap: `stageAddStream` (the Streams
+     panel's "+ Add" button) stages `MOCK_EXTERNAL_SUBTITLE` — a FABRICATED
+     file — and unlike `stageRemoveStream`/`extractStream`/
+     `saveCuesAsStream`/`exportCues` (all naturally unreachable for a real
+     file, since `loadRealMedia` leaves `streams`/`cuesByStream` empty until
+     ffprobe exists), "+ Add" is wired UNCONDITIONALLY — reachable the
+     moment ANY file loads, mock or real. A real user could hit it, get a
+     job for a file that was never theirs, and — if the fake runner weren't
+     itself about to lose its only remaining input — watch it "complete."
+     Fixed with the SAME `AppInfo.isPackaged` gate at the action itself
+     (`state/workspace.ts`, defense in depth) AND by hiding the button
+     (`WorkspaceStreams` passes `onAddStream` only once `isPackaged` is
+     CONFIRMED `false`) — which needed `panel-streams.tsx` fixed too: its
+     "+ Add" button rendered unconditionally regardless of whether
+     `onAddStream` was passed, unlike the row actions
+     (`onEditStream`/`onExtractStream`/`onRemoveStream`), which already
+     hide correctly when omitted. Verified the same three ways as
+     3.13/3.14 — packaged, the button is simply absent (checked with a REAL
+     video file loaded, the exact scenario that made this reachable).
 4. ⏳ ffmpeg availability & invocation (design DECIDED — replaces the earlier
    "bundle via extraResources" idea: binaries are RESOLVED at runtime, never
    shipped in the installers, so the app never distributes ffmpeg — GPL
