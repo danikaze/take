@@ -13,6 +13,7 @@ import {
   formatTimecode,
   formatResolution,
   formatSampleRate,
+  parseTimecode,
 } from '@shared/utils/format';
 
 describe('formatMediaDuration', () => {
@@ -120,6 +121,32 @@ describe('formatTimecode', () => {
 
   it('returns the empty string for undefined', () => {
     expect(formatTimecode(undefined)).toBe('');
+  });
+});
+
+describe('parseTimecode', () => {
+  it('round-trips formatTimecode output', () => {
+    expect(parseTimecode('00:04:21.300')).toBe(261_300);
+    expect(parseTimecode('00:00:00.000')).toBe(0);
+    expect(parseTimecode('01:02:03.056')).toBe(3_723_056);
+  });
+
+  it('accepts lenient shapes: short forms, comma fractions, whitespace', () => {
+    expect(parseTimecode('4:21')).toBe(261_000);
+    expect(parseTimecode('4:21,3')).toBe(261_300);
+    expect(parseTimecode('21.45')).toBe(21_450);
+    expect(parseTimecode('90')).toBe(90_000);
+    expect(parseTimecode(' 1:02:03 ')).toBe(3_723_000);
+  });
+
+  it('rejects non-timecodes and out-of-range units', () => {
+    expect(parseTimecode('')).toBeUndefined();
+    expect(parseTimecode('abc')).toBeUndefined();
+    expect(parseTimecode('-4:21')).toBeUndefined();
+    expect(parseTimecode('4:21.')).toBeUndefined();
+    expect(parseTimecode('4:21.3456')).toBeUndefined();
+    expect(parseTimecode('1:90')).toBeUndefined();
+    expect(parseTimecode('1:75:00')).toBeUndefined();
   });
 });
 

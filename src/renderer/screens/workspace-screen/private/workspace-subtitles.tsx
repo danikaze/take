@@ -1,0 +1,34 @@
+import type { FC } from 'react';
+
+import { PanelSubtitle } from '@renderer/components/shared/panel-subtitle';
+import { useSetting } from '@renderer/state/settings';
+import { useSubtitleEditing } from '@renderer/state/subtitle-editing';
+
+/**
+ * The Subtitles panel, wired: `PanelSubtitle` fed by the subtitle-editing
+ * state (edited stream + cues, search, selection) and the "warn on
+ * overlapping cues" setting. Cue edits — text and per-cue times, from the
+ * panel's details strip — land in the edit overlay through `changeCue`.
+ *
+ * @returns The wired Subtitles panel.
+ */
+export const WorkspaceSubtitles: FC = () => {
+  const editing = useSubtitleEditing();
+  const [warnOverlaps] = useSetting('warnOverlappingCues');
+
+  return (
+    <PanelSubtitle
+      stream={editing.stream}
+      cues={editing.cues}
+      selectedIndex={editing.selectedIndex}
+      search={editing.search}
+      warnOverlaps={warnOverlaps}
+      onSearchChange={editing.setSearch}
+      onSelectCue={editing.selectCue}
+      onCueChange={editing.changeCue}
+      onOffset={editing.offsetCues}
+      onExport={editing.exportCues}
+      onSaveAsStream={editing.saveAsStream}
+    />
+  );
+};

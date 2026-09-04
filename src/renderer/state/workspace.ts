@@ -11,10 +11,11 @@ import type {
   FileDescriptor,
   StreamDescriptor,
   StreamStagedState,
-  StreamType,
   SubtitleCue,
   VideoStreamDescriptor,
 } from '@renderer/shared/media';
+import { playbackPositionAt } from '@renderer/shared/playback';
+import type { PlaybackClock } from '@renderer/shared/playback';
 import type { Milliseconds } from '@shared/types';
 
 import { discardJob, enqueueJob, jobsAtom } from './jobs';
@@ -62,9 +63,11 @@ export type LoadedMedia = {
 /**
  * Stream-type filter of the Streams panel. Mirrors `panel-streams`'
  * `StreamFilter` (shared components may not import state — AGENTS.md);
- * structural typing joins them at the workspace screen.
+ * structural typing joins them at the workspace screen. Deliberately NOT
+ * `'all' | StreamType`: attachments have no filter chip — `all` is the only
+ * view that reveals them.
  */
-export type StreamFilter = 'all' | StreamType;
+export type StreamFilter = 'all' | 'video' | 'audio' | 'subtitle';
 
 /**
  * The Workspace's panel arrangements — quick presets instead of free-form
@@ -86,9 +89,6 @@ export type WorkspaceStreamItem = {
 /** Volume percentage a fresh session starts with. */
 const DEFAULT_VOLUME = 80;
 
-/** Milliseconds between mock playback ticks. */
-const PLAYBACK_TICK_MS = 250;
-
 /** Job statuses whose add/remove jobs count as staged changes. */
 const STAGED_STATUSES: readonly JobStatus[] = ['pending', 'queued', 'running'];
 
@@ -109,13 +109,19 @@ const layoutPresetAtom = atom<LayoutPreset>('streams');
 const selectedStreamIndexAtom = atom<number | undefined>(undefined);
 
 /**
- * Playback position. State-layer internal (subtitle-editing seeks it and
- * derives the overlay/playhead from it); components use {@link usePlayback}.
+ * The playback clock anchor — THE playback position (see
+ * `renderer/shared/playback`): replaced only by play/pause/seek, never
+ * ticked. Everything that shows time (timecode, seek bar, timeline strip,
+ * the overlay's current cue) interpolates it per animation frame.
+ * State-layer internal (subtitle-editing's views re-expose it); components
+ * use {@link usePlayback}.
  */
-export const positionAtom = atom<Milliseconds>(0);
+export const playbackClockAtom = atom<PlaybackClock>({ position: 0 });
 
-/** Whether mock playback is running. */
-const playingAtom = atom(false);
+/** Whether playback is running (the clock anchor is live). */
+const playingAtom = atom(
+  (get) => get(playbackClockAtom).startedAt !== undefined
+);
 
 /** Volume percentage, 0–100. */
 const volumeAtom = atom(DEFAULT_VOLUME);
@@ -240,8 +246,8 @@ const hasStagedChangesAtom = atom(
 
 const store = getDefaultStore();
 
-/** The mock playback interval, when playing. */
-let playbackTicker: ReturnType<typeof setInterval> | undefined;
+/** One-shot timer pausing playback when the clock reaches the media's end. */
+let playbackEndTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Duration of the loaded media (0 with no file). */
 function mediaDuration(): Milliseconds {
@@ -258,23 +264,51 @@ function frameStepMs(): Milliseconds {
   return 1000 / (video?.frameRate ?? 24);
 }
 
+/** The clock's live position right now, clamped to the media's range. */
+function livePosition(): Milliseconds {
+  const position = playbackPositionAt(
+    store.get(playbackClockAtom),
+    performance.now()
+  );
+  return Math.min(Math.max(0, position), mediaDuration());
+}
+
 /**
- * Starts/stops mock playback: an interval advancing the position until the
- * end of the media. Runs outside React (like the runner and the future
- * real-player events), so playback survives screen switches. Replaced by the
- * real `<video>` element's timing once it exists.
+ * (Re)schedules the end-of-playback stop. No polling: with the duration
+ * known, ONE timeout at the remaining play time suffices — firing it pauses,
+ * which re-anchors the clock at the media's end and thereby also stops the
+ * UI's per-frame interpolation loops. Rescheduled on every re-anchor (play,
+ * seek); cleared while paused.
+ */
+function scheduleEndOfPlayback(): void {
+  if (playbackEndTimer !== undefined) clearTimeout(playbackEndTimer);
+  playbackEndTimer = undefined;
+  const clock = store.get(playbackClockAtom);
+  if (clock.startedAt === undefined) return;
+  playbackEndTimer = setTimeout(
+    () => setPlaying(false),
+    Math.max(0, mediaDuration() - clock.position)
+  );
+}
+
+/**
+ * Starts/stops playback by re-anchoring the clock — nothing ticks: the
+ * animating UI interpolates the anchor per animation frame (see
+ * `renderer/shared/playback`), and {@link scheduleEndOfPlayback} pauses at
+ * the media's end. Playing at the end re-anchors paused (nothing to play).
+ * Runs outside React (like the runner and the future real-player events),
+ * so playback survives screen switches; the real `<video>` element's timing
+ * re-anchors the same clock in step 5.
  */
 function setPlaying(playing: boolean): void {
-  if (playbackTicker !== undefined) clearInterval(playbackTicker);
-  playbackTicker = undefined;
-  store.set(playingAtom, playing);
-  if (!playing) return;
-  playbackTicker = setInterval(() => {
-    const next = store.get(positionAtom) + PLAYBACK_TICK_MS;
-    if (next < mediaDuration()) return store.set(positionAtom, next);
-    store.set(positionAtom, mediaDuration());
-    setPlaying(false);
-  }, PLAYBACK_TICK_MS);
+  const current = livePosition();
+  store.set(
+    playbackClockAtom,
+    playing && current < mediaDuration()
+      ? { position: current, startedAt: performance.now() }
+      : { position: current }
+  );
+  scheduleEndOfPlayback();
 }
 
 /** Resets every workspace (and subtitle-editing) atom for a load/close. */
@@ -284,7 +318,7 @@ function resetWorkspace(media: LoadedMedia | undefined): void {
   store.set(streamFilterAtom, 'all');
   store.set(layoutPresetAtom, 'streams');
   store.set(selectedStreamIndexAtom, undefined);
-  store.set(positionAtom, 0);
+  store.set(playbackClockAtom, { position: 0 });
   store.set(
     selectedAudioIndexAtom,
     media?.streams.find(
@@ -330,8 +364,11 @@ export function closeFile(): void {
 
 /**
  * Selects a stream row. Selecting a subtitle stream with parsed cues also
- * targets the editor at it and — from the streams-only layout — switches to
- * the layout that shows the editor (wireframe behavior).
+ * targets the editor at it, enables it as the preview's overlay track (so
+ * navigating the timeline shows the cue under the playhead — the overlay
+ * select can still be pointed elsewhere afterwards), and — from the
+ * streams-only layout — switches to the layout that shows the editor
+ * (wireframe behavior).
  *
  * @param index - The stream's container index.
  */
@@ -341,6 +378,7 @@ export function selectStream(index: number): void {
   const stream = media?.streams.find((entry) => entry.index === index);
   if (stream?.type !== 'subtitle' || !media?.cuesByStream.has(index)) return;
   store.set(editedSubtitleIndexAtom, index);
+  store.set(overlaySubtitleIndexAtom, index);
   if (store.get(layoutPresetAtom) === 'streams') {
     store.set(layoutPresetAtom, 'all');
   }
@@ -390,21 +428,30 @@ export function extractStream(index: number): void {
 }
 
 /**
- * Seeks to a position, clamped to the media's range.
+ * Seeks to a position, clamped to the media's range — re-anchoring the
+ * clock, so a running playback continues from the target.
  *
  * @param position - The target position.
  */
 export function seek(position: Milliseconds): void {
-  store.set(positionAtom, Math.min(Math.max(0, position), mediaDuration()));
+  const clamped = Math.min(Math.max(0, position), mediaDuration());
+  store.set(
+    playbackClockAtom,
+    store.get(playbackClockAtom).startedAt !== undefined
+      ? { position: clamped, startedAt: performance.now() }
+      : { position: clamped }
+  );
+  scheduleEndOfPlayback();
 }
 
 /**
- * Seeks relative to the current position.
+ * Seeks relative to the LIVE position (clock-interpolated, not the coarse
+ * atom — a jump during playback lands where the user sees the playhead).
  *
  * @param delta - The signed distance to move.
  */
 export function seekBy(delta: Milliseconds): void {
-  seek(store.get(positionAtom) + delta);
+  seek(livePosition() + delta);
 }
 
 /** Starts/stops mock playback (no-op with no file loaded). */
@@ -423,13 +470,18 @@ export function jumpForward(): void {
   seekBy(readSetting('shortJumpSpan') * 1000);
 }
 
-/** Steps one video frame back. */
+/**
+ * Steps one video frame back — pausing first: frame-stepping is a precision
+ * gesture (the jump actions, by contrast, keep the playing state).
+ */
 export function previousFrame(): void {
+  setPlaying(false);
   seekBy(-frameStepMs());
 }
 
-/** Steps one video frame forward. */
+/** Steps one video frame forward, pausing first (see {@link previousFrame}). */
 export function nextFrame(): void {
+  setPlaying(false);
   seekBy(frameStepMs());
 }
 
@@ -539,12 +591,14 @@ export function useLayoutPreset(): readonly [
 
 /** What {@link usePlayback} returns — matches `PanelVideo`'s props. */
 export type PlaybackState = {
-  /** Current playback position. */
-  current: Milliseconds;
+  /**
+   * The playback clock anchor — changes only on play/pause/seek. Animating
+   * UI interpolates it per animation frame (`usePlaybackPosition`); it also
+   * carries the playing flag (`startedAt !== undefined`).
+   */
+  clock: PlaybackClock;
   /** Total media duration (0 with no file). */
   duration: Milliseconds;
-  /** Whether playback is running. */
-  playing: boolean;
   /** Volume percentage, 0–100. */
   volume: number;
   /** Stream index of the audio track playing, if any. */
@@ -559,9 +613,9 @@ export type PlaybackState = {
   jumpBack: () => void;
   /** Jumps forward by the short-jump setting. */
   jumpForward: () => void;
-  /** Steps one frame back. */
+  /** Steps one frame back, pausing playback first. */
   previousFrame: () => void;
-  /** Steps one frame forward. */
+  /** Steps one frame forward, pausing playback first. */
   nextFrame: () => void;
   /** Sets the volume (0–100). */
   setVolume: (volume: number) => void;
@@ -572,17 +626,19 @@ export type PlaybackState = {
 };
 
 /**
- * The preview's playback state and transport actions. Mock: "playing" is a
- * timer advancing the position; the real `<video>` element replaces it while
- * this hook's surface stays.
+ * The preview's playback state and transport actions. Position deliberately
+ * travels as the {@link PlaybackClock} anchor, NOT a per-tick number — the
+ * consuming tree stays quiet during playback and the animating leaves
+ * interpolate the clock per frame. Mock: "playing" is the coarse ticker in
+ * {@link setPlaying}; the real `<video>` element re-anchors the same clock
+ * in step 5 while this hook's surface stays.
  *
  * @returns The current {@link PlaybackState}.
  */
 export function usePlayback(): PlaybackState {
   return {
-    current: useAtomValue(positionAtom),
+    clock: useAtomValue(playbackClockAtom),
     duration: useAtomValue(loadedMediaAtom)?.file.duration ?? 0,
-    playing: useAtomValue(playingAtom),
     volume: useAtomValue(volumeAtom),
     selectedAudioIndex: useAtomValue(selectedAudioIndexAtom),
     selectedSubtitleIndex: useAtomValue(overlaySubtitleIndexAtom),

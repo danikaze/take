@@ -1,0 +1,399 @@
+import { clsx } from 'clsx';
+import { useEffect, useRef, useState } from 'react';
+import type { FC, PointerEvent } from 'react';
+
+import type { SubtitleCue } from '@renderer/shared/media';
+import { usePlaybackPosition } from '@renderer/shared/playback';
+import type { PlaybackClock } from '@renderer/shared/playback';
+import type { Milliseconds } from '@shared/types';
+import { formatTimecode } from '@shared/utils/format';
+
+import { TimelineWaveform } from './timeline-waveform';
+
+/** Props for {@link TimelineBody} — the clock/window slice of `Timeline`. */
+export type TimelineBodyProps = {
+  /** All cues; only those inside the window render. */
+  cues: readonly SubtitleCue[];
+  /** The playback clock, interpolated per animation frame while playing. */
+  clock: PlaybackClock;
+  /** Total media duration (bounds the window). */
+  duration: Milliseconds;
+  /** Width of the visible time window. */
+  windowDuration: Milliseconds;
+  /**
+   * Center of the window while the user wheel-panned away from the playhead;
+   * `undefined` = follow the playhead. Owned by `Timeline` — its Center
+   * button clears it, {@link TimelineBodyProps.onPan} moves it.
+   */
+  panCenter?: Milliseconds;
+  /** Index (into `cues`) of the selected cue block, if any. */
+  selectedIndex?: number;
+  /**
+   * Seeds the pseudo-waveform (the source audio stream's container index);
+   * omitted renders the flat placeholder strip instead.
+   */
+  waveformSeed?: number;
+  /** Called with the new window center while wheel/trackpad-panning. */
+  onPan?: (center: Milliseconds) => void;
+  /**
+   * Called with a window-duration multiplier while ⌘/Ctrl-scrolling (or
+   * pinching) the strip: `< 1` narrows (zooms in), `> 1` widens (zooms out).
+   * The caller clamps and applies it.
+   */
+  onZoomBy?: (factor: number) => void;
+  /** Called with the cue index when a block is clicked. */
+  onSelectCue?: (index: number) => void;
+  /**
+   * Called with a cue's new times while its block is dragged: the body moves
+   * the whole cue (duration preserved), the left/right edge edits start/end
+   * (the other bound preserved). Omit to disable drag-editing.
+   */
+  onChangeCue?: (index: number, cue: SubtitleCue) => void;
+  /** Called with the timestamp under the pointer while clicking or dragging the ruler (seek/scrub). */
+  onSeek?: (position: Milliseconds) => void;
+};
+
+/** Fraction of the window kept behind the playhead while following it. */
+const PLAYHEAD_WINDOW_FRACTION = 0.35;
+
+/** Shortest a cue can get while an edge is dragged. */
+const MIN_CUE_DURATION: Milliseconds = 200;
+
+/** Dragged times snap to this grid, so drag edits stay tidy. */
+const DRAG_SNAP: Milliseconds = 10;
+
+/** Pointer travel (px) below which a block gesture stays a click. */
+const DRAG_THRESHOLD = 3;
+
+/** Wheel travel (px) over which a ⌘/Ctrl-scroll doubles/halves the window. */
+const WHEEL_ZOOM_DOUBLING = 200;
+
+/** Milliseconds between ruler ticks: aim for a readable ~6 ticks per window. */
+function tickStep(windowDuration: Milliseconds): Milliseconds {
+  const steps = [1000, 2000, 5000, 10_000, 30_000, 60_000];
+  return steps.find((step) => windowDuration / step <= 8) ?? 120_000;
+}
+
+/** One cue-block drag in flight (a ref — the dragged cue renders via props). */
+type CueDrag = {
+  /** What was grabbed: the body moves the cue, an edge resizes it. */
+  mode: 'move' | 'start' | 'end';
+  /** Index of the dragged cue. */
+  index: number;
+  /** Pointer X when grabbed. */
+  originX: number;
+  /** The cue as it was when grabbed — deltas apply to it, cumulatively. */
+  cue: SubtitleCue;
+  /** Pixels per millisecond when grabbed (constant: the window is pinned). */
+  pxPerMs: number;
+  /** Whether the pointer crossed {@link DRAG_THRESHOLD} (else it's a click). */
+  moved: boolean;
+};
+
+/**
+ * The Timeline's strip: ruler, waveform, cue blocks, playhead. Its own
+ * component because the playhead is LIVE — the clock interpolates per
+ * animation frame while playing (see `renderer/shared/playback`), and the
+ * window follow derives from the same live position so the whole strip
+ * scrolls smoothly with the playhead pinned — so each frame re-renders only
+ * this strip, never the panel's card/header. Wheel/trackpad scrolling pans
+ * the window away from the follow (`onPan`) — with ⌘/Ctrl held (or
+ * pinching) it zooms instead (`onZoomBy`) — and dragging a block edits its
+ * cue (`onChangeCue`).
+ *
+ * @param props - {@link TimelineBodyProps}.
+ * @returns The rendered timeline strip.
+ */
+export const TimelineBody: FC<TimelineBodyProps> = ({
+  cues,
+  clock,
+  duration,
+  windowDuration,
+  panCenter,
+  selectedIndex,
+  waveformSeed,
+  onPan,
+  onZoomBy,
+  onSelectCue,
+  onChangeCue,
+  onSeek,
+}) => {
+  const playhead = usePlaybackPosition(clock, duration);
+  const stripRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<CueDrag | undefined>(undefined);
+  const suppressClickRef = useRef(false);
+
+  /**
+   * While a pointer gesture is active (ruler scrub or block drag), the
+   * window is PINNED at its gesture-start origin: the cursor↔time mapping
+   * must not move under the pointer (the playhead follow would re-center
+   * the window after every seek — and mid-drag the dragged block would
+   * ratchet away on its own). Cleared on release — the follow (or the
+   * panned position) then resumes from wherever the gesture ended.
+   */
+  const [pinnedWindowStart, setPinnedWindowStart] = useState<Milliseconds>();
+
+  /** Clamps a window start into the media's range. */
+  const clampWindowStart = (start: Milliseconds): Milliseconds =>
+    Math.min(Math.max(0, start), Math.max(0, duration - windowDuration));
+
+  const windowStart =
+    pinnedWindowStart ??
+    (panCenter !== undefined
+      ? clampWindowStart(panCenter - windowDuration / 2)
+      : clampWindowStart(playhead - windowDuration * PLAYHEAD_WINDOW_FRACTION));
+
+  /** Horizontal position of a timestamp as a fraction of the window (0–1). */
+  const fraction = (time: Milliseconds): number =>
+    (time - windowStart) / windowDuration;
+
+  const step = tickStep(windowDuration);
+  const firstTick = Math.ceil(windowStart / step) * step;
+  const ticks: Milliseconds[] = [];
+  for (
+    let tick = firstTick;
+    tick <= windowStart + windowDuration;
+    tick += step
+  ) {
+    ticks.push(tick);
+  }
+
+  const playheadFraction = fraction(playhead);
+
+  /**
+   * The strip's wheel/trackpad gestures, ignored mid-pointer-gesture
+   * (pinned window):
+   * - Plain scroll PANS the window — the dominant axis, mapped 1:1 (a wheel
+   *   pixel moves the window one strip pixel). Panning detaches the window
+   *   from the playhead follow; the parent keeps the panned center until
+   *   its Center action clears it.
+   * - ⌘/Ctrl-scroll ZOOMS, continuously: {@link WHEEL_ZOOM_DOUBLING} px of
+   *   travel doubles (down) or halves (up) the window, anchored like the
+   *   zoom buttons — the playhead while following, the window center while
+   *   panned. macOS pinch arrives as a ctrl+wheel, so pinching zooms too.
+   */
+  const handleWheel = (event: WheelEvent): void => {
+    if (pinnedWindowStart !== undefined) return;
+    if (event.ctrlKey || event.metaKey) {
+      if (!onZoomBy) return;
+      event.preventDefault();
+      onZoomBy(2 ** (event.deltaY / WHEEL_ZOOM_DOUBLING));
+      return;
+    }
+    const width = stripRef.current?.clientWidth;
+    if (!onPan || !width) return;
+    event.preventDefault();
+    const delta =
+      Math.abs(event.deltaX) > Math.abs(event.deltaY)
+        ? event.deltaX
+        : event.deltaY;
+    onPan(windowStart + windowDuration / 2 + (delta / width) * windowDuration);
+  };
+
+  /**
+   * React registers wheel listeners passively (their `preventDefault` can't
+   * stop the scroll from also reaching a scrollable ancestor), so the wheel
+   * handler attaches natively with `passive: false`; the ref re-points at
+   * the latest render's closure so the mount-once listener never goes stale.
+   */
+  const handleWheelRef = useRef(handleWheel);
+  useEffect(() => {
+    handleWheelRef.current = handleWheel;
+  });
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const listener = (event: WheelEvent): void => handleWheelRef.current(event);
+    strip.addEventListener('wheel', listener, { passive: false });
+    return () => strip.removeEventListener('wheel', listener);
+  }, []);
+
+  /** Seeks to the timestamp under a pointer event on the ruler. */
+  const seekFromRuler = (event: PointerEvent<HTMLDivElement>): void => {
+    if (!onSeek) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const ratio = Math.min(
+      1,
+      Math.max(0, (event.clientX - rect.left) / rect.width)
+    );
+    onSeek(windowStart + ratio * windowDuration);
+  };
+
+  /**
+   * Grabs a block: records the drag (mode from the grabbed part — an edge
+   * handle or the body) and pins the window for the whole gesture. The
+   * decision click-vs-drag is deferred until {@link DRAG_THRESHOLD}.
+   */
+  const beginBlockDrag = (
+    event: PointerEvent<HTMLButtonElement>,
+    index: number,
+    cue: SubtitleCue
+  ): void => {
+    suppressClickRef.current = false;
+    const width = stripRef.current?.clientWidth;
+    if (!onChangeCue || event.button !== 0 || !width) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const mode = (event.target as HTMLElement).dataset.dragMode;
+    dragRef.current = {
+      mode: mode === 'start' || mode === 'end' ? mode : 'move',
+      index,
+      originX: event.clientX,
+      cue,
+      pxPerMs: width / windowDuration,
+      moved: false,
+    };
+    setPinnedWindowStart(windowStart);
+  };
+
+  /**
+   * Applies the pointer's travel to the grabbed cue — snapped to
+   * {@link DRAG_SNAP}, edges kept {@link MIN_CUE_DURATION} apart, everything
+   * inside the media. The first real movement also selects the cue, so the
+   * table and details strip track the drag live.
+   */
+  const moveBlockDrag = (event: PointerEvent<HTMLButtonElement>): void => {
+    const drag = dragRef.current;
+    if (!drag || event.buttons !== 1) return;
+    const deltaX = event.clientX - drag.originX;
+    if (!drag.moved && Math.abs(deltaX) < DRAG_THRESHOLD) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      onSelectCue?.(drag.index);
+    }
+    const delta = Math.round(deltaX / drag.pxPerMs / DRAG_SNAP) * DRAG_SNAP;
+    let { start, end } = drag.cue;
+    if (drag.mode === 'move') {
+      const shift = Math.min(Math.max(delta, -start), duration - end);
+      start += shift;
+      end += shift;
+    } else if (drag.mode === 'start') {
+      start = Math.min(end - MIN_CUE_DURATION, Math.max(0, start + delta));
+    } else {
+      end = Math.max(start + MIN_CUE_DURATION, Math.min(duration, end + delta));
+    }
+    onChangeCue?.(drag.index, { ...drag.cue, start, end });
+  };
+
+  /**
+   * Releases a block: un-pins the window; a real drag swallows the trailing
+   * click (the drag already selected — re-selecting would seek again).
+   */
+  const endBlockDrag = (): void => {
+    if (!dragRef.current) return;
+    suppressClickRef.current = dragRef.current.moved;
+    dragRef.current = undefined;
+    setPinnedWindowStart(undefined);
+  };
+
+  return (
+    <div ref={stripRef} className="relative h-24 overflow-hidden select-none">
+      {/* ruler — a seek surface like the preview's bar: click to jump,
+          drag (pointer captured) to scrub. The window is pinned for the
+          whole gesture, so the mapping stays as precise as the preview
+          bar's; scrubbing past the visible window means releasing and
+          dragging again (or zooming out). */}
+      <div
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          setPinnedWindowStart(windowStart);
+          seekFromRuler(event);
+        }}
+        onPointerMove={(event) => {
+          if (event.buttons === 1) {
+            seekFromRuler(event);
+          }
+        }}
+        onPointerUp={() => setPinnedWindowStart(undefined)}
+        onPointerCancel={() => setPinnedWindowStart(undefined)}
+        className={clsx(
+          'absolute inset-x-0 top-0 h-4 border-b border-line-soft',
+          onSeek && 'cursor-pointer'
+        )}
+      >
+        {ticks.map((tick) => (
+          <span
+            key={tick}
+            style={{ left: `${fraction(tick) * 100}%` }}
+            className="absolute top-0 border-l border-line pl-1 font-mono text-[9px] whitespace-nowrap text-ink-soft"
+          >
+            {formatTimecode(tick)}
+          </span>
+        ))}
+      </div>
+      {/* waveform — a deterministic pseudo-waveform of the selected audio
+          stream (real peaks arrive with the ffmpeg backend, steps 4/5);
+          the flat strip while the file has no audio stream */}
+      <div className="absolute inset-x-0 top-4 bottom-9 bg-line-soft/40">
+        {waveformSeed !== undefined && (
+          <TimelineWaveform
+            windowStart={windowStart}
+            windowDuration={windowDuration}
+            seed={waveformSeed}
+          />
+        )}
+      </div>
+      {/* cue blocks — click selects; with `onChangeCue`, dragging the body
+          moves the cue along time (duration preserved) and dragging an
+          edge handle moves just that bound */}
+      <div className="absolute inset-x-0 bottom-1 h-7">
+        {cues.map((cue, index) => {
+          const left = fraction(cue.start);
+          const right = fraction(cue.end);
+          if (right < 0 || left > 1) {
+            return null;
+          }
+          return (
+            <button
+              key={index}
+              type="button"
+              onPointerDown={(event) => beginBlockDrag(event, index, cue)}
+              onPointerMove={moveBlockDrag}
+              onPointerUp={endBlockDrag}
+              onPointerCancel={endBlockDrag}
+              onClick={() => {
+                if (suppressClickRef.current) {
+                  suppressClickRef.current = false;
+                  return;
+                }
+                onSelectCue?.(index);
+              }}
+              style={{
+                left: `${Math.max(0, left) * 100}%`,
+                width: `${(Math.min(1, right) - Math.max(0, left)) * 100}%`,
+              }}
+              className={clsx(
+                'absolute inset-y-0 overflow-hidden px-1.5 text-left',
+                'rounded border text-[10px] whitespace-nowrap',
+                onChangeCue && 'cursor-grab',
+                index === selectedIndex
+                  ? 'border-accent bg-accent text-white'
+                  : 'border-accent bg-accent-soft text-ink hover:brightness-105'
+              )}
+            >
+              {cue.text}
+              {onChangeCue && (
+                <>
+                  <span
+                    data-drag-mode="start"
+                    className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize border-r border-accent/60 hover:bg-ink/15"
+                  />
+                  <span
+                    data-drag-mode="end"
+                    className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize border-l border-accent/60 hover:bg-ink/15"
+                  />
+                </>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      {/* playhead */}
+      {playheadFraction >= 0 && playheadFraction <= 1 && (
+        <div
+          style={{ left: `${playheadFraction * 100}%` }}
+          className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-danger"
+        />
+      )}
+    </div>
+  );
+};

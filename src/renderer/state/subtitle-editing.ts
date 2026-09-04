@@ -5,6 +5,7 @@ import type {
   SubtitleCue,
   SubtitleStreamDescriptor,
 } from '@renderer/shared/media';
+import type { PlaybackClock } from '@renderer/shared/playback';
 import type { Milliseconds } from '@shared/types';
 
 import { enqueueJob } from './jobs';
@@ -13,6 +14,7 @@ import {
   EMPTY_CUE_EDITS,
   isEmptyCueEdits,
   withTextOverride,
+  withTimeShift,
   type CueEdits,
 } from './private/cue-edits';
 import {
@@ -29,17 +31,19 @@ import {
 import {
   loadedMediaAtom,
   overlaySubtitleIndexAtom,
-  positionAtom,
+  playbackClockAtom,
   seek,
 } from './workspace';
 
 /**
  * Subtitle-editing state: which stream the editor targets, the cue-edit
- * overlay (offset + text overrides — the diff IS the state, the pristine
- * cues in `loadedMediaAtom` are never touched), cue selection/search, and
- * the timeline window. "Save as stream" converts the overlay into a pending
- * add-stream job — the moment a work-in-progress edit becomes a declared
- * intent owned by `state/jobs.ts`.
+ * overlay (offset + per-cue text/time overrides — the diff IS the state, the
+ * pristine cues in `loadedMediaAtom` are never touched), cue
+ * selection/search, and the timeline window. The panel's "Save" converts the
+ * overlay into a pending add-stream job — the moment a work-in-progress edit
+ * becomes a declared intent owned by `state/jobs.ts`. (Mock semantics: the
+ * decided intent for "Save" is UPDATING the edited stream through one
+ * reusable job — see AGENTS.md "Known TODOs".)
  */
 
 export type { CueEdits };
@@ -95,17 +99,15 @@ const hasUnsavedCueEditsAtom = atom((get) => {
 });
 
 /**
- * Text of the overlay track's cue at the playback position — what the
- * preview renders over the video. Follows the EDITED cues, so text edits
+ * The overlay track's cues, as edited — empty while subtitles are off.
+ * `PanelVideo` derives the cue at the LIVE playback position per animation
+ * frame itself (boundary-exact, no polling — see
+ * `renderer/shared/playback`); following the EDITED cues means text edits
  * show up live.
  */
-const overlayCueTextAtom = atom<string | undefined>((get) => {
+const overlayCuesAtom = atom<readonly SubtitleCue[]>((get) => {
   const index = get(overlaySubtitleIndexAtom);
-  if (index === undefined) return undefined;
-  const position = get(positionAtom);
-  return get(editedCuesFamily(index)).find(
-    (cue) => cue.start <= position && position < cue.end
-  )?.text;
+  return index === undefined ? NO_CUES : get(editedCuesFamily(index));
 });
 
 const store = getDefaultStore();
@@ -135,13 +137,14 @@ export function selectCue(cueIndex: number): void {
 }
 
 /**
- * Edits one cue's text — as an override in the overlay, never in the
- * pristine cues. Restoring the original text removes the override.
+ * Edits one cue — text and/or times — as overrides in the overlay, never in
+ * the pristine cues. Restoring a cue's original text (or times) removes that
+ * override, so the overlay stays a minimal diff.
  *
  * @param cueIndex - Index into the full cue list.
- * @param text - The new text.
+ * @param cue - The cue as it should read after the edit.
  */
-export function changeCueText(cueIndex: number, text: string): void {
+export function changeCue(cueIndex: number, cue: SubtitleCue): void {
   const streamIndex = store.get(editedSubtitleIndexAtom);
   if (streamIndex === undefined) return;
   const original = store.get(loadedMediaAtom)?.cuesByStream.get(streamIndex)?.[
@@ -149,7 +152,13 @@ export function changeCueText(cueIndex: number, text: string): void {
   ];
   if (!original) return;
   updateCueEdits(streamIndex, (edits) =>
-    withTextOverride(edits, cueIndex, text, original.text)
+    withTimeShift(
+      withTextOverride(edits, cueIndex, cue.text, original.text),
+      cueIndex,
+      cue.start,
+      cue.end,
+      original
+    )
   );
 }
 
@@ -171,7 +180,9 @@ export function offsetCues(delta: Milliseconds): void {
  * Converts the edit overlay into a declared intent: stages the edited cues
  * as a new subtitle file added to the source (pending add-stream job) and
  * clears the overlay. Mock: the job snapshots nothing — discarding it after
- * this loses the edits, acceptable until the real actions land.
+ * this loses the edits, acceptable until the real actions land. The real
+ * backend changes the semantics to UPDATING the edited stream through one
+ * reusable job — see AGENTS.md "Known TODOs".
  */
 export function saveCuesAsStream(): void {
   const media = store.get(loadedMediaAtom);
@@ -195,20 +206,36 @@ export function exportCues(): void {
   enqueueJob(makeExtractStreamJob(media.file, stream));
 }
 
-/** Zooms the timeline in (narrower window). */
-export function zoomIn(): void {
+/**
+ * Zooms the timeline by a continuous factor — the strip's ⌘/Ctrl-scroll
+ * (and macOS pinch) gesture; the button steps are {@link zoomIn} /
+ * {@link zoomOut}. The window duration multiplies by `factor`, clamped to
+ * the same bounds as the buttons.
+ *
+ * @param factor - Window-duration multiplier: `< 1` narrows (zooms in),
+ *   `> 1` widens (zooms out).
+ */
+export function zoomBy(factor: number): void {
   store.set(
     timelineWindowDurationAtom,
-    Math.max(MIN_TIMELINE_WINDOW, store.get(timelineWindowDurationAtom) / 2)
+    Math.min(
+      MAX_TIMELINE_WINDOW,
+      Math.max(
+        MIN_TIMELINE_WINDOW,
+        store.get(timelineWindowDurationAtom) * factor
+      )
+    )
   );
+}
+
+/** Zooms the timeline in (narrower window). */
+export function zoomIn(): void {
+  zoomBy(0.5);
 }
 
 /** Zooms the timeline out (wider window). */
 export function zoomOut(): void {
-  store.set(
-    timelineWindowDurationAtom,
-    Math.min(MAX_TIMELINE_WINDOW, store.get(timelineWindowDurationAtom) * 2)
-  );
+  zoomBy(2);
 }
 
 /** What {@link useSubtitleEditing} returns — feeds `PanelSubtitle`. */
@@ -225,11 +252,11 @@ export type SubtitleEditing = {
   selectedIndex: number | undefined;
   /** Selects a cue and seeks to it (see {@link selectCue}). */
   selectCue: (cueIndex: number) => void;
-  /** Edits a cue's text (see {@link changeCueText}). */
-  changeCueText: (cueIndex: number, text: string) => void;
+  /** Edits a cue's text and/or times (see {@link changeCue}). */
+  changeCue: (cueIndex: number, cue: SubtitleCue) => void;
   /** Shifts all cues (see {@link offsetCues}). */
   offsetCues: (delta: Milliseconds) => void;
-  /** Stages the edits as a new stream (see {@link saveCuesAsStream}). */
+  /** The "Save" button: stages the edits (see {@link saveCuesAsStream}). */
   saveAsStream: () => void;
   /** Stages an export of the edited stream (see {@link exportCues}). */
   exportCues: () => void;
@@ -252,7 +279,7 @@ export function useSubtitleEditing(): SubtitleEditing {
     setSearch,
     selectedIndex: useAtomValue(clampedSelectedCueAtom),
     selectCue,
-    changeCueText,
+    changeCue,
     offsetCues,
     saveAsStream: saveCuesAsStream,
     exportCues,
@@ -264,55 +291,61 @@ export function useSubtitleEditing(): SubtitleEditing {
 export type TimelineView = {
   /** The edited stream's cues, as edited. */
   cues: readonly SubtitleCue[];
-  /** Left edge of the visible window (follows the playhead). */
-  windowStart: Milliseconds;
+  /**
+   * The playback clock anchor: the timeline interpolates it per animation
+   * frame for a smooth playhead (and window follow) — see
+   * `renderer/shared/playback`.
+   */
+  clock: PlaybackClock;
+  /** Total media duration (bounds the window follow). */
+  duration: Milliseconds;
   /** Width of the visible window (the zoom level). */
   windowDuration: Milliseconds;
-  /** Playback position. */
-  playhead: Milliseconds;
   /** Index of the selected cue, if any (shared with the cue table). */
   selectedIndex: number | undefined;
   /** Selects a cue block (see {@link selectCue}). */
   selectCue: (cueIndex: number) => void;
+  /** Edits a cue's times — the timeline's block drags (see {@link changeCue}). */
+  changeCue: (cueIndex: number, cue: SubtitleCue) => void;
   /** Zooms in (narrower window). */
   zoomIn: () => void;
   /** Zooms out (wider window). */
   zoomOut: () => void;
+  /** Zooms by a continuous factor — ⌘/Ctrl-scroll (see {@link zoomBy}). */
+  zoomBy: (factor: number) => void;
 };
 
 /**
- * Everything the Timeline panel needs. The window follows the playhead
- * (kept at ~35% of the window) within the media's range; manual panning can
- * come later without changing the surface.
+ * Everything the Timeline panel needs. The window-follow math (playhead kept
+ * at ~35% of the window, within the media's range) lives in the Timeline
+ * component, which derives it per animation frame from the clock — and so
+ * does manual panning (wheel scroll + the Center button): where the user is
+ * LOOKING is view state as ephemeral as a scroll position, unlike the zoom
+ * (`timelineWindowDurationAtom`), so it never touches this surface.
  *
  * @returns The current {@link TimelineView}.
  */
 export function useTimeline(): TimelineView {
-  const playhead = useAtomValue(positionAtom);
-  const windowDuration = useAtomValue(timelineWindowDurationAtom);
-  const duration = useAtomValue(loadedMediaAtom)?.file.duration ?? 0;
-  const windowStart = Math.min(
-    Math.max(0, playhead - windowDuration * 0.35),
-    Math.max(0, duration - windowDuration)
-  );
   return {
     cues: useAtomValue(editedCuesAtom),
-    windowStart,
-    windowDuration,
-    playhead,
+    clock: useAtomValue(playbackClockAtom),
+    duration: useAtomValue(loadedMediaAtom)?.file.duration ?? 0,
+    windowDuration: useAtomValue(timelineWindowDurationAtom),
     selectedIndex: useAtomValue(clampedSelectedCueAtom),
     selectCue,
+    changeCue,
     zoomIn,
     zoomOut,
+    zoomBy,
   };
 }
 
 /**
- * Text of the overlay track's current cue, for `PanelVideo`'s `overlayText`
- * — live-follows both playback and unapplied text edits.
+ * The overlay track's edited cues, for `PanelVideo`'s `overlayCues` — the
+ * panel finds the showing cue at the live position per animation frame.
  *
- * @returns The overlay text, or `undefined` when no cue is showing.
+ * @returns The overlay stream's cues; empty while subtitles are off.
  */
-export function useSubtitleOverlayText(): string | undefined {
-  return useAtomValue(overlayCueTextAtom);
+export function useSubtitleOverlayCues(): readonly SubtitleCue[] {
+  return useAtomValue(overlayCuesAtom);
 }

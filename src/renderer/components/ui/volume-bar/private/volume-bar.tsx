@@ -43,7 +43,8 @@ export const VolumeBar: FC<VolumeBarProps> = ({
       className={clsx(
         'h-1.5 w-24 cursor-pointer appearance-none rounded-full outline-none',
         'disabled:cursor-not-allowed disabled:opacity-40',
-        '[&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-ink-soft',
+        '[&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none',
+        '[&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-ink-soft',
         'hover:[&::-webkit-slider-thumb]:bg-ink',
         className
       )}

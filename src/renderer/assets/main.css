@@ -21,6 +21,7 @@
   --color-ok-soft: #dcfce7;
   --color-warn: #b45309;
   --color-warn-soft: #fef3c7;
+  --color-wave: #b3c7e6;
 
   --animate-indeterminate: indeterminate 1.2s ease-in-out infinite;
 
@@ -49,6 +50,7 @@
   --color-ok-soft: #14351f;
   --color-warn: #fbbf24;
   --color-warn-soft: #3a2e12;
+  --color-wave: #38507a;
 }
 
 body {

@@ -1,3 +1,4 @@
+import { clsx } from 'clsx';
 import type { FC, ReactNode } from 'react';
 
 import { Button } from '@renderer/components/ui/button';
@@ -11,14 +12,19 @@ import {
   PreviousFrameIcon,
 } from '@renderer/components/ui/icons';
 import { Select, type SelectOption } from '@renderer/components/ui/select';
-import { TimeBar } from '@renderer/components/ui/time-bar';
+import { Tooltip } from '@renderer/components/ui/tooltip';
 import { VolumeBar } from '@renderer/components/ui/volume-bar';
 import type {
   AudioStreamDescriptor,
+  SubtitleCue,
   SubtitleStreamDescriptor,
 } from '@renderer/shared/media';
+import type { PlaybackClock } from '@renderer/shared/playback';
 import type { Milliseconds } from '@shared/types';
-import { formatTimecode } from '@shared/utils/format';
+
+import { TransportSeekBar } from './transport-seek-bar';
+import { TransportTimecode } from './transport-timecode';
+import { VideoOverlay } from './video-overlay';
 
 /** Value of the subtitle track select meaning "no subtitles". */
 const SUBTITLES_OFF = 'off';
@@ -33,14 +39,21 @@ export type PanelVideoProps = {
   selectedAudioIndex?: number;
   /** Stream index of the subtitle track overlaid; omitted = subtitles off. */
   selectedSubtitleIndex?: number;
-  /** Current subtitle cue text rendered over the video. */
-  overlayText?: string;
+  /**
+   * The overlay track's cues (as edited): the panel renders the cue covering
+   * the LIVE playback position over the video, boundary-exact (interpolated
+   * per animation frame). Omitted or empty = no overlay.
+   */
+  overlayCues?: readonly SubtitleCue[];
   /** The actual video element/player; a placeholder glyph shows when omitted. */
   children?: ReactNode;
-  /** Whether playback is running (flips the play/pause button). */
-  playing?: boolean;
-  /** Current playback position. */
-  current: Milliseconds;
+  /**
+   * The playback clock anchor: also carries the playing flag (`startedAt`
+   * present). The timecode and seek bar interpolate it per animation frame,
+   * so the panel stays smooth without per-tick prop changes — see
+   * `renderer/shared/playback`.
+   */
+  clock: PlaybackClock;
   /** Total media duration. */
   duration: Milliseconds;
   /** Volume percentage, 0–100. */
@@ -95,10 +108,9 @@ export const PanelVideo: FC<PanelVideoProps> = ({
   subtitleStreams,
   selectedAudioIndex,
   selectedSubtitleIndex,
-  overlayText,
+  overlayCues,
   children,
-  playing,
-  current,
+  clock,
   duration,
   volume,
   onSelectAudio,
@@ -122,6 +134,7 @@ export const PanelVideo: FC<PanelVideoProps> = ({
       label: subtitleTrackLabel(stream),
     })),
   ];
+  const playing = clock.startedAt !== undefined;
 
   return (
     <Card
@@ -165,52 +178,84 @@ export const PanelVideo: FC<PanelVideoProps> = ({
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="relative flex aspect-video min-h-0 flex-1 items-center justify-center bg-ink">
           {children ?? <span className="text-3xl text-ink-soft">▶</span>}
-          {overlayText && (
-            <span className="absolute bottom-4 left-1/2 max-w-[85%] -translate-x-1/2 rounded bg-ink/80 px-2 py-0.5 text-center text-sm text-panel">
-              {overlayText}
-            </span>
+          {overlayCues && overlayCues.length > 0 && (
+            <VideoOverlay
+              cues={overlayCues}
+              clock={clock}
+              duration={duration}
+            />
           )}
         </div>
-        <div className="flex flex-none flex-col gap-2 p-2.5">
-          <TimeBar duration={duration} current={current} onSeek={onSeek} />
-          <div className="flex items-center gap-1.5">
-            <Button
-              size="sm"
-              title="Jump back (configurable)"
-              onClick={onJumpBack}
-            >
-              <JumpBackIcon size={13} />
-            </Button>
-            <Button size="sm" title="Previous frame" onClick={onPreviousFrame}>
-              <PreviousFrameIcon size={13} />
-            </Button>
-            <Button
-              size="sm"
-              title="Play / Pause (Space)"
-              className="min-w-13"
-              onClick={onTogglePlay}
-            >
-              {playing ? <PauseIcon size={13} /> : <PlayIcon size={13} />}
-            </Button>
-            <Button size="sm" title="Next frame" onClick={onNextFrame}>
-              <NextFrameIcon size={13} />
-            </Button>
-            <Button
-              size="sm"
-              title="Jump forward (configurable)"
-              onClick={onJumpForward}
-            >
-              <JumpForwardIcon size={13} />
-            </Button>
-            <span className="font-mono text-[11px] text-ink-soft">
-              {formatTimecode(current)} / {formatTimecode(duration)}
+        <div className="@container flex flex-none flex-col gap-2 p-2.5">
+          <TransportSeekBar clock={clock} duration={duration} onSeek={onSeek} />
+          {/* Responsive transport (container query on the wrapper above),
+              a grid so the two modes share one DOM. Narrow: row 1 is
+              buttons · 1fr gutter · volume bar, row 2 repeats the shape
+              underneath — timecode centered in the BUTTONS column (exactly
+              as wide as them), "vol" centered under the bar. Wide
+              (threshold measured from the single-line content): everything
+              joins one line — buttons · timecode · gutter · vol · bar. */}
+          <div
+            className={clsx(
+              'grid items-center gap-x-1.5 gap-y-1',
+              'grid-cols-[auto_1fr_auto] @min-[520px]:grid-cols-[auto_auto_1fr_auto_auto]'
+            )}
+          >
+            <span className="flex items-center gap-1.5">
+              <Tooltip content="Jump back (configurable)" align="start">
+                <Button size="sm" onClick={onJumpBack}>
+                  <JumpBackIcon size={13} title="Jump back" />
+                </Button>
+              </Tooltip>
+              <Tooltip content="Previous frame">
+                <Button size="sm" onClick={onPreviousFrame}>
+                  <PreviousFrameIcon size={13} title="Previous frame" />
+                </Button>
+              </Tooltip>
+              <Tooltip content="Play / Pause (Space)">
+                <Button size="sm" className="min-w-13" onClick={onTogglePlay}>
+                  {playing ? (
+                    <PauseIcon size={13} title="Pause" />
+                  ) : (
+                    <PlayIcon size={13} title="Play" />
+                  )}
+                </Button>
+              </Tooltip>
+              <Tooltip content="Next frame">
+                <Button size="sm" onClick={onNextFrame}>
+                  <NextFrameIcon size={13} title="Next frame" />
+                </Button>
+              </Tooltip>
+              <Tooltip content="Jump forward (configurable)">
+                <Button size="sm" onClick={onJumpForward}>
+                  <JumpForwardIcon size={13} title="Jump forward" />
+                </Button>
+              </Tooltip>
             </span>
-            <span className="grow" />
-            <span className="text-[11px] text-ink-soft">vol</span>
+            <TransportTimecode
+              clock={clock}
+              duration={duration}
+              className={clsx(
+                'col-start-1 row-start-2 text-center',
+                'font-mono text-[11px] text-ink-soft',
+                '@min-[520px]:col-start-2 @min-[520px]:row-start-1 @min-[520px]:text-left'
+              )}
+            />
+            <span
+              className={clsx(
+                'col-start-3 row-start-2 text-center',
+                'text-[11px] text-ink-soft',
+                '@min-[520px]:col-start-4 @min-[520px]:row-start-1 @min-[520px]:text-left'
+              )}
+            >
+              {/* The full word fits nicely on its own line; terse inline. */}
+              <span className="@min-[520px]:hidden">volume</span>
+              <span className="hidden @min-[520px]:inline">vol</span>
+            </span>
             <VolumeBar
               value={volume}
               onChange={(value) => onVolumeChange?.(value)}
-              className="w-18"
+              className="col-start-3 row-start-1 w-18 @min-[520px]:col-start-5"
             />
           </div>
         </div>

@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import type { FC } from 'react';
 
+import { CMD_OR_CONTROL_KEY_SYMBOL } from '@shared/constants';
+
 import { NumberInput } from './index';
 
 const meta = {
@@ -54,7 +56,8 @@ const UnboundedExample: FC = () => {
         onChange={setOffset}
       />
       <span className="text-xs text-ink-soft">
-        committed: {offset} · ↑/↓ ±1 · ⇧ ±10 · ⌥ ±0.1
+        committed: {offset} · ↑/↓ ±1 · ⇧ ±10 · ⌥ ±0.1 ·{' '}
+        {CMD_OR_CONTROL_KEY_SYMBOL} ±100
       </span>
     </div>
   );

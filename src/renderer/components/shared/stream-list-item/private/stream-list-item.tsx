@@ -7,15 +7,34 @@ import {
   type MediaDetails,
 } from '@renderer/components/ui/detail-line';
 import {
+  AttachmentStreamIcon,
+  AudioStreamIcon,
   EditIcon,
   ExtractIcon,
   RemoveIcon,
+  SubtitleStreamIcon,
+  VideoStreamIcon,
 } from '@renderer/components/ui/icons';
+import type { IconProps } from '@renderer/components/ui/icons';
 import { Tag } from '@renderer/components/ui/tag';
+import { Tooltip } from '@renderer/components/ui/tooltip';
 import type {
   StreamDescriptor,
   StreamStagedState,
+  StreamType,
 } from '@renderer/shared/media';
+
+/**
+ * The per-type icon shown in the row's type tag — the same icons as the
+ * panel's filter chips, so the two visuals read as one system. The tag keeps
+ * its per-type background color; the icon replaces the too-explicit text.
+ */
+const STREAM_TYPE_ICONS: Record<StreamType, FC<IconProps>> = {
+  video: VideoStreamIcon,
+  audio: AudioStreamIcon,
+  subtitle: SubtitleStreamIcon,
+  attachment: AttachmentStreamIcon,
+};
 
 /**
  * Maps a stream's parsed atoms to the {@link MediaDetails} of its details
@@ -45,7 +64,12 @@ function streamDetails(stream: StreamDescriptor): MediaDetails {
   }
 }
 
-/** Props for {@link StreamListItem}. */
+/**
+ * Props for {@link StreamListItem}. Each action callback gates its button:
+ * an omitted callback hides that action — how a parent keeps a
+ * not-yet-implemented action (e.g. "edit metadata" until metadata editing
+ * exists) off the row without the component knowing why.
+ */
 export type StreamListItemProps = {
   /** The stream to display ({@link StreamDescriptor}). */
   stream: StreamDescriptor;
@@ -55,11 +79,11 @@ export type StreamListItemProps = {
   staged?: StreamStagedState;
   /** Called when the row is clicked. Ignored for read-only streams. */
   onSelect?: () => void;
-  /** Called by the row's "edit metadata" action. */
+  /** Called by the row's "edit metadata" action; omitted = hidden. */
   onEdit?: () => void;
-  /** Called by the row's "extract to file" action. */
+  /** Called by the row's "extract to file" action; omitted = hidden. */
   onExtract?: () => void;
-  /** Called by the row's "stage removal" action. */
+  /** Called by the row's "stage removal" action; omitted = hidden. */
   onRemove?: () => void;
 };
 
@@ -87,37 +111,51 @@ export const StreamListItem: FC<StreamListItemProps> = ({
   onRemove,
 }) => {
   const interactive = !stream.readonly;
+  const TypeIcon = STREAM_TYPE_ICONS[stream.type];
 
   return (
     <div
       onClick={interactive ? onSelect : undefined}
+      // Four background states: unselected (panel), unselected hover (app
+      // gray), selected (half-strength accent-soft), selected hover (full
+      // accent-soft) — so hovering never makes a selected row look
+      // UNselected, it deepens its own tint instead.
       className={clsx(
         'group flex items-center gap-2 border-b border-l-3 border-b-line-soft px-2.5 py-1.5',
         selected
-          ? 'border-l-accent bg-accent-soft'
+          ? 'border-l-accent bg-accent-soft/50 hover:bg-accent-soft'
           : staged === 'added'
             ? 'border-l-ok'
             : 'border-l-transparent',
-        interactive ? 'cursor-pointer hover:bg-app' : 'opacity-55',
+        interactive
+          ? clsx('cursor-pointer', !selected && 'hover:bg-app')
+          : 'opacity-55',
         staged === 'removed' && 'opacity-45'
       )}
     >
       <span className="w-6 flex-none font-mono text-[11px] text-ink-soft">
         #{stream.index}
       </span>
-      <Tag variant={stream.type}>{stream.type}</Tag>
+      <Tag variant={stream.type}>
+        <TypeIcon size={13} title={`${stream.type} stream`} />
+      </Tag>
       <span
         className={clsx(
           'min-w-0 flex-1',
           staged === 'removed' && 'line-through'
         )}
       >
-        <span className="flex flex-wrap items-center gap-1.5 text-xs text-ink">
+        {/* Single line by design: the TITLE absorbs any space shortage by
+            truncating (min-w-0), so revealing the hover actions never wraps
+            the row onto a second line or changes its height. */}
+        <span className="flex items-center gap-1.5 overflow-hidden text-xs text-ink">
           <b>{stream.codec}</b>
           {stream.language && (
             <span className="text-ink-soft">{stream.language}</span>
           )}
-          {stream.title}
+          {stream.title && (
+            <span className="min-w-0 truncate">{stream.title}</span>
+          )}
           {stream.flags?.map((flag) => (
             <Tag key={flag}>{flag}</Tag>
           ))}
@@ -129,7 +167,7 @@ export const StreamListItem: FC<StreamListItemProps> = ({
           className="block truncate text-[11px]"
         />
       </span>
-      {interactive && (
+      {interactive && (onEdit ?? onExtract ?? onRemove) && (
         <span
           onClick={stopPropagation}
           className={clsx(
@@ -137,20 +175,27 @@ export const StreamListItem: FC<StreamListItemProps> = ({
             selected ? 'flex' : 'hidden'
           )}
         >
-          <Button size="sm" title="Edit metadata (staged)" onClick={onEdit}>
-            <EditIcon size={13} />
-          </Button>
-          <Button size="sm" title="Extract to file (job)" onClick={onExtract}>
-            <ExtractIcon size={13} />
-          </Button>
-          <Button
-            variant="danger"
-            size="sm"
-            title="Stage removal"
-            onClick={onRemove}
-          >
-            <RemoveIcon size={13} />
-          </Button>
+          {onEdit && (
+            <Tooltip content="Edit this stream's metadata" align="end">
+              <Button size="sm" square onClick={onEdit}>
+                <EditIcon size={13} title="Edit metadata" />
+              </Button>
+            </Tooltip>
+          )}
+          {onExtract && (
+            <Tooltip content="Extract this stream to its own file" align="end">
+              <Button size="sm" square onClick={onExtract}>
+                <ExtractIcon size={13} title="Extract to file" />
+              </Button>
+            </Tooltip>
+          )}
+          {onRemove && (
+            <Tooltip content="Stage this stream for removal" align="end">
+              <Button variant="danger" size="sm" square onClick={onRemove}>
+                <RemoveIcon size={13} title="Stage removal" />
+              </Button>
+            </Tooltip>
+          )}
         </span>
       )}
     </div>

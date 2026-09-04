@@ -1,77 +1,126 @@
-import { clsx } from 'clsx';
+import { useState } from 'react';
 import type { FC } from 'react';
 
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
-import type { SubtitleCue } from '@renderer/shared/media';
+import { Select, type SelectOption } from '@renderer/components/ui/select';
+import { Tooltip } from '@renderer/components/ui/tooltip';
+import type {
+  AudioStreamDescriptor,
+  SubtitleCue,
+} from '@renderer/shared/media';
+import type { PlaybackClock } from '@renderer/shared/playback';
+import { CMD_OR_CONTROL_KEY_SYMBOL } from '@shared/constants';
 import type { Milliseconds } from '@shared/types';
-import { formatTimecode } from '@shared/utils/format';
+
+import { TimelineBody } from './timeline-body';
 
 /** Props for {@link Timeline}. */
 export type TimelineProps = {
   /** All cues of the edited subtitle; only those inside the window render. */
   cues: readonly SubtitleCue[];
-  /** Left edge of the visible time window. */
-  windowStart: Milliseconds;
+  /**
+   * The playback clock anchor: the strip interpolates it per animation
+   * frame, so the playhead (and the window following it) move smoothly
+   * while playing — see `renderer/shared/playback`.
+   */
+  clock: PlaybackClock;
+  /** Total media duration (bounds the window follow). */
+  duration: Milliseconds;
   /** Width of the visible time window. */
   windowDuration: Milliseconds;
-  /** Playback position, marked with a vertical line when inside the window. */
-  playhead?: Milliseconds;
   /** Index (into `cues`) of the selected cue block, if any. */
   selectedIndex?: number;
-  /** Label of the waveform source shown in the header (e.g. `audio #1 (jpn)`). */
-  waveformLabel?: string;
+  /**
+   * The audio streams offered as the waveform's source: the header shows a
+   * select over them (a single stream renders as a plain label instead; none
+   * hides the control and flattens the waveform strip).
+   */
+  audioStreams?: readonly AudioStreamDescriptor[];
+  /** Stream index of the waveform's audio source. */
+  selectedAudioIndex?: number;
+  /** Called with the stream index of the chosen waveform source. */
+  onSelectAudio?: (index: number) => void;
   /** Called with the cue index when a block is clicked. */
   onSelectCue?: (index: number) => void;
+  /**
+   * Called with a cue's new times while its block is dragged: the body moves
+   * the whole cue (duration preserved), the left/right edge edits start/end
+   * (the other bound preserved). Omit to disable drag-editing.
+   */
+  onChangeCue?: (index: number, cue: SubtitleCue) => void;
+  /** Called with the timestamp under the pointer while clicking or dragging the ruler (seek/scrub). */
+  onSeek?: (position: Milliseconds) => void;
   /** Called by the header's zoom-in (narrower window) button. */
   onZoomIn?: () => void;
   /** Called by the header's zoom-out (wider window) button. */
   onZoomOut?: () => void;
+  /**
+   * Called with a window-duration multiplier while ⌘/Ctrl-scrolling (or
+   * pinching) the strip: `< 1` narrows (zooms in), `> 1` widens (zooms
+   * out). The caller clamps and applies it — omit to disable the gesture.
+   */
+  onZoomBy?: (factor: number) => void;
 };
 
-/** Milliseconds between ruler ticks: aim for a readable ~6 ticks per window. */
-function tickStep(windowDuration: Milliseconds): Milliseconds {
-  const steps = [1000, 2000, 5000, 10_000, 30_000, 60_000];
-  return steps.find((step) => windowDuration / step <= 8) ?? 120_000;
+/** The waveform-source label for one audio stream (`audio #1 (jpn)`). */
+function audioSourceLabel(stream: AudioStreamDescriptor): string {
+  return `audio #${stream.index}${stream.language ? ` (${stream.language})` : ''}`;
 }
 
 /**
  * The Timeline panel: each cue is a block positioned over time, selection
- * stays in sync with the cue table, and a playhead marks the playback
- * position. Presentational only — block drag-editing (start/end/move) arrives
- * with the subtitle-editing actions; the waveform is a placeholder strip.
+ * stays in sync with the cue table, and a live playhead marks the playback
+ * position. The window follows the playhead (kept at ~35% — the strip in
+ * `TimelineBody` derives both per animation frame) until the user
+ * wheel/trackpad-scrolls the strip, which pans the window freely (the
+ * playhead may leave the view) — the header's Center button brings it back
+ * and resumes the follow; with ⌘/Ctrl held (or pinching) the scroll zooms
+ * continuously instead. Blocks are drag-editable when `onChangeCue` is
+ * provided, and the waveform strip renders from the audio stream picked in
+ * the header (a placeholder shape until real peaks exist).
  *
  * @param props - {@link TimelineProps}.
  * @returns The rendered panel.
  */
 export const Timeline: FC<TimelineProps> = ({
   cues,
-  windowStart,
+  clock,
+  duration,
   windowDuration,
-  playhead,
   selectedIndex,
-  waveformLabel,
+  audioStreams = [],
+  selectedAudioIndex,
+  onSelectAudio,
   onSelectCue,
+  onChangeCue,
+  onSeek,
   onZoomIn,
   onZoomOut,
+  onZoomBy,
 }) => {
-  /** Horizontal position of a timestamp as a fraction of the window (0–1). */
-  const fraction = (time: Milliseconds): number =>
-    (time - windowStart) / windowDuration;
+  /**
+   * Center of the window while the user wheel-panned away from the playhead;
+   * `undefined` = follow the playhead. Component state on purpose: WHERE the
+   * user is looking is as ephemeral as a scroll position (zoom, by contrast,
+   * lives in the state layer) — see `useTimeline` in
+   * `state/subtitle-editing.ts`.
+   */
+  const [panCenter, setPanCenter] = useState<Milliseconds>();
 
-  const step = tickStep(windowDuration);
-  const firstTick = Math.ceil(windowStart / step) * step;
-  const ticks: Milliseconds[] = [];
-  for (
-    let tick = firstTick;
-    tick <= windowStart + windowDuration;
-    tick += step
-  ) {
-    ticks.push(tick);
-  }
+  /** Pans the window to a new center, kept inside the media's range. */
+  const pan = (center: Milliseconds): void => {
+    const half = windowDuration / 2;
+    setPanCenter(
+      Math.min(Math.max(half, center), Math.max(half, duration - half))
+    );
+  };
 
-  const playheadFraction =
-    playhead !== undefined ? fraction(playhead) : undefined;
+  const soleAudio = audioStreams.length === 1 ? audioStreams[0] : undefined;
+  const audioOptions: SelectOption[] = audioStreams.map((stream) => ({
+    value: String(stream.index),
+    label: audioSourceLabel(stream),
+  }));
 
   return (
     <Card
@@ -79,79 +128,72 @@ export const Timeline: FC<TimelineProps> = ({
       flush
       actions={
         <>
-          <span className="text-[11px] text-ink-soft">zoom</span>
-          <Button size="sm" title="Zoom out (wider window)" onClick={onZoomOut}>
-            −
-          </Button>
-          <Button
-            size="sm"
-            title="Zoom in (narrower window)"
-            onClick={onZoomIn}
+          <Tooltip
+            content={
+              panCenter === undefined
+                ? 'The window is following the playhead — scroll the strip to pan away'
+                : 'Bring the window back to the playhead (resumes following it)'
+            }
           >
-            +
-          </Button>
-          {waveformLabel && (
-            <span className="text-[11px] text-ink-soft">
-              waveform: {waveformLabel}
-            </span>
+            <Button
+              size="sm"
+              disabled={panCenter === undefined}
+              onClick={() => setPanCenter(undefined)}
+            >
+              Center
+            </Button>
+          </Tooltip>
+          <span className="text-[11px] text-ink-soft">zoom</span>
+          <Tooltip
+            content={`Zoom out (wider window) — or scroll the strip holding ${CMD_OR_CONTROL_KEY_SYMBOL}`}
+          >
+            <Button size="sm" onClick={onZoomOut}>
+              −
+            </Button>
+          </Tooltip>
+          <Tooltip
+            content={`Zoom in (narrower window) — or scroll the strip holding ${CMD_OR_CONTROL_KEY_SYMBOL}`}
+          >
+            <Button size="sm" onClick={onZoomIn}>
+              +
+            </Button>
+          </Tooltip>
+          {audioStreams.length > 0 && (
+            <label className="flex items-center gap-1.5 text-[11px] text-ink-soft">
+              waveform:
+              {soleAudio ? (
+                <span>{audioSourceLabel(soleAudio)}</span>
+              ) : (
+                <Select
+                  size="sm"
+                  options={audioOptions}
+                  value={
+                    selectedAudioIndex !== undefined
+                      ? String(selectedAudioIndex)
+                      : null
+                  }
+                  onChange={(value) => onSelectAudio?.(Number(value))}
+                />
+              )}
+            </label>
           )}
         </>
       }
     >
-      <div className="relative h-24 overflow-hidden select-none">
-        {/* ruler */}
-        <div className="absolute inset-x-0 top-0 h-4 border-b border-line-soft">
-          {ticks.map((tick) => (
-            <span
-              key={tick}
-              style={{ left: `${fraction(tick) * 100}%` }}
-              className="absolute top-0 border-l border-line pl-1 font-mono text-[9px] whitespace-nowrap text-ink-soft"
-            >
-              {formatTimecode(tick)}
-            </span>
-          ))}
-        </div>
-        {/* waveform placeholder */}
-        <div className="absolute inset-x-0 top-4 bottom-9 bg-line-soft/40" />
-        {/* cue blocks */}
-        <div className="absolute inset-x-0 bottom-1 h-7">
-          {cues.map((cue, index) => {
-            const left = fraction(cue.start);
-            const right = fraction(cue.end);
-            if (right < 0 || left > 1) {
-              return null;
-            }
-            return (
-              <button
-                key={index}
-                type="button"
-                onClick={() => onSelectCue?.(index)}
-                style={{
-                  left: `${Math.max(0, left) * 100}%`,
-                  width: `${(Math.min(1, right) - Math.max(0, left)) * 100}%`,
-                }}
-                className={clsx(
-                  'absolute inset-y-0 overflow-hidden rounded border px-1 text-left text-[10px] whitespace-nowrap',
-                  index === selectedIndex
-                    ? 'border-accent bg-accent text-white'
-                    : 'border-accent bg-accent-soft text-ink hover:brightness-105'
-                )}
-              >
-                {cue.text}
-              </button>
-            );
-          })}
-        </div>
-        {/* playhead */}
-        {playheadFraction !== undefined &&
-          playheadFraction >= 0 &&
-          playheadFraction <= 1 && (
-            <div
-              style={{ left: `${playheadFraction * 100}%` }}
-              className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-danger"
-            />
-          )}
-      </div>
+      <TimelineBody
+        cues={cues}
+        clock={clock}
+        duration={duration}
+        windowDuration={windowDuration}
+        panCenter={panCenter}
+        selectedIndex={selectedIndex}
+        waveformSeed={selectedAudioIndex ?? soleAudio?.index}
+        onPan={pan}
+        onZoomBy={onZoomBy}
+        onSelectCue={onSelectCue}
+        onChangeCue={onChangeCue}
+        onSeek={onSeek}
+      />
     </Card>
   );
 };

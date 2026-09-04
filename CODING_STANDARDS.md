@@ -129,6 +129,51 @@ type, arrow) regardless of whether the component takes props, is generic, or ret
 `null` conditionally, and keeps the component's type declaration next to its name instead
 of trailing after the parameter list.
 
+### No native `title` tooltips — wrap the trigger in `ui/tooltip`
+
+User-facing hints never use the native `title` attribute (unstyled, delayed, invisible to
+touch/keyboard, and not theme-aware): wrap the trigger in `ui/tooltip` — or use
+`ui/tooltip-icon` when the hint annotates a label/heading rather than a control.
+`ui/button` deliberately has no `title` prop; an icon-only button gets its accessible
+NAME through its `ariaLabel` prop (a tooltip is a hover-only description, not a name).
+
+```tsx
+// Bad
+<Button size="sm" title="Zoom out (wider window)" onClick={onZoomOut}>−</Button>
+
+// Good
+<Tooltip content="Zoom out (wider window)">
+  <Button size="sm" onClick={onZoomOut}>−</Button>
+</Tooltip>
+```
+
+## UI copy
+
+### The command modifier key renders via `CMD_OR_CONTROL_KEY_SYMBOL`
+
+Any UI copy that shows the platform's command modifier — tooltips, shortcut
+hints, story helper text — interpolates `CMD_OR_CONTROL_KEY_SYMBOL` from
+[src/shared/constants.ts](src/shared/constants.ts) instead of hardcoding one
+platform's key or listing both (`⌘/Ctrl`):
+
+```tsx
+// Bad
+<Tooltip content="Zoom in — or Ctrl/⌘-scroll the strip">
+
+// Good
+<Tooltip content={`Zoom in — or scroll the strip holding ${CMD_OR_CONTROL_KEY_SYMBOL}`}>
+```
+
+The constant resolves once at module load (`⌘` on macOS, `Ctrl` elsewhere —
+the OS cannot change under a running app), so every hint shows exactly the
+key the user's keyboard has. TSDoc and comments may still spell out both
+modifiers when documenting cross-platform behavior (`event.metaKey ||
+event.ctrlKey`).
+
+Related caution: don't write hints that read as `Ctrl`/`⌘` + `-`/`+` key
+chords — those are Chromium's native whole-window zoom accelerators, not
+app shortcuts; phrase gesture hints unambiguously ("scroll … holding ⌘").
+
 ## Comments / TSDoc
 
 Every exported function, React component, hook, and utility carries a TSDoc block

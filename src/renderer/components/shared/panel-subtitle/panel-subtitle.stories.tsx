@@ -33,13 +33,26 @@ const SAMPLE_CUES: readonly SubtitleCue[] = [
   { start: 275_000, end: 278_700, text: 'It is coming from the basement.' },
 ];
 
+/**
+ * The sample cues cycled into a longer list, so the cue table SCROLLS while
+ * the details strip stays pinned below it.
+ */
+const MANY_CUES: readonly SubtitleCue[] = Array.from({ length: 6 }).flatMap(
+  (_, cycle) =>
+    SAMPLE_CUES.map((cue) => ({
+      ...cue,
+      start: cue.start + cycle * 30_000,
+      end: cue.end + cycle * 30_000,
+    }))
+);
+
 const InteractivePanel: FC = () => {
-  const [cues, setCues] = useState(SAMPLE_CUES);
+  const [cues, setCues] = useState(MANY_CUES);
   const [selected, setSelected] = useState<number | undefined>(2);
   const [search, setSearch] = useState('');
 
   return (
-    <div className="h-96 max-w-3xl">
+    <div className="grid h-96 max-w-3xl">
       <PanelSubtitle
         stream={STREAM}
         cues={cues}
@@ -74,7 +87,7 @@ export const Interactive: Story = {
 export const NothingSelected: Story = {
   args: { stream: STREAM, cues: SAMPLE_CUES },
   render: (args) => (
-    <div className="h-80 max-w-3xl">
+    <div className="grid h-80 max-w-3xl">
       <PanelSubtitle {...args} />
     </div>
   ),

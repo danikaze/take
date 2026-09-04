@@ -93,6 +93,8 @@ export const AppNavBar: FC<AppNavBarProps> = ({
   };
 
   return (
+    // w-19 (76px) is mirrored by NAV_RAIL_WIDTH in @shared/constants — the
+    // window's minWidth derives from it; change both together.
     <nav
       aria-label="Screens"
       className="flex w-19 flex-col gap-0.5 border-r border-line bg-panel py-2"

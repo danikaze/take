@@ -27,18 +27,21 @@ const StreamFilters: FC = () => {
       </FilterChip>
       <FilterChip
         selected={filter === 'video'}
+        tone="accent"
         onClick={() => setFilter('video')}
       >
         <VideoStreamIcon size={14} />
       </FilterChip>
       <FilterChip
         selected={filter === 'audio'}
+        tone="ok"
         onClick={() => setFilter('audio')}
       >
         <AudioStreamIcon size={14} />
       </FilterChip>
       <FilterChip
         selected={filter === 'subtitle'}
+        tone="warn"
         onClick={() => setFilter('subtitle')}
       >
         <SubtitleStreamIcon size={14} />
@@ -50,4 +53,22 @@ const StreamFilters: FC = () => {
 export const StreamTypeFilters: Story = {
   args: { children: 'All' },
   render: () => <StreamFilters />,
+};
+
+export const Tones: Story = {
+  args: { children: 'All', selected: true },
+  render: () => (
+    <div className="flex gap-1.5">
+      <FilterChip selected>accent</FilterChip>
+      <FilterChip selected tone="ok">
+        ok
+      </FilterChip>
+      <FilterChip selected tone="warn">
+        warn
+      </FilterChip>
+      <FilterChip selected tone="danger">
+        danger
+      </FilterChip>
+    </div>
+  ),
 };

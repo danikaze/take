@@ -19,7 +19,10 @@ export type CardProps = {
 
 /**
  * The base container for panels, job cards, and settings groups. Renders a
- * header row only when `title`, `subtitle`, or `actions` is provided.
+ * header row only when `title`, `subtitle`, or `actions` is provided. The
+ * body is a vertical flex column filling the card below the header, so a
+ * height-constrained card can pin a footer strip (`flex-none`) and give the
+ * rest to a scrolling list (`min-h-0 flex-1 overflow-auto`).
  *
  * @param props - {@link CardProps}.
  * @returns The rendered card section.
@@ -67,7 +70,9 @@ export const Card: FC<CardProps> = ({
           )}
         </header>
       )}
-      <div className={clsx('min-h-0 flex-1', !flush && 'p-3')}>{children}</div>
+      <div className={clsx('flex min-h-0 flex-1 flex-col', !flush && 'p-3')}>
+        {children}
+      </div>
     </section>
   );
 };

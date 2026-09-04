@@ -10,3 +10,4 @@ export { formatResolution } from './private/format-resolution';
 export { formatSampleRate } from './private/format-sample-rate';
 export { formatSecondsBrief } from './private/format-seconds-brief';
 export { formatTimecode } from './private/format-timecode';
+export { parseTimecode } from './private/parse-timecode';

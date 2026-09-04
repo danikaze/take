@@ -27,7 +27,7 @@ subtitle synchronization (global delay, per-line time/duration edits).
 2. ✅ Code guidelines: owner-provided lint rules + git hooks via **husky** and
    **lint-staged** (pre-commit: prettier + typecheck + lint · pre-push: unit
    tests) — see "Git hooks" below.
-3. 🔄 Mock UI (in progress). The UX blueprint is **approved**: `docs/ui-wireframe.html`
+3. ✅ Mock UI (done). The UX blueprint is **approved**: `docs/ui-wireframe.html`
    (interactive wireframe, v4) — treat it as the reference for screens, panels, and flows.
    - 3.1 ✅ Storybook installed (`npm run storybook`) — the `components/ui` library is
      browsable/testable there; theme toolbar switches light/dark.
@@ -38,7 +38,25 @@ subtitle synchronization (global delay, per-line time/duration edits).
      `panel-streams`), the preview (`panel-video`: track selects, overlay,
      transport), the subtitle editing set (`cue-table` — rows carry full-list
      indices so filtered views keep numbering — `timeline`, `panel-subtitle`;
-     cue TEXT editing only, time editing arrives with the sync action),
+     the details strip `subtitle-details` edits the selected cue's text AND
+     times — start/end via `ui/timecode-input`, duration in seconds moving the end
+     (owner-requested deviation: the wireframe derived it); the timeline is
+     wheel/trackpad-pannable — panning only moves the visible window, never
+     playback, detaching the window from the playhead follow until the
+     header's Center button reattaches it (pan state is component-local; the
+     playhead may leave the view), and ⌘/Ctrl+scroll (or a pinch, which
+     Chromium reports as ctrl+wheel) zooms continuously instead, anchored
+     like the zoom buttons (playhead while following, window center while
+     panned) through the state's `zoomBy(factor)` (the buttons are
+     `zoomBy(0.5)`/`zoomBy(2)`) — its blocks drag-edit cues per the
+     wireframe (body = move preserving duration, edge handles = start/end
+     preserving the other bound; 10 ms snap, 200 ms minimum; dragging also
+     selects, so table + details strip track it live), and its waveform
+     strip is a deterministic per-stream placeholder (`--color-wave` token;
+     real peaks arrive with steps 4/5) for the audio picked in the header's
+     waveform select — shared with the preview's Audio select, label-only
+     when the file has a single audio stream; the sync ACTION is still to
+     come),
      `job-card` (factory shell + per-type bodies in its `private/`), and
      `settings-group` + `settings-row`.
    - 3.4 ✅ Domain data types (`FileDescriptor`, `StreamDescriptor`,
@@ -104,9 +122,23 @@ subtitle synchronization (global delay, per-line time/duration edits).
      e2e clears the done mock job (asserting the failed one survives), then
      drives the failed job through Retry → running → done and dismisses it
      down to the empty state.
-   - Next (finishes step 3): fill the workspace screen IN ITS OWN COMMIT,
-     consuming the state hooks — empty/drop state, layout presets, the
-     `Actions ▾` slot.
+   - 3.9 ✅ Workspace screen (finishes step 3): the drop-zone empty state
+     (the WHOLE area clicks/drops — mock: both load the demo file; the
+     wireframe's "Recent files" list stays out until that feature exists),
+     the loaded state as a CSS grid switched by the toolbar's layout presets
+     (`useLayoutPreset`; auto-placement + a spanning timeline row, no named
+     areas), and one screen-private wiring component per panel
+     (`workspace-preview/-streams/-subtitles/-timeline`) so each subscribes
+     only to its own state slice — playback ticks re-render the preview and
+     timeline, never the grid. The `Actions ▾` slot is reserved as a
+     disabled button (tooltip explains) until the first multi-input action
+     lands (step 6). `StreamListItem`/`PanelStreams` now gate row actions on
+     their callback props (the JobCard policy) — "Edit metadata" stays
+     hidden until metadata editing exists — and `state/workspace.ts`'s
+     `StreamFilter` was corrected to a TRUE mirror of `panel-streams`'
+     (attachments have no chip; `all` is the only view revealing them). The
+     e2e covers drop-zone load → subtitle-select auto-layout-switch → preset
+     swap → "+ Add" staging (status bar) → close-file cleanup.
 4. ⏳ Bundle `ffmpeg`/`ffprobe` binaries per platform (extraResources), invoked from main
 5. ⏳ Real application API (jobs) callable from the renderer
 6. ⏳ Implement real actions
@@ -235,9 +267,14 @@ src/
                   holds the domain DATA types — media/ (FileDescriptor,
                   StreamDescriptor, SubtitleCue, …) and jobs/ (Job union,
                   JobStatus) — the mock stand-ins that graduate into the real
-                  API contract (src/shared) in step 5. Renderer-only helpers
-                  belong here too; environment-agnostic pure helpers still go
-                  to src/shared/utils.
+                  API contract (src/shared) in step 5 — plus playback/ (the
+                  PlaybackClock anchor + its per-animation-frame
+                  interpolation hook, see "State management") and caret/ (the
+                  caret-restore hook behind the stepping inputs' ↑/↓ —
+                  controlled value replacement kicks the caret to the end,
+                  the hook puts it back after the render). Renderer-only
+                  helpers belong here too; environment-agnostic pure helpers
+                  still go to src/shared/utils.
     state/        jotai atoms + the custom hooks wrapping them (one file per
                   domain + private/ for fixtures, factories, and the mock
                   runners) — see "State management"
@@ -360,8 +397,12 @@ src/renderer/
              e.g. button, checkbox, radio-button, select (headless-ui Listbox), input,
              number-input (numeric input over `input` with declarative min/max/step
              validation — only valid values commit through `onChange` — and
-             native-like ↑/↓ stepping: ⇧ coarse ×10, ⌥ fine ×0.1, grid-snapped
+             native-like ↑/↓ stepping: ⇧ coarse ×10, ⌥ fine ×0.1, ⌘/Ctrl ×100, grid-snapped
              when a `step` is declared),
+             timecode-input (`hh:mm:ss.mmm` input over `input` — lenient parsing
+             (`4:21`, comma fractions) committing only in-bounds values, and ↑/↓
+             stepping of the unit UNDER THE CARET with number-input's modifiers,
+             the caret kept in place),
              textarea, tooltip, tooltip-icon (THE standard way to attach a note to a
              label/heading: small glyph + popup, `<TooltipIcon>note</TooltipIcon>`),
              modal, card, tag, code, kbd, execution-log, progress-bar,
@@ -455,10 +496,27 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   staged marks from the active jobs. Run-to-done or Discard on the Jobs
   screen clears the marks automatically — nothing to keep in sync.
 - **Unapplied cue edits are an overlay, not a mutated copy (decided).**
-  `cueEditsAtom` holds, per stream, a global offset + per-cue text overrides;
+  `cueEditsAtom` holds, per stream, a global offset, per-cue text overrides,
+  and per-cue time shifts (kept RELATIVE to pristine ⊕ offset, so a later
+  offset nudge still moves time-edited cues with the rest of the stream);
   the edited cue list derives as pristine ⊕ overlay, so the diff IS the
-  state. "Save as stream" converts the overlay into a pending add-stream job
-  (work-in-progress becomes a declared intent owned by the jobs domain).
+  state. The Subtitles panel's "Save" converts the overlay into a pending
+  add-stream job (work-in-progress becomes a declared intent owned by the
+  jobs domain; the decided END state is updating the edited stream through
+  one reusable job — see "Known TODOs").
+- **Playback position is a clock anchor, not a ticking number (decided).**
+  `state/workspace.ts` anchors a `PlaybackClock`
+  (`src/renderer/shared/playback`): a position plus a `performance.now()`
+  stamp while playing, replaced only on play/pause/seek — nothing ticks or
+  polls. Everything that shows time (the transport's timecode and seek bar,
+  the timeline strip, the subtitle overlay's current cue) interpolates the
+  clock per animation frame via `usePlaybackPosition`, called in the
+  SMALLEST component that renders the moving value — so cue boundaries are
+  frame-exact. End of media is a one-shot timer at the known remaining time
+  (rescheduled on every re-anchor); firing it pauses, which re-anchors the
+  clock and thereby stops the rAF loops. The real `<video>` element
+  (step 5) slots into the same shape: its timing events re-anchor the
+  clock.
 - Why jotai over React context: job progress events arrive over IPC several times per
   second; context would re-render every consumer under the provider, while per-job atoms
   (`atomFamily(jobId)` derived from the list) re-render only the affected card. IPC event
@@ -492,6 +550,23 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   by components and state alike); only view-state unions get mirrored, and
   the state side mirrors the component (`state/workspace.ts`'s `StreamFilter`
   mirrors `panel-streams`', `WorkspaceStreamItem` mirrors `PanelStreamsItem`).
+
+### Minimum sizes (content-driven)
+
+- Every Workspace panel's minimum width is its card header's CONTENT: the
+  title plus the action buttons, which must never clip or hide — everything
+  below a header may shrink or truncate instead (e.g. a stream row's title
+  ellipsizes). The measured values live in `PANEL_MIN_WIDTHS`
+  (`src/shared/constants.ts`, docs there say how to re-measure) and are the
+  workspace grid's `minmax()` column minimums. When a preset's minimums
+  exceed the window (e.g. `all` in a narrow window), the grid scrolls
+  horizontally rather than hiding anything.
+- The app window's `minWidth` (`WINDOW_MIN_WIDTH`, same file, asserted by
+  the e2e) derives from them: the nav rail (`NAV_RAIL_WIDTH`, mirroring
+  `app-nav-bar`'s `w-19`) + the narrowest usable arrangement — the
+  video + streams preset at its panel minimums — + the grid's padding/gaps.
+  `minHeight` (`WINDOW_MIN_HEIGHT`) has no content driver (panels scroll
+  vertically) and simply keeps a 3/4 proportion of that minimum width.
 
 ## Product principles (apply to all future actions)
 
@@ -604,6 +679,31 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
 ## Known TODOs / deferred decisions
 
 - App icons + macOS entitlements (`build/` buildResources dir) — before first real release.
+- **Subtitles "Save" = update the edited stream, through ONE reusable job
+  (decided intent, lands with the real jobs backend, steps 5/6).** The panel's
+  primary button is labeled `Save` and MEANS "save my edits into the stream
+  being edited" — NOT "add a new stream". (A `Save` + `▽` dropdown split with a
+  separate "Save as new stream" entry was considered and dropped for now — the
+  new-stream variant's usefulness is unclear.) Today's mock still stages an
+  add-stream job (`saveCuesAsStream`); when the real actions land:
+  - Repeated saves of the same stream RE-USE the already-queued job, which
+    always runs with the LATEST version of the edits — one ffmpeg run however
+    often `Save` was clicked, never one job per click.
+  - Saving while such a job is already queued shows an informative dialog,
+    copy along these lines: _“There's already one job queued to update the
+    media stream for the Subtitle "English". Saving it again will not create a
+    new job, but instead the existing job will use the latest version of the
+    edited Subtitle.”_ with a "Don't show this dialog again" checkbox (scope —
+    this session vs. forever — to decide when implemented).
+  - That dialog queues a new generic `components/ui` **`dialog`** component:
+    an icon (e.g. `info`), a title, a body, and the action buttons passed as
+    props so they render consistently (`Accept`, `Cancel`, …) — API to define
+    when implemented (likely composing the existing `ui/modal`).
+- **Unapplied-changes confirmation on open/close** (wireframe note 4): closing or
+  re-loading a file while `hasStagedChanges` (streams panel) or `hasUnsavedEdits`
+  (cue editor) is true should confirm first (`ui/modal` exists for it). Do it when
+  the real file dialogs land (step 5) — today's demo load/close just resets, and
+  `closeFile` already discards the staged jobs.
 - ffmpeg build variant (GPL full-codec vs LGPL) and per-platform binary sourcing — step 4.
 - CI workflow (lint + typecheck + test on push) — once a remote exists.
 - Runtime validation of IPC payloads (e.g. zod) — before real file operations.

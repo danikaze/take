@@ -2,6 +2,8 @@ import { join } from 'node:path';
 
 import { app, shell, BrowserWindow } from 'electron';
 
+import { WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from '@shared/constants';
+
 import { registerAppApi } from './api';
 
 /** Dev-only IPC inspector (adds a "Devtron" tab to DevTools). Never loaded in packaged builds. */
@@ -14,6 +16,11 @@ function createWindow(): void {
   const mainWindow = new BrowserWindow({
     width: 1024,
     height: 720,
+    // Derived from the panels' content-driven minimums (see constants.ts):
+    // below this, even the narrowest workspace layout would clip buttons.
+    // The height keeps a 3/4 proportion of that minimum.
+    minWidth: WINDOW_MIN_WIDTH,
+    minHeight: WINDOW_MIN_HEIGHT,
     show: false,
     autoHideMenuBar: true,
     webPreferences: {

@@ -18,12 +18,22 @@ export type ButtonProps = {
   variant?: ButtonVariant;
   /** Size preset. `md` (default) for regular use, `sm` for dense toolbars. */
   size?: ButtonSize;
+  /**
+   * Square (1:1) rendering for icon-only buttons: equal padding on all sides
+   * replaces the size preset's wide horizontal padding. Content should be a
+   * single icon (give the button its accessible name via `ariaLabel`).
+   */
+  square?: boolean;
   /** Native button type. Defaults to `button` (never submits forms by accident). */
   type?: 'button' | 'submit';
   /** Disables interaction and dims the button. */
   disabled?: boolean;
-  /** Native tooltip text. Prefer the `Tooltip` component for user-facing hints. */
-  title?: string;
+  /**
+   * Accessible name for buttons whose content doesn't provide one (icon-only
+   * buttons). No native `title` here on purpose: user-facing hints wrap the
+   * button in `ui/tooltip` instead.
+   */
+  ariaLabel?: string;
   /** Extra classes merged after the built-in ones. */
   className?: string;
   /** Click handler. */
@@ -46,6 +56,12 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
   md: 'gap-1.5 px-3 py-1.5 text-sm',
 };
 
+/** {@link SIZE_CLASSES} for `square` buttons: equal padding on all sides. */
+const SQUARE_SIZE_CLASSES: Record<ButtonSize, string> = {
+  sm: 'p-1 text-xs',
+  md: 'p-2 text-sm',
+};
+
 /**
  * The standard action button (headless-ui `Button` under the hood, so
  * hover/active/focus/disabled states come from `data-*` attributes).
@@ -62,9 +78,10 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
 export const Button: FC<ButtonProps> = ({
   variant = 'secondary',
   size = 'md',
+  square,
   type = 'button',
   disabled,
-  title,
+  ariaLabel,
   className,
   onClick,
   children,
@@ -73,14 +90,14 @@ export const Button: FC<ButtonProps> = ({
     <HeadlessButton
       type={type}
       disabled={disabled}
-      title={title}
+      aria-label={ariaLabel}
       onClick={onClick}
       className={clsx(
         'inline-flex items-center justify-center rounded-md border font-medium whitespace-nowrap',
         'focus:outline-none data-focus:ring-2 data-focus:ring-accent/50',
         'data-disabled:cursor-not-allowed data-disabled:opacity-40',
         VARIANT_CLASSES[variant],
-        SIZE_CLASSES[size],
+        square ? SQUARE_SIZE_CLASSES[size] : SIZE_CLASSES[size],
         className
       )}
     >

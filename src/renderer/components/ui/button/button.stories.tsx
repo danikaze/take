@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { ExtractIcon, RemoveIcon } from '@renderer/components/ui/icons';
+
 import { Button } from './index';
 
 const meta = {
@@ -29,6 +31,27 @@ export const SmallDisabled: Story = {
     disabled: true,
     children: 'Stage addition',
   },
+};
+
+export const SquareIconButtons: Story = {
+  args: {
+    size: 'sm',
+    square: true,
+    children: <ExtractIcon size={13} title="Extract to file" />,
+  },
+  render: () => (
+    <div className="flex items-center gap-2">
+      <Button size="sm" square>
+        <ExtractIcon size={13} title="Extract to file" />
+      </Button>
+      <Button variant="danger" size="sm" square>
+        <RemoveIcon size={13} title="Stage removal" />
+      </Button>
+      <Button square>
+        <ExtractIcon title="Extract to file" />
+      </Button>
+    </div>
+  ),
 };
 
 export const AllVariants: Story = {

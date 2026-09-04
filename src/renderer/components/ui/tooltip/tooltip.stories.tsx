@@ -38,16 +38,52 @@ export const OnFilterChip: Story = {
   ),
 };
 
-export const AlignedStart: Story = {
+export const EscapesClippingParent: Story = {
   args: { content: '', children: null },
   render: () => (
-    <div className="p-10">
-      <Tooltip
-        content="A start-aligned bubble grows rightward — it can't clip against a container edge on its left"
-        align="start"
-      >
-        <Button size="sm">Near a left edge</Button>
-      </Tooltip>
+    <div className="p-16">
+      {/* overflow-hidden + isolate would clip/cover a bubble positioned
+          inside the trigger's own hierarchy (the pre-portal bug: row-action
+          tooltips rendered behind the streams panel's header). The bubble
+          must render COMPLETE, above this box's border. */}
+      <div className="isolate flex h-12 max-w-md items-center gap-3 overflow-hidden rounded-lg border border-line bg-panel px-3">
+        <span className="text-xs text-ink-soft">
+          overflow-hidden, isolated parent
+        </span>
+        <Tooltip content="Body-level portal — this parent can neither clip nor cover me">
+          <Button size="sm">Hover me</Button>
+        </Tooltip>
+      </div>
+    </div>
+  ),
+};
+
+/** Every side × align combination, so each arrow position can be tested. */
+const PLACEMENTS = [
+  { side: 'top', align: 'start' },
+  { side: 'top', align: 'center' },
+  { side: 'top', align: 'end' },
+  { side: 'bottom', align: 'start' },
+  { side: 'bottom', align: 'center' },
+  { side: 'bottom', align: 'end' },
+] as const;
+
+export const Alignment: Story = {
+  args: { content: '', children: null },
+  render: () => (
+    <div className="grid max-w-2xl grid-cols-3 justify-items-center gap-x-10 gap-y-16 p-24">
+      {PLACEMENTS.map(({ side, align }) => (
+        <Tooltip
+          key={`${side}-${align}`}
+          content={`side ${side} · align ${align}`}
+          side={side}
+          align={align}
+        >
+          <Button size="sm">
+            {side}-{align}
+          </Button>
+        </Tooltip>
+      ))}
     </div>
   ),
 };

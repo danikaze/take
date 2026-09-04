@@ -1,0 +1,59 @@
+import { clsx } from 'clsx';
+import type { DragEvent, FC } from 'react';
+
+import { OpenMediaIcon } from '@renderer/components/ui/icons';
+
+/** Props for {@link WorkspaceDropZone}. */
+export type WorkspaceDropZoneProps = {
+  /** Called by a click anywhere in the zone, or by dropping a file on it. */
+  onOpen: () => void;
+};
+
+/**
+ * The Workspace's empty state: the WHOLE area is the target — clicking
+ * anywhere (or dropping a file) opens media (wireframe note 4). Mock stage:
+ * both paths load the demo file; the real file dialog and dropped-file
+ * handling arrive with the jobs API (step 5). The wireframe's "Recent files"
+ * list stays out until that feature exists (the Settings/About policy).
+ *
+ * @param props - {@link WorkspaceDropZoneProps}.
+ * @returns The rendered drop zone.
+ */
+export const WorkspaceDropZone: FC<WorkspaceDropZoneProps> = ({ onOpen }) => {
+  /** Accepts the drop (the browser rejects it without `preventDefault`). */
+  const allowDrop = (event: DragEvent): void => {
+    event.preventDefault();
+  };
+
+  const handleDrop = (event: DragEvent): void => {
+    event.preventDefault();
+    onOpen();
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      onDragOver={allowDrop}
+      onDrop={handleDrop}
+      className={clsx(
+        'group m-2 flex flex-1 cursor-pointer items-center justify-center',
+        'rounded-xl border-2 border-dashed border-line',
+        'hover:border-accent hover:bg-accent/5'
+      )}
+    >
+      <span
+        className={clsx(
+          'flex max-w-95 flex-col items-center gap-2 p-4',
+          'text-center text-ink-soft group-hover:text-ink'
+        )}
+      >
+        <OpenMediaIcon size={34} />
+        <b>Drop a video here to start working</b>
+        <span className="text-sm">
+          — or click anywhere to open a file (.mp4, .mkv, …)
+        </span>
+      </span>
+    </button>
+  );
+};

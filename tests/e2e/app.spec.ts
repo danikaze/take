@@ -1,11 +1,15 @@
 import { _electron as electron, expect, test } from '@playwright/test';
 
 import type { AppApi } from '@shared/api';
+import { WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from '@shared/constants';
 
 /**
  * Launches the built app (run `npm run build` first) and verifies:
  * - the window boots and renders the app shell (top bar, nav rail, screen)
  * - the nav rail switches screens (navigation atom round-trip)
+ * - the Workspace loads the demo file from the drop zone, auto-switches the
+ *   layout when a subtitle stream is selected, swaps panels per preset,
+ *   stages an add-stream job, and cleans it up on close
  * - the Jobs screen lists the job cards and Retry drives the failed mock job
  *   through the runner lifecycle (failed → running → done)
  * - "Clear finished" sweeps only done jobs (failed ones stay) and Dismiss
@@ -17,6 +21,17 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   // Launch with the package root so Electron reads package.json (main entry + app version).
   const app = await electron.launch({ args: ['.'] });
   const window = await app.firstWindow();
+  // Deterministic layout: panel-swap assertions depend on the panels having
+  // room (crowded panel headers truncate their subtitles to zero width).
+  await window.setViewportSize({ width: 1280, height: 800 });
+
+  // The window can't be resized below the content-driven minimum (nav rail +
+  // the video+streams preset at its panel minimums — see constants.ts) and
+  // its 3/4-proportioned minimum height.
+  const minimumSize = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.getMinimumSize()
+  );
+  expect(minimumSize).toEqual([WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT]);
 
   // Shell boots with the Workspace screen active. The title arrives async
   // from appApi.app.getInfo() — its source of truth is electron-builder.yml's
@@ -24,7 +39,7 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   // "App identity & build info").
   await expect(window.getByText('Media Tool App')).toBeVisible();
   await expect(
-    window.getByRole('heading', { name: 'Workspace' })
+    window.getByText('Drop a video here to start working')
   ).toBeVisible();
 
   // Nav rail: switch to Jobs, then Settings. Scoped to the rail by its
@@ -93,6 +108,73 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
     window.getByRole('heading', { name: 'Media Tool App' })
   ).toBeVisible();
   await expect(window.getByText(/^v\d+\.\d+\.\d+/)).toBeVisible();
+
+  // Workspace: the drop zone loads the demo file into the default
+  // video + streams layout. Selecting a subtitle stream (row #3) targets the
+  // editor at it and auto-switches to the layout that shows it; the preset
+  // buttons swap panels back.
+  await navRail.getByRole('button', { name: 'Workspace' }).click();
+  await window.getByText('Drop a video here to start working').click();
+  await expect(window.getByRole('heading', { name: 'Preview' })).toBeVisible();
+  await expect(window.getByRole('heading', { name: 'Streams' })).toBeVisible();
+  await expect(window.getByRole('heading', { name: 'Subtitles' })).toHaveCount(
+    0
+  );
+  await window.getByText('#3', { exact: true }).click();
+  await expect(
+    window.getByRole('heading', { name: 'Subtitles' })
+  ).toBeVisible();
+  await expect(window.getByRole('heading', { name: 'Timeline' })).toBeVisible();
+  // The editor holds the jpn stream's cues (first() — the timeline block
+  // renders the same cue text as the table row).
+  await expect(window.getByText('ここはどこだ？').first()).toBeVisible();
+
+  // Cue details: clicking a row fills the editor strip, and ↑ on the Start
+  // timecode steps the unit under the caret (seconds at position 6) while
+  // the caret stays EXACTLY put — the padded format is fixed-width, so a
+  // step must not kick it to the end of the field or unit.
+  // The node tsconfig has no DOM lib, so type the input structurally.
+  type CaretInput = {
+    setSelectionRange(start: number, end: number): void;
+    selectionStart: number | null;
+  };
+  await window.getByRole('cell', { name: 'ここはどこだ？' }).click();
+  const startInput = window.getByLabel('Start');
+  await expect(startInput).toHaveValue('00:00:12.400');
+  await startInput.focus();
+  await startInput.evaluate((element) =>
+    (element as unknown as CaretInput).setSelectionRange(6, 6)
+  );
+  await window.keyboard.press('ArrowUp');
+  await expect(startInput).toHaveValue('00:00:13.400');
+  expect(
+    await startInput.evaluate(
+      (element) => (element as unknown as CaretInput).selectionStart
+    )
+  ).toBe(6);
+
+  await window.getByRole('button', { name: 'Video + Streams' }).click();
+  await expect(window.getByRole('heading', { name: 'Subtitles' })).toHaveCount(
+    0
+  );
+
+  // Buttons carry no native `title` — hints are `ui/tooltip` bubbles. The
+  // disabled "Actions ▾" button must still pop its bubble on hover (the
+  // tooltip listens on a wrapping span, not the inert button itself).
+  await window.getByRole('button', { name: 'Actions' }).hover();
+  await expect(window.getByRole('tooltip')).toBeVisible();
+
+  // Staging: "+ Add" enqueues a pending add-stream job that doubles as the
+  // panel's staged row; closing the file discards it again (no orphan jobs)
+  // and returns to the drop zone.
+  await window.getByRole('button', { name: 'Add' }).click();
+  await expect(window.getByText('staged', { exact: true })).toBeVisible();
+  await expect(window.getByText('1 job pending')).toBeVisible();
+  await window.getByRole('button', { name: 'Close file' }).click();
+  await expect(
+    window.getByText('Drop a video here to start working')
+  ).toBeVisible();
+  await expect(window.getByText('no background jobs')).toBeVisible();
 
   // app.ping(): round-trip through ipcMain.handle. The shell/About only call
   // app.getInfo, so drive ping through the preload bridge directly.

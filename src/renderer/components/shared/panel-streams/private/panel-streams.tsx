@@ -10,6 +10,7 @@ import {
   SubtitleStreamIcon,
   VideoStreamIcon,
 } from '@renderer/components/ui/icons';
+import { Tooltip } from '@renderer/components/ui/tooltip';
 import type {
   StreamDescriptor,
   StreamStagedState,
@@ -43,19 +44,39 @@ export type PanelStreamsProps = {
   onAddStream?: () => void;
   /** Called with the stream index when a row is clicked. */
   onSelectStream?: (index: number) => void;
-  /** Called with the stream index by a row's "edit metadata" action. */
+  /** Called with the stream index by a row's "edit metadata" action; omitted = the action is hidden on every row. */
   onEditStream?: (index: number) => void;
-  /** Called with the stream index by a row's "extract to file" action. */
+  /** Called with the stream index by a row's "extract to file" action; omitted = hidden. */
   onExtractStream?: (index: number) => void;
-  /** Called with the stream index by a row's "stage removal" action. */
+  /** Called with the stream index by a row's "stage removal" action; omitted = hidden. */
   onRemoveStream?: (index: number) => void;
 };
 
-/** The type-filter chips: filter value, icon, and tooltip. */
+/**
+ * The type-filter chips: filter value, icon, tooltip, and the chip's tone
+ * while the filter is enabled — the same color as the type's tag background
+ * on the rows (video=accent, audio=ok, subtitle=warn), so chip and rows read
+ * as one system; the icon stroke stays ink, like the selected "All" chip.
+ */
 const TYPE_FILTERS = [
-  { filter: 'video', Icon: VideoStreamIcon, title: 'Video streams' },
-  { filter: 'audio', Icon: AudioStreamIcon, title: 'Audio streams' },
-  { filter: 'subtitle', Icon: SubtitleStreamIcon, title: 'Subtitle streams' },
+  {
+    filter: 'video',
+    Icon: VideoStreamIcon,
+    title: 'Video streams',
+    tone: 'accent',
+  },
+  {
+    filter: 'audio',
+    Icon: AudioStreamIcon,
+    title: 'Audio streams',
+    tone: 'ok',
+  },
+  {
+    filter: 'subtitle',
+    Icon: SubtitleStreamIcon,
+    title: 'Subtitle streams',
+    tone: 'warn',
+  },
 ] as const;
 
 /**
@@ -94,14 +115,16 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
           >
             All
           </FilterChip>
-          {TYPE_FILTERS.map(({ filter: type, Icon, title }) => (
-            <FilterChip
-              key={type}
-              selected={filter === type}
-              onClick={() => onFilterChange?.(type)}
-            >
-              <Icon size={13} title={title} />
-            </FilterChip>
+          {TYPE_FILTERS.map(({ filter: type, Icon, title, tone }) => (
+            <Tooltip key={type} content={title} align="end">
+              <FilterChip
+                selected={filter === type}
+                tone={tone}
+                onClick={() => onFilterChange?.(type)}
+              >
+                <Icon size={13} title={title} />
+              </FilterChip>
+            </Tooltip>
           ))}
           <Button variant="primary" size="sm" onClick={onAddStream}>
             <AddIcon size={13} />
@@ -123,9 +146,17 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
               staged={staged}
               selected={stream.index === selectedIndex}
               onSelect={() => onSelectStream?.(stream.index)}
-              onEdit={() => onEditStream?.(stream.index)}
-              onExtract={() => onExtractStream?.(stream.index)}
-              onRemove={() => onRemoveStream?.(stream.index)}
+              onEdit={
+                onEditStream ? () => onEditStream(stream.index) : undefined
+              }
+              onExtract={
+                onExtractStream
+                  ? () => onExtractStream(stream.index)
+                  : undefined
+              }
+              onRemove={
+                onRemoveStream ? () => onRemoveStream(stream.index) : undefined
+              }
             />
           ))
         )}

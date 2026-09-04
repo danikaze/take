@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FC, KeyboardEvent } from 'react';
 
 import { Input } from '@renderer/components/ui/input';
+import { useCaretRestore } from '@renderer/shared/caret';
 
 /** Props for {@link NumberInput}. */
 export type NumberInputProps = {
@@ -51,12 +52,14 @@ function isOnStep(value: number, base: number, step: number): boolean {
 
 /**
  * The stepping multiplier of an arrow-key press: `⇧` steps coarse (×10),
- * `⌥`/`Alt` fine (×0.1), unmodified ×1.
+ * `⌥`/`Alt` fine (×0.1), `⌘`/`Ctrl` ×100 (Chrome's number-input scheme),
+ * unmodified ×1.
  *
  * @param event - The arrow-key event.
  * @returns The multiplier for this press.
  */
 function stepFactor(event: KeyboardEvent<HTMLInputElement>): number {
+  if (event.metaKey || event.ctrlKey) return 100;
   if (event.shiftKey) return 10;
   if (event.altKey) return 0.1;
   return 1;
@@ -65,10 +68,11 @@ function stepFactor(event: KeyboardEvent<HTMLInputElement>): number {
 /**
  * The value one `↑`/`↓` press away from `current`, honoring the bounds.
  * Without a declared `step`, the movement is `factor` itself (±1, ⇧ ±10,
- * ⌥ ±0.1). With one, the `step` grid stays the law so the result is always
- * valid: movements are whole grid units (⇧ = 10 units; a fine factor still
- * moves one full unit), and an off-grid draft first snaps to the grid in the
- * pressed direction — like the native input's stepping.
+ * ⌥ ±0.1, ⌘/Ctrl ±100). With one, the `step` grid stays the law so the
+ * result is always valid: movements are whole grid units (⇧ = 10 units,
+ * ⌘/Ctrl = 100; a fine factor still moves one full unit), and an off-grid
+ * draft first snaps to the grid in the pressed direction — like the native
+ * input's stepping.
  *
  * @param current - The value stepped from.
  * @param direction - `1` for `↑`, `-1` for `↓`.
@@ -145,8 +149,10 @@ function parseBoundedNumber(
  * the last committed value and marks the input invalid until corrected. A
  * `value` change from outside (another control writing the same state)
  * replaces the draft. `↑`/`↓` step the value like the native number input —
- * `⇧` coarse, `⌥` fine (see {@link stepFrom}) — always landing on a valid
- * value.
+ * `⇧` coarse (×10), `⌥` fine (×0.1), `⌘`/`Ctrl` ×100 (see
+ * {@link stepFrom}) — always landing on a valid value, with the caret kept
+ * on its digit place (its distance from the right edge) instead of being
+ * kicked to the end.
  *
  * @param props - {@link NumberInputProps}.
  * @returns The rendered input.
@@ -170,6 +176,7 @@ export const NumberInput: FC<NumberInputProps> = ({
   // The last value this input committed (or was seeded with): a `value`
   // prop that differs must come from outside, so it replaces the draft.
   const lastCommitted = useRef(value);
+  const restoreCaret = useCaretRestore();
 
   useEffect(() => {
     if (value === lastCommitted.current) return;
@@ -192,14 +199,25 @@ export const NumberInput: FC<NumberInputProps> = ({
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
     event.preventDefault();
+    const input = event.currentTarget;
     const typed = Number(text.trim());
     const current =
       text.trim() !== '' && Number.isFinite(typed) ? typed : value;
     const direction = event.key === 'ArrowUp' ? 1 : -1;
     const next = stepFrom(current, direction, stepFactor(event), bounds);
-    setText(String(next));
+    const nextText = String(next);
+    setText(nextText);
     lastCommitted.current = next;
     onChange(next);
+    // Keep the caret's distance from the RIGHT edge: a step changes digits
+    // on the left ("9.5" → "19.5"), so this keeps it on the same decimal
+    // place — and exactly in place when the text length doesn't change.
+    const caret = input.selectionStart ?? text.length;
+    const fromRight = text.length - caret;
+    restoreCaret(
+      input,
+      Math.min(nextText.length, Math.max(0, nextText.length - fromRight))
+    );
   };
 
   return (

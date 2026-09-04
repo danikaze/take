@@ -3,6 +3,7 @@ import type { FC } from 'react';
 import { Button } from '@renderer/components/ui/button';
 import { FileInfo } from '@renderer/components/ui/file-info';
 import { CloseIcon, OpenMediaIcon } from '@renderer/components/ui/icons';
+import { Tooltip } from '@renderer/components/ui/tooltip';
 import type { FileDescriptor } from '@renderer/shared/media';
 
 /** Props for {@link AppTopBar}. */
@@ -43,14 +44,16 @@ export const AppTopBar: FC<AppTopBarProps> = ({
       {file && (
         <span className="inline-flex items-center gap-2 rounded-md border border-dashed border-line px-2.5 py-0.5 text-xs">
           <FileInfo file={file} />
-          <Button
-            variant="ghost"
-            size="sm"
-            title="Close file"
-            onClick={onCloseFile}
-          >
-            <CloseIcon size={13} />
-          </Button>
+          <Tooltip content="Close file" side="bottom">
+            <Button
+              variant="ghost"
+              size="sm"
+              ariaLabel="Close file"
+              onClick={onCloseFile}
+            >
+              <CloseIcon size={13} />
+            </Button>
+          </Tooltip>
         </span>
       )}
       <span className="grow" />

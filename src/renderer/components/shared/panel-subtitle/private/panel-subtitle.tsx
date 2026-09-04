@@ -4,13 +4,14 @@ import { CueTable } from '@renderer/components/shared/cue-table';
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
 import { Input } from '@renderer/components/ui/input';
-import { Textarea } from '@renderer/components/ui/textarea';
+import { Tooltip } from '@renderer/components/ui/tooltip';
 import type {
   SubtitleCue,
   SubtitleStreamDescriptor,
 } from '@renderer/shared/media';
 import type { Milliseconds } from '@shared/types';
-import { formatSecondsBrief, formatTimecode } from '@shared/utils/format';
+
+import { SubtitleDetails } from './subtitle-details';
 
 /** How much the header's − / + buttons shift the cues by, per click. */
 const OFFSET_STEP: Milliseconds = 100;
@@ -31,21 +32,21 @@ export type PanelSubtitleProps = {
   onSearchChange?: (search: string) => void;
   /** Called with the cue index when a row is clicked. */
   onSelectCue?: (index: number) => void;
-  /** Called with the cue index and the updated cue when its text is edited. */
+  /** Called with the cue index and the updated cue on any edit (text/times). */
   onCueChange?: (index: number, cue: SubtitleCue) => void;
   /** Called with ±{@link OFFSET_STEP} by the header's − / + offset buttons. */
   onOffset?: (delta: Milliseconds) => void;
   /** Called by the "Export…" button. */
   onExport?: () => void;
-  /** Called by the "Save as stream" button (stages a new pending stream). */
+  /** Called by the "Save" button (stages the edits as a pending job). */
   onSaveAsStream?: () => void;
 };
 
 /**
- * The Subtitles panel of the Workspace screen: searchable cue table, global
- * offset nudges, export/save actions, and an editor strip for the selected
- * cue. Cue TEXT is editable here; time editing (and drag) arrives with the
- * subtitle-sync action, so the strip shows times read-only for now.
+ * The Subtitles panel of the Workspace screen: searchable cue table (the
+ * scrolling part), global offset nudges, export/save actions, and the
+ * always-visible editor strip pinned below the table — the selected cue's
+ * text, start, end, and duration, all editable (see `SubtitleDetails`).
  *
  * @param props - {@link PanelSubtitleProps}.
  * @returns The rendered panel.
@@ -92,70 +93,44 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
             className="w-28"
           />
           <span className="text-[11px] text-ink-soft">offset</span>
-          <Button
-            size="sm"
-            title="-100ms to all cues (or selection)"
-            onClick={() => onOffset?.(-OFFSET_STEP)}
-          >
-            −
-          </Button>
-          <Button
-            size="sm"
-            title="+100ms to all cues (or selection)"
-            onClick={() => onOffset?.(OFFSET_STEP)}
-          >
-            +
-          </Button>
+          <Tooltip content="-100ms to all cues (or selection)">
+            <Button size="sm" onClick={() => onOffset?.(-OFFSET_STEP)}>
+              −
+            </Button>
+          </Tooltip>
+          <Tooltip content="+100ms to all cues (or selection)">
+            <Button size="sm" onClick={() => onOffset?.(OFFSET_STEP)}>
+              +
+            </Button>
+          </Tooltip>
           <Button size="sm" onClick={onExport}>
             Export…
           </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            title="Stages the edited subtitle as a new stream (pending job)"
-            onClick={onSaveAsStream}
+          <Tooltip
+            align="end"
+            content="Saves the edited subtitle (staged as a pending job)"
           >
-            Save as stream
-          </Button>
+            <Button variant="primary" size="sm" onClick={onSaveAsStream}>
+              Save
+            </Button>
+          </Tooltip>
         </>
       }
     >
-      <div className="flex min-h-0 flex-1 flex-col">
-        <CueTable
-          items={visibleItems}
-          warnOverlaps={warnOverlaps}
-          selectedIndex={selectedIndex}
-          onSelectCue={(index) => onSelectCue?.(index)}
-        />
-        <div className="flex flex-none items-start gap-2.5 border-t border-line px-2.5 py-2">
-          {selectedCue && selectedIndex !== undefined ? (
-            <>
-              <div className="flex flex-none flex-col gap-1 font-mono text-[11px] text-ink-soft">
-                <span>Start {formatTimecode(selectedCue.start)}</span>
-                <span>End&nbsp;&nbsp; {formatTimecode(selectedCue.end)}</span>
-                <span>
-                  Duration{' '}
-                  {formatSecondsBrief(
-                    (selectedCue.end - selectedCue.start) / 1000
-                  )}
-                </span>
-              </div>
-              <Textarea
-                rows={3}
-                value={selectedCue.text}
-                onChange={(text) =>
-                  onCueChange?.(selectedIndex, { ...selectedCue, text })
-                }
-                className="flex-1 text-xs"
-              />
-            </>
-          ) : (
-            <p className="py-1 text-xs text-ink-soft">
-              Select a row (or a block in the timeline) to edit it.
-            </p>
-          )}
-        </div>
-      </div>
+      <CueTable
+        items={visibleItems}
+        warnOverlaps={warnOverlaps}
+        selectedIndex={selectedIndex}
+        onSelectCue={(index) => onSelectCue?.(index)}
+      />
+      <SubtitleDetails
+        key={selectedIndex}
+        cue={selectedCue}
+        onChange={(cue) => {
+          if (selectedIndex === undefined) return;
+          onCueChange?.(selectedIndex, cue);
+        }}
+      />
     </Card>
   );
 };
