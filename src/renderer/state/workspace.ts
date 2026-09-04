@@ -16,6 +16,8 @@ import type {
 } from '@renderer/shared/media';
 import { playbackPositionAt } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
+import { SETTING_DEFAULTS } from '@shared/api';
+import type { LayoutPreset } from '@shared/api';
 import type { Milliseconds } from '@shared/types';
 
 import { readAppInfo } from './app-info';
@@ -36,7 +38,7 @@ import {
   editedSubtitleIndexAtom,
   resetSubtitleEditingAtom,
 } from './private/subtitle-editing-atoms';
-import { readSetting } from './settings';
+import { readSetting, writeSetting } from './settings';
 
 /**
  * Workspace state: the loaded media file (pristine — nothing ever writes
@@ -70,11 +72,10 @@ export type LoadedMedia = {
  */
 export type StreamFilter = 'all' | 'video' | 'audio' | 'subtitle';
 
-/**
- * The Workspace's panel arrangements — quick presets instead of free-form
- * docking: everything, video + subtitle editor, or video + streams.
- */
-export type LayoutPreset = 'all' | 'subs' | 'streams';
+// The layout preset's canonical home is the settings contract (it's a
+// persisted value: `defaultLayout`/`lastLayout`); re-exported so the workspace
+// screen keeps importing it from the workspace domain.
+export type { LayoutPreset } from '@shared/api';
 
 /**
  * One row of the Streams panel: a stream plus its staged-change mark.
@@ -109,8 +110,12 @@ export const loadedMediaAtom = atom<LoadedMedia | undefined>(undefined);
 /** Active type filter of the Streams panel. */
 const streamFilterAtom = atom<StreamFilter>('all');
 
-/** The active layout preset. */
-const layoutPresetAtom = atom<LayoutPreset>('streams');
+/**
+ * The active layout preset. Seeded on EVERY file load from the "Default
+ * layout" setting (see {@link defaultLayoutPreset}); the initial value here
+ * only covers the empty state, where no layout shows.
+ */
+const layoutPresetAtom = atom<LayoutPreset>(SETTING_DEFAULTS.lastLayout);
 
 /** Index of the stream selected in the Streams panel, if any. */
 const selectedStreamIndexAtom = atom<number | undefined>(undefined);
@@ -347,6 +352,33 @@ function setPlaying(playing: boolean): void {
 }
 
 /**
+ * The layout preset a freshly loaded file opens in, per the "Default layout"
+ * setting: a fixed preset, or — for `last` — whichever preset was showing
+ * last, in this session or a previous one (`lastLayout`, persisted by
+ * {@link setLayoutPreset}).
+ */
+function defaultLayoutPreset(): LayoutPreset {
+  const setting = readSetting('defaultLayout');
+  return setting === 'last' ? readSetting('lastLayout') : setting;
+}
+
+/**
+ * Switches the layout preset (the toolbar's Layout buttons, and the
+ * select-a-subtitle auto-switch in {@link selectStream}) and remembers it as
+ * the LAST layout — across restarts, through the settings store — so the
+ * "Restore the last layout" setting has something to restore. Loading a
+ * file seeds the preset instead (see {@link defaultLayoutPreset}) without
+ * coming through here: a seed isn't a choice worth remembering.
+ *
+ * @param preset - The preset to show.
+ */
+export function setLayoutPreset(preset: LayoutPreset): void {
+  store.set(layoutPresetAtom, preset);
+  if (readSetting('lastLayout') === preset) return;
+  writeSetting('lastLayout', preset);
+}
+
+/**
  * Resets every workspace (and subtitle-editing) atom for a load/close,
  * including the real `<video>` URL: any previous object URL is revoked
  * (freeing the browser-held file handle — a no-op if it's the demo
@@ -371,7 +403,7 @@ function resetWorkspace(
   store.set(isDemoVideoAtom, isDemo);
   store.set(loadedMediaAtom, media);
   store.set(streamFilterAtom, 'all');
-  store.set(layoutPresetAtom, 'streams');
+  store.set(layoutPresetAtom, defaultLayoutPreset());
   store.set(selectedStreamIndexAtom, undefined);
   store.set(playbackClockAtom, { position: 0 });
   store.set(
@@ -517,7 +549,7 @@ export function selectStream(index: number): void {
   store.set(editedSubtitleIndexAtom, index);
   store.set(overlaySubtitleIndexAtom, index);
   if (store.get(layoutPresetAtom) === 'streams') {
-    store.set(layoutPresetAtom, 'all');
+    setLayoutPreset('all');
   }
 }
 
@@ -745,7 +777,8 @@ export function useStreamsPanel(): StreamsPanelState {
 
 /**
  * The active layout preset and its setter (the workspace toolbar's Layout
- * buttons).
+ * buttons) — the setter also remembers the choice as the last layout (see
+ * {@link setLayoutPreset}).
  *
  * @returns A `[preset, setPreset]` pair.
  */
@@ -753,8 +786,7 @@ export function useLayoutPreset(): readonly [
   LayoutPreset,
   (preset: LayoutPreset) => void,
 ] {
-  const [preset, setPreset] = useAtom(layoutPresetAtom);
-  return [preset, setPreset] as const;
+  return [useAtomValue(layoutPresetAtom), setLayoutPreset] as const;
 }
 
 /** What {@link usePlayback} returns — matches `PanelVideo`'s props. */

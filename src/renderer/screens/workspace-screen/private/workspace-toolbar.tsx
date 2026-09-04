@@ -5,12 +5,16 @@ import { Button } from '@renderer/components/ui/button';
 import { ChevronDownIcon } from '@renderer/components/ui/icons';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import type { LayoutPreset } from '@renderer/state/workspace';
+import { LAYOUT_PRESET_LABELS } from '@shared/constants';
 
 /** One layout-preset button: its label, tooltip, and mini panel glyph. */
 type LayoutOption = {
   /** The preset the button activates. */
   preset: LayoutPreset;
-  /** Button label. */
+  /**
+   * Button label — from `LAYOUT_PRESET_LABELS`, shared with the Settings
+   * screen's "Default layout" options so both name a preset identically.
+   */
   label: string;
   /** Tooltip naming the panels the preset shows. */
   title: string;
@@ -25,19 +29,19 @@ type LayoutOption = {
 const LAYOUT_OPTIONS: readonly LayoutOption[] = [
   {
     preset: 'all',
-    label: 'All',
+    label: LAYOUT_PRESET_LABELS.all,
     title: 'Video + Streams + Subtitles + Timeline',
     miniColumns: '2fr 1fr 1.5fr',
   },
   {
     preset: 'subs',
-    label: 'Video + Subs',
+    label: LAYOUT_PRESET_LABELS.subs,
     title: 'Video + Subtitle editor + Timeline',
     miniColumns: '1fr 1fr',
   },
   {
     preset: 'streams',
-    label: 'Video + Streams',
+    label: LAYOUT_PRESET_LABELS.streams,
     title: 'Video + Streams only',
     miniColumns: '1.4fr 1fr',
   },

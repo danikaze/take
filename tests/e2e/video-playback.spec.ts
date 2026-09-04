@@ -4,6 +4,8 @@ import path from 'node:path';
 import { _electron as electron, expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+import { createUserDataDir, launchArgs } from './launch';
+
 /**
  * Real-file fixtures (`tests/assets/`, also served to `PanelVideo`'s
  * `WithVideoElement` Storybook story via `.storybook/main.ts`'s
@@ -106,7 +108,9 @@ async function dropFixture(
 
 test.describe('real <video> playback (no ffmpeg/ffprobe involved)', () => {
   test('drives play/pause, seek, frame-step and volume on a real element', async () => {
-    const app = await electron.launch({ args: ['.'] });
+    const app = await electron.launch({
+      args: launchArgs(await createUserDataDir()),
+    });
     const window = await app.firstWindow();
     await window.setViewportSize({ width: 1280, height: 800 });
 
@@ -215,7 +219,9 @@ test.describe('real <video> playback (no ffmpeg/ffprobe involved)', () => {
 
   for (const fixture of VIDEO_FIXTURES) {
     test(`decodes ${fixture.file}`, async () => {
-      const app = await electron.launch({ args: ['.'] });
+      const app = await electron.launch({
+        args: launchArgs(await createUserDataDir()),
+      });
       const window = await app.firstWindow();
       await window.setViewportSize({ width: 1280, height: 800 });
 
@@ -250,7 +256,9 @@ test.describe('real <video> playback (no ffmpeg/ffprobe involved)', () => {
 
 test.describe('rejecting non-video drops', () => {
   test('a non-video file is rejected with a dialog, never loaded', async () => {
-    const app = await electron.launch({ args: ['.'] });
+    const app = await electron.launch({
+      args: launchArgs(await createUserDataDir()),
+    });
     const window = await app.firstWindow();
     await window.setViewportSize({ width: 1280, height: 800 });
 
@@ -287,7 +295,9 @@ test.describe('rejecting non-video drops', () => {
     ['document.pdf', 'application/pdf'],
   ] as const) {
     test(`rejects ${name}`, async () => {
-      const app = await electron.launch({ args: ['.'] });
+      const app = await electron.launch({
+        args: launchArgs(await createUserDataDir()),
+      });
       const window = await app.firstWindow();
       await window.setViewportSize({ width: 1280, height: 800 });
 
@@ -306,7 +316,9 @@ test.describe('rejecting non-video drops', () => {
 
 test.describe('undecodable-but-correctly-extensioned file', () => {
   test('a corrupt .mp4 shows a playback-error dialog and closes the file', async () => {
-    const app = await electron.launch({ args: ['.'] });
+    const app = await electron.launch({
+      args: launchArgs(await createUserDataDir()),
+    });
     const window = await app.firstWindow();
     await window.setViewportSize({ width: 1280, height: 800 });
 
@@ -342,7 +354,9 @@ test.describe('undecodable-but-correctly-extensioned file', () => {
   });
 
   test("dismissing via the dialog's own close button also closes the file", async () => {
-    const app = await electron.launch({ args: ['.'] });
+    const app = await electron.launch({
+      args: launchArgs(await createUserDataDir()),
+    });
     const window = await app.firstWindow();
     await window.setViewportSize({ width: 1280, height: 800 });
 

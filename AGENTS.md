@@ -104,9 +104,10 @@ subtitle synchronization (global delay, per-line time/duration edits).
      `alsoMatches` term matched) — theme (light/dark/system
      radios, live via `useThemeClass`; `system` follows the OS through a
      `prefers-color-scheme` listener), jump spans, overlapping-cue warning,
-     timeline layout (see 3.3's timeline notes), max parallel jobs — all
-     through `useSetting` (persisted per key, see
-     "State management"). Wireframe rows without a real feature behind them
+     timeline layout (see 3.3's timeline notes), max parallel jobs, and the
+     Workspace's default layout (3.17) — all through `useSetting` (persisted
+     on disk via `electron-store` since 3.17, see "State management").
+     Wireframe rows without a real feature behind them
      stay out until that feature lands; the shortcut notes moved from inline
      `Kbd` labels behind a `ui/tooltip-icon` (owner-requested deviation from
      the wireframe's inline labels). Both nav landmarks (rail + section
@@ -139,7 +140,8 @@ subtitle synchronization (global delay, per-line time/duration edits).
      list stays out until that feature exists), the loaded state as a CSS
      grid switched by the toolbar's layout presets
      (`useLayoutPreset`; auto-placement + a spanning timeline row, no named
-     areas), and one screen-private wiring component per panel
+     areas — the preset a file OPENS in comes from the "Default layout"
+     setting, see 3.17), and one screen-private wiring component per panel
      (`workspace-preview/-streams/-subtitles/-timeline`) so each subscribes
      only to its own state slice — playback ticks re-render the preview and
      timeline, never the grid. The `Actions ▾` slot is reserved as a
@@ -309,6 +311,85 @@ subtitle synchronization (global delay, per-line time/duration edits).
      naming the file; both the OK button and the dialog's own close button
      correctly close the file, not just the dialog) — unchanged by the
      `useDialog` refactor, re-run and still green.
+   - 3.17 ✅ **Settings on disk via `electron-store` + the "Default layout"
+     setting.** Pulled the decided "Settings backing" migration (formerly a
+     Known TODO slated for step 4) forward, because the new setting's
+     "Restore the last layout" choice needs a remembered value that survives
+     restarts — and localStorage had every drawback that TODO listed. Shape,
+     exactly as decided: main OWNS the store — `settings.json` in
+     `app.getPath('userData')`, written atomically — behind a `settings` API
+     namespace (`getAll` + `set`; contract `src/shared/api/settings.ts`,
+     handlers `src/main/api/settings.ts`), and the renderer's
+     `state/settings.ts` is a write-through cache: ONE `settingsAtom` holding
+     the whole object, per-key derived views behind the UNCHANGED
+     `useSetting`/`readSetting`/`useThemeClass` surface (plus `writeSetting`
+     for non-React state code), each write updating the cache synchronously
+     and persisting in the background (a failed write logs, and the
+     in-memory value stands for the session). `loadSettings()` seeds the
+     cache and `main.tsx` AWAITS it (top-level `await`) before the first
+     render — that one IPC round trip replaces `atomWithStorage`'s
+     `getOnInit`, so the stored theme is in place for the first paint, no
+     light-then-dark flash. Nothing migrates the old `localStorage` entries:
+     the app has never shipped, so they were dev-only.
+     **Validation is ours, not the store's.** The contract carries a runtime
+     guard per key (`isSettingValue`, unit-tested — the `AppSettings` types
+     plus the product bounds: `MIN_JUMP_SPAN`, which the Playback inputs now
+     import for their `min`, and a whole number of parallel jobs): `set`
+     rejects an unknown key or invalid value (IPC arguments are untrusted),
+     and `getAll` runs `sanitizeSettings` over the file — missing/invalid
+     values fall back to their default, unknown keys are dropped — healing
+     the file when anything changed, so a hand-edited or outdated
+     `settings.json` degrades to defaults instead of breaking the UI.
+     `electron-store`'s own ajv `schema` option was deliberately NOT used:
+     it THROWS at construction for an invalid file (a dead app on startup)
+     where we want defaults; `clearInvalidConfig` covers the one case it
+     does handle gracefully (unparseable JSON → start over).
+     **Bundling — the old TODO's premise was wrong.** electron-vite does NOT
+     bundle main's `dependencies`: `build.externalizeDeps` (default `true`)
+     externalizes every package.json dependency, and main is emitted as
+     CommonJS — so the bundle did `require('electron-store')`, an ESM-only
+     package, and Node's `require(esm)` handed back a module namespace that
+     broke the default import at runtime (`Store is not a constructor`:
+     every e2e test red, the app never rendering, since `loadSettings()`
+     gates the first render — caught by running the suite, not by
+     typecheck/lint, which were green). Fixed in `electron.vite.config.ts`:
+     the main section's `build.externalizeDeps.exclude` lists
+     `electron-store`, so it and its ESM-only dependency tree (`conf`, …)
+     are bundled into `out/main` like a devDependency would be, and the
+     import stays a plain synchronous `import Store from 'electron-store'`.
+     RULE: an ESM-only runtime dependency of main goes on that `exclude`
+     list (or is loaded via dynamic `import()`) — never a bare default
+     import of an externalized package.
+     **The setting** (`defaultLayout`, Settings → Appearance, a `Select`):
+     `Restore the last layout` | `All` | `Video + Subs` | `Video + Streams`
+     — the preset labels come from `LAYOUT_PRESET_LABELS`
+     (`@shared/constants`), shared with the toolbar so both name a preset
+     identically. Default `streams` (the previous hardcoded behavior). Named
+     "Default" rather than "Initial" because it governs NEW media only: the
+     session restore decided in Known TODOs ("On start") takes precedence
+     over it.
+     `lastLayout` is a second persisted key, REMEMBERED STATE rather than a
+     preference (no settings row): `setLayoutPreset` (`state/workspace.ts`)
+     writes it on every layout change — the toolbar buttons AND the
+     select-a-subtitle auto-switch, since "last" means the last one SHOWING —
+     while `resetWorkspace` seeds the layout on EVERY file load from
+     `defaultLayoutPreset()` (`last` → `lastLayout`, else the fixed preset)
+     WITHOUT writing it back (a seed isn't a choice). So a fixed preset
+     re-applies on each file open, within a session too (the natural
+     generalization of the old `'streams'` reset), while `last` simply keeps
+     whatever was showing — across restarts included. `LayoutPreset` moved
+     to the contract (it's a persisted value now), `ThemeName`/
+     `TimelineLayout` with it; the state modules re-export them, so the
+     screens' imports didn't move.
+     **Tests.** Settings now persist across e2e RUNS too (and `npm run dev`
+     shares the same default user-data dir), so every `electron.launch`
+     passes `--user-data-dir=<fresh temp dir>` (`tests/e2e/launch.ts` —
+     verified empirically that Electron honors the switch for
+     `app.getPath('userData')`); the new `app.spec.ts` test relaunches the
+     SAME dir to prove theme + default layout survive a restart, that a
+     toolbar switch is remembered as the last layout across that restart,
+     and that `settings.json` on disk holds exactly those values.
+     `tests/unit/settings.test.ts` covers the guards and the sanitizer.
 4. ⏳ ffmpeg availability & invocation (design DECIDED — replaces the earlier
    "bundle via extraResources" idea: binaries are RESOLVED at runtime, never
    shipped in the installers, so the app never distributes ffmpeg — GPL
@@ -355,9 +436,10 @@ subtitle synchronization (global delay, per-line time/duration edits).
      status bar swaps the jobs summary for a clickable warning reopening the
      dialog; the jobs runner hard-guards (staging is naturally impossible
      without probed streams).
-   - 4.7 **Prerequisite folded in — settings move to disk** so main can read
-     the configured path: the "Settings backing" migration (see "Known
-     TODOs"), now decided as `electron-store`.
+   - 4.7 ✅ **Prerequisite already landed (3.17): settings live on disk** in
+     main's `electron-store` file, so the configured ffmpeg path becomes just
+     another `AppSettings` key that main reads directly — no renderer round
+     trip.
 5. ⏳ Real application API (jobs) callable from the renderer
 6. ⏳ Implement real actions
 
@@ -463,7 +545,8 @@ branch.
 ```
 src/
   main/       Electron main process (Node). index.ts = entry; api/ = the API
-              implementations, one file per namespace (api/app.ts) assembled +
+              implementations, one file per namespace (api/app.ts,
+              api/settings.ts — the electron-store-backed settings) assembled +
               registered by api/index.ts
   preload/    Preload script — bridges the allowlisted API via contextBridge
               (window.appApi) and exposes the static app constants
@@ -518,7 +601,9 @@ src/
               is `@shared/utils/<topic>`.
 tests/
   unit/       vitest — pure logic (bridge mapping, later: ffmpeg command building)
-  e2e/        Playwright Electron — drives the built app in out/
+  e2e/        Playwright Electron — drives the built app in out/; every launch
+              gets an isolated user-data dir (launch.ts) since settings persist
+              on disk
   assets/     Real (tiny, synthetic) media fixtures committed to the repo —
               shared by the e2e suite AND `PanelVideo`'s `WithVideoElement`
               Storybook story (served at the Storybook root by `staticDirs`,
@@ -538,7 +623,7 @@ code consumes it only through `useAppConstants()` in `src/renderer/shared/app-co
 never the global). The renderer's CSP lives in `src/renderer/index.html`.
 
 The API is **typed end-to-end at compile time** and organized in **namespaces**
-(`app`, later `jobs`, `media`, …): the bridge shape is
+(`app`, `settings`, later `jobs`, `media`, …): the bridge shape is
 `window.appApi.<namespace>.<method>(…)` (channel `app-api:<namespace>.<method>`),
 and each namespace lives in its own pair of files — contract in
 `src/shared/api/<namespace>.ts`, implementations in `src/main/api/<namespace>.ts`.
@@ -780,12 +865,20 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   job runner and playback ticker (`state/private/`) write atoms via
   `getDefaultStore()` from outside React, exactly the shape of the step-5 IPC
   listeners; a Provider would split them from the components' store.
-- Settings persist for real: one `atomWithStorage` per key
-  (`localStorage`, `settings.<key>`), and `useThemeClass()` (called once by
-  the shell) toggles the `dark` class on the document root — the same
+- **Settings persist on disk, main-owned** (roadmap 3.17): an `electron-store`
+  file (`settings.json` in `app.getPath('userData')`, atomic writes) behind
+  the `settings` API namespace (`getAll` + `set`, both validating against the
+  contract's per-key guards). `state/settings.ts` is a write-through cache —
+  one `settingsAtom` holding the whole `AppSettings` object, per-key derived
+  write-through views behind `useSetting` (components), `readSetting` /
+  `writeSetting` (non-React state code) — seeded by `loadSettings()`, which
+  `main.tsx` AWAITS before the first render so the stored values are in place
+  for the first paint. `useThemeClass()` (called once by the shell) toggles
+  the `dark` class on the document root from the cached theme — the same
   mechanism as Storybook's theme toolbar. `theme: 'system'` follows the OS
   via a `prefers-color-scheme` media-query listener (Chromium tracks the OS
-  theme live).
+  theme live). Remembered UI state that must survive a restart (`lastLayout`)
+  is just another key of the same object — no second store.
 - React context is not used for app state (only where a library mandates a
   provider) — one deliberate exception: `AppConstantsProvider`
   (`renderer/shared/app-constants`) injects the STATIC app constants. That
@@ -966,12 +1059,33 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   (cue editor) is true should confirm first (`ui/dialog` exists for it). Do it when
   the real file dialogs land (step 5) — today's demo load/close just resets, and
   `closeFile` already discards the staged jobs.
+- **"On start" setting + `session.json` (DECIDED — lands with step 5's real file open,
+  deliberately not before: until a file can be reopened by path there is nothing a user
+  could see restored).** A SECOND `electron-store` file, `session.json`, behind its own
+  `session` API namespace — never mixed into `settings.json`: machine state that changes
+  constantly and grows, vs. user preferences. It holds everything needed to restore a
+  working session: the open file, its layout, the pending/queued jobs (a job RUNNING at
+  shutdown can't resume — it comes back as pending), and later more (recent-files history,
+  …). Consumed by a new **On start** setting (a preference, so `settings.json`) in a new
+  "General" section — first in the index, re-order once it grows — with the options
+  `Restore last session` | `Show the empty workspace` (final copy to settle then; "Start
+  with an empty workspace" is a candidate). PRECEDENCE: restoring a session re-applies the
+  SESSION's layout; the "Default layout" setting (3.17) applies only when NEW media loads
+  (the per-load seeding in `resetWorkspace`) — which is also where the empty-workspace
+  option leads. `lastLayout` (today a `settings.json` key) is session-like state: decide
+  then whether it moves over. **Crash recovery (later):** track whether the previous run
+  shut down cleanly (a flag cleared at boot, set on `before-quit`); an unclean previous
+  run with On start = empty workspace offers a dialog on launch — _"The app was not closed
+  properly, do you want to restore the last session?"_ — so `session.json` also protects
+  against crashes, not just deliberate restores.
 - ffmpeg binary sourcing for the managed download (which builder, pinned
   releases vs latest) — decided WITHIN step 4's design (see roadmap): GPL
   full-codec builds are acceptable (spawned, never linked; never
   redistributed by us), so the remaining choice is the builder + pin policy.
 - CI workflow (lint + typecheck + test on push) — once a remote exists.
-- Runtime validation of IPC payloads (e.g. zod) — before real file operations.
+- Runtime validation of IPC payloads (e.g. zod) — before real file operations. (The
+  `settings` namespace already validates its own by hand — `isSettingKey`/`isSettingValue`,
+  roadmap 3.17; the zod question is about the richer file/ffmpeg payloads to come.)
 - **React DevTools in the app's own DevTools — tried, doesn't work, don't
   re-attempt without a new upstream fix.** `electron-devtools-installer` DOES
   load the extension (confirmed via `session.defaultSession.extensions.getAllExtensions()`),
@@ -987,16 +1101,6 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   standalone `react-devtools` package (separate window + a dev-only
   `<script src="http://localhost:8097">` tag, no Chrome-extension machinery)
   is the fallback if this is needed sooner.
-- **Settings backing: moves to disk WITH step 4** (main becomes a consumer: the
-  configured ffmpeg path; later `maxParallelJobs` for the queue runner). Today settings
-  are renderer-owned (`atomWithStorage` → `localStorage`, see "State management") — fine
-  for UI prefs, but localStorage is per-origin (dev server vs packaged `file://` don't
-  share values), lives in userData's LevelDB (not user-inspectable), and main can't read
-  it. DECIDED: main-owned storage in `app.getPath('userData')` via **`electron-store`**
-  (maintained, atomic writes, schema/migrations; ESM-only packaging is fine — electron-vite
-  bundles main) behind a `settings` API namespace (get-all + set), with the jotai atoms
-  becoming a write-through cache — the `useSetting`/`readSetting`/`useThemeClass` hook
-  surface (and therefore the Settings screen) doesn't change. localStorage is retired.
 - **Generic `ui/Table<T>` (owner-preferred design, deliberately deferred).** Today the
   only table is `shared/cue-table`, which styles a raw `<table>` inline; wrapping it now
   would be over-engineering. Once the app accumulates several tables, refactor them onto

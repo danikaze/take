@@ -12,3 +12,4 @@
  * `src/shared/api/<namespace>.ts`), all re-exported flat from this index.
  */
 export { getAppInfo, ping } from './private/app';
+export { getAllSettings, setSetting } from './private/settings';

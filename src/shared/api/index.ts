@@ -14,9 +14,12 @@
  */
 import { APP_METHOD_NAMES } from './app';
 import type { AppApiNamespace } from './app';
+import { SETTINGS_METHOD_NAMES } from './settings';
+import type { SettingsApiNamespace } from './settings';
 
 export * from './app';
 export * from './app-constants';
+export * from './settings';
 
 /**
  * The full application API, one property per namespace. Each namespace's
@@ -25,6 +28,8 @@ export * from './app-constants';
 export type AppApi = {
   /** App-level information and diagnostics. */
   app: AppApiNamespace;
+  /** The persisted settings store (`electron-store`, main-owned). */
+  settings: SettingsApiNamespace;
 };
 
 /** A namespace of the application API. */
@@ -36,6 +41,7 @@ export type ApiNamespaceName = keyof AppApi;
  */
 export const API_METHOD_NAMES = {
   app: APP_METHOD_NAMES,
+  settings: SETTINGS_METHOD_NAMES,
 } as const satisfies {
   readonly [N in ApiNamespaceName]: readonly (keyof AppApi[N] & string)[];
 };

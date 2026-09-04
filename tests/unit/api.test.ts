@@ -53,6 +53,19 @@ describe('createApiBridge', () => {
     expect(invoke).toHaveBeenCalledWith(apiChannel('app', 'ping'), 'hi');
   });
 
+  it('forwards every argument of a multi-argument method', async () => {
+    const invoke = vi.fn().mockResolvedValue(undefined);
+    const bridge = createApiBridge(invoke);
+
+    await bridge.settings.set('theme', 'dark');
+
+    expect(invoke).toHaveBeenCalledWith(
+      apiChannel('settings', 'set'),
+      'theme',
+      'dark'
+    );
+  });
+
   it('returns the resolved value from the invoke function', async () => {
     const result = {
       echoed: 'round-trip',

@@ -1,7 +1,20 @@
-import { _electron as electron, expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
-import type { AppApi, AppConstants } from '@shared/api';
-import { WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from '@shared/constants';
+import { _electron as electron, expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+import type { AppApi, AppConstants, AppSettings } from '@shared/api';
+import {
+  LAYOUT_PRESET_LABELS,
+  WINDOW_MIN_HEIGHT,
+  WINDOW_MIN_WIDTH,
+} from '@shared/constants';
+
+import { createUserDataDir, launchArgs } from './launch';
+
+/** The Workspace's empty-state prompt — clicking it loads the demo file. */
+const DROP_ZONE_TEXT = 'Drop a video here to start working';
 
 /**
  * Launches the built app (run `npm run build` first) and verifies:
@@ -18,8 +31,10 @@ import { WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from '@shared/constants';
  * - the typed IPC bridge works end to end (ping through window.appApi)
  */
 test('boots, renders the shell, navigates and completes an IPC round-trip', async () => {
-  // Launch with the package root so Electron reads package.json (main entry + app version).
-  const app = await electron.launch({ args: ['.'] });
+  // An isolated user-data dir: settings persist on disk (see ./launch).
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
   const window = await app.firstWindow();
   // Deterministic layout: panel-swap assertions depend on the panels having
   // room (crowded panel headers truncate their subtitles to zero width).
@@ -38,9 +53,7 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   // productName (this literal is the one unavoidable duplicate; see AGENTS.md
   // "App identity & build info").
   await expect(window.getByText('Media Tool App')).toBeVisible();
-  await expect(
-    window.getByText('Drop a video here to start working')
-  ).toBeVisible();
+  await expect(window.getByText(DROP_ZONE_TEXT)).toBeVisible();
 
   // Nav rail: switch to Jobs, then Settings. Scoped to the rail by its
   // accessible name — other shell buttons may mention the screen names too
@@ -114,7 +127,7 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   // editor at it and auto-switches to the layout that shows it; the preset
   // buttons swap panels back.
   await navRail.getByRole('button', { name: 'Workspace' }).click();
-  await window.getByText('Drop a video here to start working').click();
+  await window.getByText(DROP_ZONE_TEXT).click();
   await expect(window.getByRole('heading', { name: 'Preview' })).toBeVisible();
   await expect(window.getByRole('heading', { name: 'Streams' })).toBeVisible();
   await expect(window.getByRole('heading', { name: 'Subtitles' })).toHaveCount(
@@ -171,9 +184,7 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await expect(window.getByText('staged', { exact: true })).toBeVisible();
   await expect(window.getByText('1 job pending')).toBeVisible();
   await window.getByRole('button', { name: 'Close file' }).click();
-  await expect(
-    window.getByText('Drop a video here to start working')
-  ).toBeVisible();
+  await expect(window.getByText(DROP_ZONE_TEXT)).toBeVisible();
   await expect(window.getByText('no background jobs')).toBeVisible();
 
   // app.ping(): round-trip through ipcMain.handle. The shell/About only call
@@ -199,4 +210,94 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   expect(constants?.nodeVersion).not.toBe('0.0.0');
 
   await app.close();
+});
+
+/**
+ * Settings persist on disk (`electron-store`, `settings.json` in the
+ * user-data dir) and the "Default layout" setting drives the Workspace:
+ * - a fixed preset applies on EVERY file load — a toolbar switch in between
+ *   doesn't stick — and survives a restart (the same user-data dir is
+ *   relaunched), as does the theme, already applied on the first paint
+ * - "Restore the last layout" reopens whichever preset was showing last,
+ *   even one picked in a previous run
+ * - the settings file on disk holds exactly those values
+ */
+test('persists settings across restarts and applies the default workspace layout', async () => {
+  const userDataDir = await createUserDataDir();
+  const streamsHeading = (window: Page) =>
+    window.getByRole('heading', { name: 'Streams' });
+  const subtitlesHeading = (window: Page) =>
+    window.getByRole('heading', { name: 'Subtitles' });
+
+  // First run: Dark theme, and "All" as the default layout (the select's
+  // closed button shows the current value — the default video + streams).
+  let app = await electron.launch({ args: launchArgs(userDataDir) });
+  let window = await app.firstWindow();
+  await window.setViewportSize({ width: 1280, height: 800 });
+  await expect(window.locator('html')).not.toHaveClass(/dark/);
+  let navRail = window.getByRole('navigation', { name: 'Screens' });
+  await navRail.getByRole('button', { name: 'Settings' }).click();
+  await window.getByRole('radio', { name: 'Dark' }).click();
+  await expect(window.locator('html')).toHaveClass(/dark/);
+  await window
+    .getByRole('button', { name: LAYOUT_PRESET_LABELS.streams, exact: true })
+    .click();
+  await window
+    .getByRole('option', { name: LAYOUT_PRESET_LABELS.all, exact: true })
+    .click();
+
+  // The demo file opens with all panels; switching to Video + Subs is
+  // remembered as the LAST layout (asserted below) but, the default layout
+  // being a fixed preset, the next load is "All" again.
+  await navRail.getByRole('button', { name: 'Workspace' }).click();
+  await window.getByText(DROP_ZONE_TEXT).click();
+  await expect(streamsHeading(window)).toBeVisible();
+  await expect(subtitlesHeading(window)).toBeVisible();
+  await window
+    .getByRole('button', { name: LAYOUT_PRESET_LABELS.subs, exact: true })
+    .click();
+  await expect(streamsHeading(window)).toHaveCount(0);
+  await window.getByRole('button', { name: 'Close file' }).click();
+  await window.getByText(DROP_ZONE_TEXT).click();
+  await expect(streamsHeading(window)).toBeVisible();
+  await expect(subtitlesHeading(window)).toBeVisible();
+  await app.close();
+
+  // Second run, same user-data dir: dark from the first paint, and the demo
+  // file still opens with all panels.
+  app = await electron.launch({ args: launchArgs(userDataDir) });
+  window = await app.firstWindow();
+  await window.setViewportSize({ width: 1280, height: 800 });
+  await expect(window.locator('html')).toHaveClass(/dark/);
+  await window.getByText(DROP_ZONE_TEXT).click();
+  await expect(streamsHeading(window)).toBeVisible();
+  await expect(subtitlesHeading(window)).toBeVisible();
+
+  // "Restore the last layout": the last preset picked was Video + Subs —
+  // in the PREVIOUS run (file loads seed the layout without remembering it).
+  await window.getByRole('button', { name: 'Close file' }).click();
+  navRail = window.getByRole('navigation', { name: 'Screens' });
+  await navRail.getByRole('button', { name: 'Settings' }).click();
+  await window
+    .getByRole('button', { name: LAYOUT_PRESET_LABELS.all, exact: true })
+    .click();
+  await window
+    .getByRole('option', { name: 'Restore the last layout', exact: true })
+    .click();
+  await navRail.getByRole('button', { name: 'Workspace' }).click();
+  await window.getByText(DROP_ZONE_TEXT).click();
+  await expect(subtitlesHeading(window)).toBeVisible();
+  await expect(streamsHeading(window)).toHaveCount(0);
+  await app.close();
+
+  // What's on disk is what the app ran with — read after the app closed, so
+  // the last write has certainly landed.
+  const stored = JSON.parse(
+    await readFile(join(userDataDir, 'settings.json'), 'utf8')
+  ) as Partial<AppSettings>;
+  expect(stored).toMatchObject({
+    theme: 'dark',
+    defaultLayout: 'last',
+    lastLayout: 'subs',
+  } satisfies Partial<AppSettings>);
 });

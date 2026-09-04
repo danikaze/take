@@ -1,69 +1,71 @@
-import { getDefaultStore, useAtom } from 'jotai';
+import { atom, getDefaultStore, useAtom } from 'jotai';
 import type { WritableAtom } from 'jotai';
-import { atomWithStorage } from 'jotai/utils';
 import { useEffect } from 'react';
 
-import type { Seconds } from '@shared/types';
-
-/** The app's color theme: a fixed one, or `system` following the OS. */
-export type ThemeName = 'light' | 'dark' | 'system';
-
-/**
- * How the Timeline strip divides its height: waveform/cues 50/50, a taller
- * cue lane over a compact waveform, or cue blocks overlaid on a full-height
- * waveform. Mirrors `TimelineLayout` in `components/shared/timeline` (state
- * may not import components — see "State management" in AGENTS.md);
- * structural typing joins them at the workspace screen.
- */
-export type TimelineLayout = 'split' | 'cues' | 'overlay';
+import { getAllSettings, setSetting } from '@renderer/api';
+import { SETTING_DEFAULTS } from '@shared/api';
+import type { AppSettings, SettingKey } from '@shared/api';
 
 /**
- * Every implemented setting and its value type. The Settings screen only
- * renders what exists here (the wireframe's other rows are candidates that
- * arrive together with their feature — see AGENTS.md "Roadmap").
+ * Settings state: a write-through cache of the main-owned settings store
+ * (`electron-store`, `settings.json` in the user-data directory — contract
+ * in `src/shared/api/settings.ts`, implementation in
+ * `src/main/api/settings.ts`). {@link loadSettings} seeds the cache once,
+ * BEFORE the app's first render (`main.tsx` awaits it), so the first paint —
+ * the theme class included — already shows the stored values, with no
+ * defaults-then-flip flash; every later write updates the cache
+ * synchronously and persists in the background. Components only ever see
+ * the cache: {@link useSetting} reads and writes like `useState`.
  */
-export type AppSettings = {
-  /** Color theme, applied as the `dark` class on the document root. */
-  theme: ThemeName;
-  /** Span of the transport's jump back/forward buttons (`←`/`→`). */
-  shortJumpSpan: Seconds;
-  /** Span of the long jump (`Shift+←`/`Shift+→`). */
-  longJumpSpan: Seconds;
-  /** Tint overlapping cues red in the cue table (and later the timeline). */
-  warnOverlappingCues: boolean;
-  /** How the Timeline strip divides its height (see {@link TimelineLayout}). */
-  timelineLayout: TimelineLayout;
-  /** How many jobs may run at once; the rest queue (`1` = queue everything). */
-  maxParallelJobs: number;
-};
 
-/** Default value of every setting — what a fresh install starts with. */
-export const SETTING_DEFAULTS: AppSettings = {
-  theme: 'light',
-  shortJumpSpan: 5,
-  longJumpSpan: 30,
-  warnOverlappingCues: true,
-  timelineLayout: 'split',
-  maxParallelJobs: 2,
-};
+// The setting VALUE types are re-exported from their canonical home, the API
+// contract, so screens keep importing them from the settings domain.
+export type {
+  AppSettings,
+  DefaultLayout,
+  ThemeName,
+  TimelineLayout,
+} from '@shared/api';
+
+const store = getDefaultStore();
 
 /**
- * One persisted setting atom: stored in `localStorage` under a stable
- * `settings.<key>` key and read synchronously at init (`getOnInit`) so the
- * first render — and the theme class — already reflect the stored value.
+ * The cache of every setting — the renderer side's single source of truth.
+ * Starts at the defaults only as a placeholder until {@link loadSettings}
+ * replaces it with what's on disk.
  */
-function settingAtom<K extends keyof AppSettings>(key: K) {
-  return atomWithStorage<AppSettings[K]>(
-    `settings.${key}`,
-    SETTING_DEFAULTS[key],
-    undefined,
-    { getOnInit: true }
+const settingsAtom = atom<AppSettings>(SETTING_DEFAULTS);
+
+/** The atom behind one setting key, with its exact value type. */
+type SettingAtom<K extends SettingKey> = WritableAtom<
+  AppSettings[K],
+  [AppSettings[K]],
+  void
+>;
+
+/**
+ * One setting's write-through view of {@link settingsAtom}: reads the key
+ * (re-rendering its subscribers only when THAT value changes) and, on
+ * write, updates the cache immediately, then persists through the API in
+ * the background — a failed write (disk trouble) is logged, and the
+ * in-memory value stands for the rest of the session.
+ */
+function settingAtom<K extends SettingKey>(key: K): SettingAtom<K> {
+  return atom(
+    (get) => get(settingsAtom)[key],
+    (get, set, value: AppSettings[K]) => {
+      set(settingsAtom, { ...get(settingsAtom), [key]: value });
+      void setSetting(key, value).catch((error: unknown) => {
+        console.error(`Failed to persist the "${key}" setting:`, error);
+      });
+    }
   );
 }
 
 /**
  * The per-key setting atoms. Module-private: components go through
- * {@link useSetting}; non-React state code reads via {@link readSetting}.
+ * {@link useSetting}; non-React state code reads via {@link readSetting}
+ * and writes via {@link writeSetting}.
  */
 const settingAtoms = {
   theme: settingAtom('theme'),
@@ -72,19 +74,27 @@ const settingAtoms = {
   warnOverlappingCues: settingAtom('warnOverlappingCues'),
   timelineLayout: settingAtom('timelineLayout'),
   maxParallelJobs: settingAtom('maxParallelJobs'),
-} satisfies Record<keyof AppSettings, unknown>;
+  defaultLayout: settingAtom('defaultLayout'),
+  lastLayout: settingAtom('lastLayout'),
+} satisfies Record<SettingKey, unknown>;
 
-/** The atom behind one setting key, with its exact value type. */
-type SettingAtom<K extends keyof AppSettings> = WritableAtom<
-  AppSettings[K],
-  [AppSettings[K]],
-  void
->;
+/**
+ * Fetches every persisted setting from the main process into the cache.
+ * Awaited by `main.tsx` before the first render — one IPC round trip, so
+ * the stored theme and layout are in place for the first paint. A failure
+ * (no preload bridge, unreadable store) rejects and thereby stops the app
+ * from rendering at all: fail loudly, like the bridge's own guard.
+ *
+ * @returns Resolves once the cache holds the stored settings.
+ */
+export async function loadSettings(): Promise<void> {
+  store.set(settingsAtom, await getAllSettings());
+}
 
 /**
  * Settings hook — the only way components read or change a setting. Returns
- * the current value and a setter, like `useState`; the value persists in
- * `localStorage` across restarts.
+ * the current value and a setter, like `useState`; a set persists to disk
+ * in the background (see {@link settingAtom}).
  *
  * @param key - The setting to access.
  * @returns A `[value, setValue]` pair for that setting.
@@ -93,7 +103,7 @@ type SettingAtom<K extends keyof AppSettings> = WritableAtom<
  * const [warnOverlaps, setWarnOverlaps] = useSetting('warnOverlappingCues');
  * ```
  */
-export function useSetting<K extends keyof AppSettings>(
+export function useSetting<K extends SettingKey>(
   key: K
 ): readonly [AppSettings[K], (value: AppSettings[K]) => void] {
   // The cast narrows the union of all setting atoms back to the one for K —
@@ -106,16 +116,31 @@ export function useSetting<K extends keyof AppSettings>(
 
 /**
  * Reads a setting's current value outside React — for state-layer code that
- * needs it at action time (jump spans, the job runner's parallelism cap).
- * Non-reactive by design: callers get the value at the moment of the call.
+ * needs it at action time (jump spans, the default layout on file load, the
+ * job runner's parallelism cap). Non-reactive by design: callers get the
+ * value at the moment of the call.
  *
  * @param key - The setting to read.
  * @returns The setting's current value.
  */
-export function readSetting<K extends keyof AppSettings>(
-  key: K
-): AppSettings[K] {
-  return getDefaultStore().get(settingAtoms[key] as unknown as SettingAtom<K>);
+export function readSetting<K extends SettingKey>(key: K): AppSettings[K] {
+  return store.get(settingsAtom)[key];
+}
+
+/**
+ * Writes a setting outside React — the counterpart of {@link readSetting}
+ * for state-layer code that REMEMBERS something (the Workspace's last
+ * layout). Same write-through as {@link useSetting}'s setter: cache first,
+ * disk in the background.
+ *
+ * @param key - The setting to write.
+ * @param value - Its new value.
+ */
+export function writeSetting<K extends SettingKey>(
+  key: K,
+  value: AppSettings[K]
+): void {
+  store.set(settingAtoms[key] as unknown as SettingAtom<K>, value);
 }
 
 /**

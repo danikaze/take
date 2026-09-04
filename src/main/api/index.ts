@@ -4,15 +4,17 @@ import { API_METHOD_NAMES, apiChannel } from '@shared/api';
 import type { ApiNamespaceName, AppApi } from '@shared/api';
 
 import { appHandlers } from './app';
+import { settingsHandlers } from './settings';
 
 /**
  * Implementations of every renderer-callable API method, one module per
- * namespace (`./app`, later `./jobs`, …). Typing the object as `AppApi`
+ * namespace (`./app`, `./settings`, later `./jobs`, …). Typing the object as `AppApi`
  * guarantees the implementations stay in sync with the contract in
  * `src/shared/api` — a missing or mistyped handler is a compile error.
  */
 const handlers: AppApi = {
   app: appHandlers,
+  settings: settingsHandlers,
 };
 
 /** Registers one `ipcMain.handle` per allowlisted API method. */

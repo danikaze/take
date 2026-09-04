@@ -85,6 +85,16 @@ const buildDefines = define({
 export default defineConfig({
   main: {
     resolve: { alias: nodeAliases },
+    build: {
+      // electron-vite externalizes every package.json `dependency` from the
+      // main bundle (`externalizeDeps`, default true) and emits CommonJS — an
+      // ESM-only dependency then reaches the runtime through Node's
+      // `require(esm)`, whose module-namespace result breaks a default import
+      // (`Store is not a constructor`). Bundling such packages instead keeps a
+      // plain `import X from '…'` working: list every ESM-only main dependency
+      // here (see AGENTS.md roadmap 3.17).
+      externalizeDeps: { exclude: ['electron-store'] },
+    },
   },
   preload: {
     resolve: { alias: nodeAliases },

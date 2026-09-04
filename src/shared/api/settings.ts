@@ -1,0 +1,227 @@
+/**
+ * Contract of the `settings` API namespace: the persisted settings' shape,
+ * defaults, and runtime validation, plus the namespace's method signatures
+ * and allowlist slice. Implementations live in `src/main/api/settings.ts`,
+ * over an `electron-store` file in the app's user-data directory
+ * (`settings.json`) — main-OWNED, so the main process can read what it will
+ * need itself (the configured ffmpeg path with roadmap step 4,
+ * `maxParallelJobs` for the queue runner with step 5). The renderer caches
+ * the whole object in jotai (`src/renderer/state/settings.ts`) and writes
+ * through here.
+ */
+import type { Seconds } from '@shared/types';
+
+/** The selectable color themes (see {@link ThemeName}). */
+export const THEME_NAMES = ['light', 'dark', 'system'] as const;
+
+/** The app's color theme: a fixed one, or `system` following the OS. */
+export type ThemeName = (typeof THEME_NAMES)[number];
+
+/** The Timeline strip's height divisions (see {@link TimelineLayout}). */
+export const TIMELINE_LAYOUTS = ['split', 'cues', 'overlay'] as const;
+
+/**
+ * How the Timeline strip divides its height: waveform/cues 50/50, a taller
+ * cue lane over a compact waveform, or cue blocks overlaid on a full-height
+ * waveform. Mirrors `TimelineLayout` in `components/shared/timeline` (the
+ * component stays decoupled from the settings contract); structural typing
+ * joins them at the workspace screen.
+ */
+export type TimelineLayout = (typeof TIMELINE_LAYOUTS)[number];
+
+/** The Workspace's layout presets, in toolbar order (see {@link LayoutPreset}). */
+export const LAYOUT_PRESETS = ['all', 'subs', 'streams'] as const;
+
+/**
+ * The Workspace's panel arrangements — quick presets instead of free-form
+ * docking: everything, video + subtitle editor, or video + streams. Display
+ * labels live in `LAYOUT_PRESET_LABELS` (`@shared/constants`).
+ */
+export type LayoutPreset = (typeof LAYOUT_PRESETS)[number];
+
+/** The choices of the "Default layout" setting (see {@link DefaultLayout}). */
+export const DEFAULT_LAYOUTS = ['last', ...LAYOUT_PRESETS] as const;
+
+/**
+ * Which layout preset the Workspace opens a file with: a fixed
+ * {@link LayoutPreset}, or `last` to restore whichever preset was showing
+ * last (`lastLayout` — remembered across restarts).
+ */
+export type DefaultLayout = (typeof DEFAULT_LAYOUTS)[number];
+
+/**
+ * Smallest accepted jump span. The Playback settings' inputs enforce the
+ * same bound, so a value the UI commits is always one the store accepts.
+ */
+export const MIN_JUMP_SPAN: Seconds = 1;
+
+/**
+ * Everything the app persists per user: the preferences the Settings screen
+ * edits, plus remembered UI state (`lastLayout`) that no settings row shows.
+ * The Settings screen only renders the preferences that exist here (the
+ * wireframe's other rows are candidates that arrive together with their
+ * feature — see AGENTS.md "Roadmap").
+ */
+export type AppSettings = {
+  /** Color theme, applied as the `dark` class on the document root. */
+  theme: ThemeName;
+  /** Span of the transport's jump back/forward buttons (`←`/`→`). */
+  shortJumpSpan: Seconds;
+  /** Span of the long jump (`Shift+←`/`Shift+→`). */
+  longJumpSpan: Seconds;
+  /** Tint overlapping cues red in the cue table (and later the timeline). */
+  warnOverlappingCues: boolean;
+  /** How the Timeline strip divides its height (see {@link TimelineLayout}). */
+  timelineLayout: TimelineLayout;
+  /** How many jobs may run at once; the rest queue (`1` = queue everything). */
+  maxParallelJobs: number;
+  /** Which layout preset the Workspace opens a file with (see {@link DefaultLayout}). */
+  defaultLayout: DefaultLayout;
+  /**
+   * The layout preset that was showing last — remembered UI state, not a
+   * preference: written whenever the Workspace's layout changes (a toolbar
+   * button, or the select-a-subtitle auto-switch), read back when
+   * `defaultLayout` is `last`.
+   */
+  lastLayout: LayoutPreset;
+};
+
+/** A persisted setting's key. */
+export type SettingKey = keyof AppSettings;
+
+/** Default value of every setting — what a fresh install starts with. */
+export const SETTING_DEFAULTS: AppSettings = {
+  theme: 'light',
+  shortJumpSpan: 5,
+  longJumpSpan: 30,
+  warnOverlappingCues: true,
+  timelineLayout: 'split',
+  maxParallelJobs: 2,
+  defaultLayout: 'streams',
+  lastLayout: 'streams',
+};
+
+/** Every setting key, in {@link SETTING_DEFAULTS} order. */
+export const SETTING_KEYS = Object.keys(
+  SETTING_DEFAULTS
+) as readonly SettingKey[];
+
+/** Type guard for one of a fixed set of string literals. */
+const isOneOf =
+  <T extends string>(values: readonly T[]) =>
+  (value: unknown): value is T =>
+    typeof value === 'string' && (values as readonly string[]).includes(value);
+
+/** Type guard for a finite number of at least `min`. */
+const isNumberAtLeast =
+  (min: number) =>
+  (value: unknown): value is number =>
+    typeof value === 'number' && Number.isFinite(value) && value >= min;
+
+/** Type guard for a positive (`>= 1`) integer. */
+const isPositiveInteger = (value: unknown): value is number =>
+  Number.isInteger(value) && (value as number) >= 1;
+
+/** Type guard for a boolean. */
+const isBoolean = (value: unknown): value is boolean =>
+  typeof value === 'boolean';
+
+/**
+ * One runtime type guard per setting: what a stored or IPC-received value
+ * must satisfy to be accepted (see {@link isSettingValue}) — the types of
+ * {@link AppSettings} plus the product bounds ({@link MIN_JUMP_SPAN}, a
+ * whole number of parallel jobs).
+ */
+const SETTING_VALIDATORS: {
+  readonly [K in SettingKey]: (value: unknown) => value is AppSettings[K];
+} = {
+  theme: isOneOf(THEME_NAMES),
+  shortJumpSpan: isNumberAtLeast(MIN_JUMP_SPAN),
+  longJumpSpan: isNumberAtLeast(MIN_JUMP_SPAN),
+  warnOverlappingCues: isBoolean,
+  timelineLayout: isOneOf(TIMELINE_LAYOUTS),
+  maxParallelJobs: isPositiveInteger,
+  defaultLayout: isOneOf(DEFAULT_LAYOUTS),
+  lastLayout: isOneOf(LAYOUT_PRESETS),
+};
+
+/**
+ * Whether an untrusted value names a setting.
+ *
+ * @param key - The candidate key (an IPC argument, a stored object's key).
+ * @returns `true` when `key` is a {@link SettingKey}.
+ */
+export function isSettingKey(key: unknown): key is SettingKey {
+  return typeof key === 'string' && Object.hasOwn(SETTING_VALIDATORS, key);
+}
+
+/**
+ * Whether an untrusted value is acceptable for a setting — the runtime
+ * counterpart of {@link AppSettings}' types (see {@link SETTING_VALIDATORS}).
+ * The main process checks every write against it; {@link sanitizeSettings}
+ * checks every read.
+ *
+ * @param key - The setting the value is meant for.
+ * @param value - The candidate value.
+ * @returns `true` when `value` may be stored under `key`.
+ */
+export function isSettingValue<K extends SettingKey>(
+  key: K,
+  value: unknown
+): value is AppSettings[K] {
+  return SETTING_VALIDATORS[key](value);
+}
+
+/** Copies `value` into `target[key]` when it passes the setting's guard. */
+function assignIfValid<K extends SettingKey>(
+  target: AppSettings,
+  key: K,
+  value: unknown
+): void {
+  if (!isSettingValue(key, value)) return;
+  target[key] = value;
+}
+
+/**
+ * Coerces whatever was stored (or nothing at all) into a valid
+ * {@link AppSettings}: every key present, each value passing its guard —
+ * anything missing, mistyped, or out of bounds (a hand-edited
+ * `settings.json`, a value from an older version) falls back to its
+ * {@link SETTING_DEFAULTS} entry, and unknown keys are dropped.
+ *
+ * @param stored - The raw stored object — or anything else (`undefined`, junk).
+ * @returns A complete, valid settings object (always a new object).
+ */
+export function sanitizeSettings(stored: unknown): AppSettings {
+  const source: Record<string, unknown> =
+    typeof stored === 'object' && stored !== null
+      ? (stored as Record<string, unknown>)
+      : {};
+  const settings: AppSettings = { ...SETTING_DEFAULTS };
+  for (const key of SETTING_KEYS) assignIfValid(settings, key, source[key]);
+  return settings;
+}
+
+/** Methods of the `settings` namespace: the persisted settings store. */
+export type SettingsApiNamespace = {
+  /**
+   * Every setting, sanitized (see {@link sanitizeSettings}) — the renderer's
+   * cache seeds from this once, before its first render.
+   */
+  getAll(): Promise<AppSettings>;
+  /**
+   * Persists one setting. Rejects an unknown key or an invalid value (see
+   * {@link isSettingValue}) — IPC arguments are untrusted.
+   */
+  set<K extends SettingKey>(key: K, value: AppSettings[K]): Promise<void>;
+};
+
+/**
+ * The `settings` slice of the bridged-method allowlist, aggregated into
+ * `API_METHOD_NAMES` in `./index`. The `satisfies` clause catches a
+ * misspelled or non-existent method name.
+ */
+export const SETTINGS_METHOD_NAMES = [
+  'getAll',
+  'set',
+] as const satisfies readonly (keyof SettingsApiNamespace & string)[];

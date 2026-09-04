@@ -9,6 +9,7 @@
  * info"). Platform-derived UI constants (the ⌘/Ctrl key label, …) also live
  * there — `useAppConstants()` in `src/renderer/shared/app-constants`.
  */
+import type { LayoutPreset } from '@shared/api';
 
 /** One entry of {@link ABOUT_LINKS}. */
 export type AboutLink = {
@@ -82,3 +83,15 @@ export const WINDOW_MIN_WIDTH =
  * {@link WINDOW_MIN_WIDTH}.
  */
 export const WINDOW_MIN_HEIGHT = Math.round((WINDOW_MIN_WIDTH * 3) / 4);
+
+/**
+ * Display labels of the Workspace's layout presets (`LayoutPreset`,
+ * `@shared/api`). The workspace toolbar's buttons and the Settings screen's
+ * "Default layout" options render the same text from here, so a preset is
+ * recognizable in both places.
+ */
+export const LAYOUT_PRESET_LABELS: Record<LayoutPreset, string> = {
+  all: 'All',
+  subs: 'Video + Subs',
+  streams: 'Video + Streams',
+};
