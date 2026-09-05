@@ -473,7 +473,9 @@ subtitle synchronization (global delay, per-line time/duration edits).
      asset pipeline is in "App identity & build info". Renaming again stays a
      one-key change plus the e2e literal. Dev-only side effect of the package
      rename: `app.getPath('userData')` derives from it in dev, so persisted
-     dev settings start fresh once (`…/Application Support/take`).
+     dev settings start fresh once (`…/Application Support/take`). The UI
+     accent then followed the icon: the blue `--color-accent` family became
+     the bamboo green (tokens only — no component changed).
 4. ⏳ ffmpeg availability & invocation (design DECIDED — replaces the earlier
    "bundle via extraResources" idea: binaries are RESOLVED at runtime, never
    shipped in the installers, so the app never distributes ffmpeg — GPL
@@ -814,8 +816,12 @@ itself once the extension's service worker registers.
      inside the app, so the path works built-unpackaged and packaged alike.
   3. The monochrome cut for running text is `ui/icons`' `AppLogoIcon`
      (outlined slate + filled stick, `currentColor`), used by the top bar.
-     The bamboo green (`#7cb342` / `#c5e1a5`) is brand-only — NOT a theme token —
-     and deliberately sits away from the `ok` green's hue.
+     The UI accent IS the icon's bamboo green (`--color-accent` in
+     `main.css`: Material light-green 700 `#689f38` on light, the icon's own
+     600 `#7cb342` on dark; `accent-soft` and `wave` tinted to match), so the
+     mark and the chrome share one hue. `ok` stays its own emerald green —
+     success and selection must stay tellable apart, so eye any new pairing
+     of `bg-ok-soft` next to `bg-accent-soft`.
 - The defines stay out of the main/renderer builds on purpose (no ambient
   globals in `tsconfig.web.json`, nothing for Storybook to mirror; if the main
   process ever needs them, add the SAME `buildDefines` map to the main section
