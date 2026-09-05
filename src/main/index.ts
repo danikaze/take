@@ -4,6 +4,7 @@ import { app, shell, BrowserWindow } from 'electron';
 
 import { WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from '@shared/constants';
 
+import icon from '../../resources/icon.png?asset';
 import { registerAppApi } from './api';
 
 /** Dev-only IPC inspector (adds a "Devtron" tab to DevTools). Never loaded in packaged builds. */
@@ -23,6 +24,9 @@ function createWindow(): void {
     minHeight: WINDOW_MIN_HEIGHT,
     show: false,
     autoHideMenuBar: true,
+    // Linux takes the window/taskbar icon from the window itself; macOS and
+    // Windows take it from the app bundle (electron-builder.yml `icon`).
+    ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       // Secure defaults — do not weaken these. See AGENTS.md.
@@ -67,6 +71,12 @@ void app.whenReady().then(async () => {
     await installDevtron().catch((error: unknown) => {
       console.error('Failed to install Devtron:', error);
     });
+  }
+
+  // Packaged builds carry the icon in the bundle; `npm run dev` runs the bare
+  // Electron binary, whose dock icon is Electron's own — swap in ours.
+  if (!app.isPackaged && process.platform === 'darwin') {
+    app.dock?.setIcon(icon);
   }
 
   registerAppApi();

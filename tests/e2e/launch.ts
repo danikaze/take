@@ -9,7 +9,7 @@ import { join } from 'node:path';
  * @returns The new directory's absolute path.
  */
 export async function createUserDataDir(): Promise<string> {
-  return mkdtemp(join(tmpdir(), 'electron-sub-app-e2e-'));
+  return mkdtemp(join(tmpdir(), 'take-e2e-'));
 }
 
 /**

@@ -1,9 +1,9 @@
-appId: com.danikaze.media-tool
+appId: com.danikaze.take
 # productName is THE app title — the single source of truth. Baked into the
 # main bundle at build time (electron.vite.config.ts `define` →
 # src/main/build-info.ts) and reaching the UI via appApi.app.getInfo()
 # (window <title>, top bar, About screen). See AGENTS.md "App identity".
-productName: Media Tool App
+productName: Take
 directories:
   buildResources: build
   output: dist
@@ -15,7 +15,11 @@ files:
   - '!{eslint.config.mjs,vitest.config.ts,playwright.config.ts}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
   - '!{.nvmrc,AGENTS.md,CLAUDE.md,GEMINI.md,README.md}'
+# The OS icon, per platform: ONE 1024² PNG rendered from the master artwork
+# (src/renderer/assets/app-icon.svg) by `npm run icon:render` — electron-builder
+# derives the .icns/.ico from it. See AGENTS.md "App identity & build info".
 mac:
+  icon: resources/icon.png
   target:
     - target: dmg
       arch: [arm64, x64]
@@ -26,7 +30,7 @@ mac:
 dmg:
   artifactName: ${name}-${version}-${arch}.${ext}
 win:
-  executableName: electron-sub-app
+  icon: resources/icon.png
   target:
     - target: nsis
       arch: [x64]
@@ -36,6 +40,7 @@ nsis:
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
 linux:
+  icon: resources/icon.png
   target:
     - AppImage
     - deb

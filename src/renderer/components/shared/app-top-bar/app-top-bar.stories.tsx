@@ -11,12 +11,12 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const NoFileLoaded: Story = {
-  args: { title: 'Media Tool App', onOpenMedia: () => undefined },
+  args: { title: 'Take', onOpenMedia: () => undefined },
 };
 
 export const FileLoaded: Story = {
   args: {
-    title: 'Media Tool App',
+    title: 'Take',
     file: {
       name: 'sample.mkv',
       container: 'mkv',

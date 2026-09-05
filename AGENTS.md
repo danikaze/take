@@ -10,6 +10,11 @@ A cross-platform Electron desktop app that manipulates media files (video/audio/
 streams) through `ffmpeg` and `ffprobe`, which will be bundled with the app and invoked from
 the main process.
 
+The app is called **Take** — a film take, and 竹 (_take_, bamboo): a segmented stalk, the
+way a timeline is cut into cues. Its icon is a clapperboard whose clapstick is a bamboo
+culm. The name lives in ONE place (`productName`) and the icon has ONE master artwork —
+see "App identity & build info".
+
 Initial feature scope:
 
 - Load a media file (`.mp4`, `.mkv`, …) and list its streams (via `ffprobe`).
@@ -457,6 +462,18 @@ subtitle synchronization (global delay, per-line time/duration edits).
      close-cancel, an unsupported drop, the highlight, drop-confirm (both
      files named; staged job gone; the finished card still naming
      `sample.mkv`), an unconfirmed replacement, and close-confirm.
+   - 3.19 ✅ **Named: the app is "Take" (竹) and has an icon.** `productName`
+     went from the placeholder "Media Tool App" to `Take` (package name
+     `take`, appId `com.danikaze.take`; the Windows/Linux executable names
+     now default from it — `Take.exe`, `take`), and the `▚` placeholder glyph
+     gave way to the real mark: a clapperboard whose clapstick is a bamboo
+     culm — a film take, and 竹 is a segmented stalk the way a timeline is
+     cut into cues. ONE master SVG, three cuts (the About tile, the top bar's
+     `AppLogoIcon`, the OS icon rendered by `npm run icon:render`) — the
+     asset pipeline is in "App identity & build info". Renaming again stays a
+     one-key change plus the e2e literal. Dev-only side effect of the package
+     rename: `app.getPath('userData')` derives from it in dev, so persisted
+     dev settings start fresh once (`…/Application Support/take`).
 4. ⏳ ffmpeg availability & invocation (design DECIDED — replaces the earlier
    "bundle via extraResources" idea: binaries are RESOLVED at runtime, never
    shipped in the installers, so the app never distributes ffmpeg — GPL
@@ -565,6 +582,7 @@ is actually validated against.
 | `npm run build-storybook`                         | Static Storybook build → `storybook-static/` (gitignored)                  |
 | `npm run build`                                   | typecheck + `electron-vite build` → `out/`                                 |
 | `npm run build:mac` / `build:win` / `build:linux` | build + package distributables → `dist/`                                   |
+| `npm run icon:render`                             | Re-render `resources/icon.png` from `app-icon.svg` (runs inside Electron)  |
 
 Packaging note: each platform build should run on its native OS (or CI matrix). Cross-building
 Windows from macOS/Linux is unreliable (signing, native deps). Per-platform builds also mean
@@ -622,6 +640,9 @@ src/
               defines, plus the sandbox-polyfilled `process`), nothing else
   renderer/   React web app (browser context, NO Node access). Two big parts —
               components/ and state/ — plus the screens that join them:
+    assets/       Static renderer assets: main.css (the design tokens) and
+                  app-icon.svg, the app icon's MASTER artwork (see "App
+                  identity & build info")
     api/          Typed wrappers components call (never touch IPC directly) —
                   one private/<namespace>.ts per API namespace (mirroring
                   shared/api/) plus private/bridge.ts, re-exported flat by index.ts
@@ -676,6 +697,10 @@ tests/
               Storybook story (served at the Storybook root by `staticDirs`,
               `.storybook/main.ts`) — see roadmap 3.11
 .husky/       Git hooks (pre-commit, pre-push); `_/` is husky's own, self-ignored
+resources/    Runtime assets the main process imports (`?asset`) — today only
+              icon.png, the rendered OS icon (see "App identity & build info")
+scripts/      Maintenance scripts behind npm scripts — render-app-icon.mjs
+              (`npm run icon:render`, runs inside Electron)
 out/          electron-vite build output (gitignored)
 dist/         electron-builder distributables (gitignored)
 ```
@@ -751,7 +776,7 @@ itself once the extension's service worker registers.
   `appApi.app.getInfo()` (`AppInfo`, today just `ffmpegVersion`), fetched
   lazily and cached by `state/app-info.ts`.
 - **The app title's single source of truth is `productName` in
-  `electron-builder.yml`** ("Media Tool App" for now). Nothing else hardcodes
+  `electron-builder.yml`** (`Take`). Nothing else hardcodes
   it — the placeholder identity in `DEFAULT_APP_CONSTANTS` is deliberately
   fake: at build time `electron.vite.config.ts` bakes it — together with
   package.json's `version` + `description` (the product tagline) + `author`
@@ -768,6 +793,29 @@ itself once the extension's service worker registers.
   and the About screen renders the same object (plus the ffmpeg row from
   `useAppInfo()`). The one unavoidable duplicate is the e2e spec's literal
   assertion — update it when renaming the app.
+- **App icon — ONE master artwork, three cuts.** `src/renderer/assets/app-icon.svg`
+  (the full-colour tile: ink rounded square, white slate with two caption
+  lines, bamboo-green clapstick with pale node rings) is THE source:
+  1. The About screen renders it directly (`<img>` over the Vite asset URL).
+  2. `npm run icon:render` (`scripts/render-app-icon.mjs`) bakes it into
+     `resources/icon.png` — 1024², the tile on the macOS icon grid (824 px of
+     the canvas, transparent margin) so the dock shows it at native size;
+     Windows/Linux accept the same PNG. The script runs INSIDE Electron (a
+     hidden window rasterizes the SVG through a canvas), so it needs no image
+     tooling — but `ELECTRON_RUN_AS_NODE` must be unset. The PNG is COMMITTED
+     (packaging never depends on the render step); re-run after every SVG
+     change. electron-builder derives the `.icns`/`.ico` from it
+     (`mac/win/linux.icon` in `electron-builder.yml`), and the main process
+     imports it (`?asset`) for the Linux window icon and the dev-mode macOS
+     dock icon (`app.dock.setIcon` — `npm run dev` runs the bare Electron
+     binary, whose dock icon is Electron's own). `resources/` is
+     electron-vite's public dir: the `?asset` import resolves to it IN PLACE
+     (nothing is copied into `out/`) and electron-builder ships the folder
+     inside the app, so the path works built-unpackaged and packaged alike.
+  3. The monochrome cut for running text is `ui/icons`' `AppLogoIcon`
+     (outlined slate + filled stick, `currentColor`), used by the top bar.
+     The bamboo green (`#7cb342` / `#c5e1a5`) is brand-only — NOT a theme token —
+     and deliberately sits away from the `ok` green's hue.
 - The defines stay out of the main/renderer builds on purpose (no ambient
   globals in `tsconfig.web.json`, nothing for Storybook to mirror; if the main
   process ever needs them, add the SAME `buildDefines` map to the main section
@@ -1109,7 +1157,8 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
 
 ## Known TODOs / deferred decisions
 
-- App icons + macOS entitlements (`build/` buildResources dir) — before first real release.
+- macOS entitlements (`build/` buildResources dir, still empty — the app icon is done,
+  see "App identity & build info") — before first real release.
 - **Subtitles "Save" = update the edited stream, through ONE reusable job
   (decided intent, lands with the real jobs backend, steps 5/6).** The panel's
   primary button is labeled `Save` and MEANS "save my edits into the stream

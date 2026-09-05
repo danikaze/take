@@ -53,7 +53,7 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   // from appApi.app.getInfo() — its source of truth is electron-builder.yml's
   // productName (this literal is the one unavoidable duplicate; see AGENTS.md
   // "App identity & build info").
-  await expect(window.getByText('Media Tool App')).toBeVisible();
+  await expect(window.getByText('Take', { exact: true })).toBeVisible();
   await expect(window.getByText(DROP_ZONE_TEXT)).toBeVisible();
 
   // Nav rail: switch to Jobs, then Settings. Scoped to the rail by its
@@ -119,7 +119,7 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   // the heading and the package.json version.
   await navRail.getByRole('button', { name: 'About' }).click();
   await expect(
-    window.getByRole('heading', { name: 'Media Tool App' })
+    window.getByRole('heading', { name: 'Take', exact: true })
   ).toBeVisible();
   await expect(window.getByText(/^v\d+\.\d+\.\d+/)).toBeVisible();
 

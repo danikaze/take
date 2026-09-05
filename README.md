@@ -93,9 +93,13 @@ npm run build:linux    # AppImage + deb
 
 `build:unpacked` skips installer creation (no dmg/zip/nsis/AppImage/deb) and just emits a
 runnable app for whichever platform/arch you're on — e.g.
-`dist/mac-arm64/Electron Sub App.app`, `dist/win-unpacked/electron-sub-app.exe`, or
-`dist/linux-unpacked/electron-sub-app`. Useful for a quick local sanity check without
-waiting on notarization or installer packaging.
+`dist/mac-arm64/Take.app`, `dist/win-unpacked/Take.exe`, or `dist/linux-unpacked/take`.
+Useful for a quick local sanity check without waiting on notarization or installer
+packaging.
+
+The OS icon is `resources/icon.png`, rendered from the master artwork
+`src/renderer/assets/app-icon.svg` by `npm run icon:render` (runs inside Electron, so
+`ELECTRON_RUN_AS_NODE` must be unset) — re-run it after editing the SVG and commit the PNG.
 
 Run `build:mac`/`build:win`/`build:linux` each on its native platform (or CI) —
 distributables land in `dist/`.

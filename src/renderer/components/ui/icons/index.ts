@@ -1,4 +1,5 @@
 export type { IconProps } from './private/icon-base';
+export { AppLogoIcon } from './private/app-logo-icon';
 export { AboutIcon } from './private/about-icon';
 export { InfoIcon } from './private/info-icon';
 export { WorkspaceIcon } from './private/workspace-icon';

@@ -1,6 +1,7 @@
 import { clsx } from 'clsx';
 import type { FC } from 'react';
 
+import appIcon from '@renderer/assets/app-icon.svg';
 import { Card } from '@renderer/components/ui/card';
 import { useAppConstants } from '@renderer/shared/app-constants';
 import type { AppConstantsValue } from '@renderer/shared/app-constants';
@@ -51,7 +52,7 @@ export const AboutScreen: FC = () => {
     <section className="flex h-full items-center justify-center overflow-y-auto p-4">
       <Card flush className="w-110 max-w-[92%]">
         <div className="px-6 pt-6 pb-4 text-center">
-          <div className="text-[42px] leading-none">▚</div>
+          <img src={appIcon} alt="" className="mx-auto size-16" />
           <h1 className="mt-2 text-lg font-semibold text-ink">
             {constants.productName}
           </h1>

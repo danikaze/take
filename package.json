@@ -1,5 +1,5 @@
 {
-  "name": "electron-media-tool",
+  "name": "take",
   "version": "0.1.0",
   "description": "Inspect, edit and remux media streams & subtitles",
   "main": "out/main/index.js",
@@ -27,6 +27,7 @@
     "build:mac": "npm run build && electron-builder --mac",
     "build:win": "npm run build && electron-builder --win",
     "build:linux": "npm run build && electron-builder --linux",
+    "icon:render": "electron scripts/render-app-icon.mjs",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
     "prepare": "husky"

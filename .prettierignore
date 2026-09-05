@@ -8,6 +8,8 @@ storybook-static/
 
 # Not-code
 tests/assets/
+*.svg
+*.png
 
 # env
 .claude
