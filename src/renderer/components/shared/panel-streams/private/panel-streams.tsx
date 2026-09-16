@@ -11,10 +11,7 @@ import {
   VideoStreamIcon,
 } from '@renderer/components/ui/icons';
 import { Tooltip } from '@renderer/components/ui/tooltip';
-import type {
-  StreamDescriptor,
-  StreamStagedState,
-} from '@renderer/shared/media';
+import type { StreamDescriptor, StreamStagedState } from '@shared/media';
 
 /**
  * Stream-type filter of the Streams panel. `all` also reveals read-only

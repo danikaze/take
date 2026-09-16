@@ -1,7 +1,7 @@
 import { clsx } from 'clsx';
 import type { FC } from 'react';
 
-import type { SubtitleCue } from '@renderer/shared/media';
+import type { SubtitleCue } from '@shared/media';
 import { formatSecondsBrief, formatTimecode } from '@shared/utils/format';
 
 /**

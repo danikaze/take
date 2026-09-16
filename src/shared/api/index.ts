@@ -1,24 +1,34 @@
 /**
  * Single source of truth for the renderer-callable application API.
  *
- * The API is organized in **namespaces** (`app`, later `jobs`, `media`, …):
- * the renderer calls `window.appApi.<namespace>.<method>(…)`. Each namespace's
- * contract (method signatures, payload types, and its slice of the method
- * allowlist) lives in its own `./<namespace>.ts`, mirroring the
- * implementations in `src/main/api/<namespace>.ts`; this file composes the
- * namespaces and holds the IPC plumbing shared by all of them. The preload
- * script only bridges allowlisted methods, so nothing else ever crosses the
- * IPC boundary.
+ * The API is organized in **namespaces** (`app`, `settings`, `jobs`, later
+ * `media`, `dialogs`, …): the renderer calls
+ * `window.appApi.<namespace>.<method>(…)`, and main pushes notifications the
+ * renderer receives through `window.appApi.events.on('<namespace>.<event>', …)`
+ * — one IPC channel per method AND per event, under one naming rule
+ * (`take:<namespace>.<name>`). Each namespace's contract (method signatures, payload types,
+ * its slices of the method and event allowlists) lives in its own
+ * `./<namespace>.ts`, mirroring the implementations in
+ * `src/main/api/<namespace>.ts`; this file composes the namespaces and holds
+ * the IPC plumbing shared by all of them. The preload script only bridges
+ * allowlisted methods and events, so nothing else ever crosses the IPC
+ * boundary.
  *
- * To add a new API method, see "Adding a new API method" in AGENTS.md.
+ * To add a new API method or event, see "Adding a new API method" / "Adding
+ * an API event" in AGENTS.md.
  */
+import { isOneOf } from '@shared/utils/one-of';
+
 import { APP_METHOD_NAMES } from './app';
 import type { AppApiNamespace } from './app';
+import { JOBS_EVENT_NAMES, JOBS_METHOD_NAMES } from './jobs';
+import type { JobsApiEvents, JobsApiNamespace } from './jobs';
 import { SETTINGS_METHOD_NAMES } from './settings';
 import type { SettingsApiNamespace } from './settings';
 
 export * from './app';
 export * from './app-constants';
+export * from './jobs';
 export * from './settings';
 
 /**
@@ -30,6 +40,8 @@ export type AppApi = {
   app: AppApiNamespace;
   /** The persisted settings store (`electron-store`, main-owned). */
   settings: SettingsApiNamespace;
+  /** The main-owned job list (`src/main/jobs`). */
+  jobs: JobsApiNamespace;
 };
 
 /** A namespace of the application API. */
@@ -42,6 +54,7 @@ export type ApiNamespaceName = keyof AppApi;
 export const API_METHOD_NAMES = {
   app: APP_METHOD_NAMES,
   settings: SETTINGS_METHOD_NAMES,
+  jobs: JOBS_METHOD_NAMES,
 } as const satisfies {
   readonly [N in ApiNamespaceName]: readonly (keyof AppApi[N] & string)[];
 };
@@ -66,11 +79,93 @@ type AssertAllMethodsListed = MissingFromAllowlist extends never
     ];
 export const ALL_API_METHODS_LISTED: AssertAllMethodsListed = true;
 
-export const API_CHANNEL_PREFIX = 'app-api:';
+/**
+ * Every push event main can send, keyed by its namespaced name — composed
+ * from each namespace's `<Namespace>ApiEvents`. Payloads are FULL snapshots,
+ * never deltas (see roadmap 5.2 in AGENTS.md).
+ */
+export type AppApiEvents = JobsApiEvents;
+
+/** A push event's name (`<namespace>.<event>`). */
+export type ApiEventName = keyof AppApiEvents;
 
 /**
- * IPC channel name for a given API method
- * (`getInfo` in `app` → `app-api:app.getInfo`).
+ * Explicit allowlist of bridged events — the preload subscribes to these
+ * events' channels and nothing else. Each namespace module owns its slice.
+ */
+export const API_EVENT_NAMES = [
+  ...JOBS_EVENT_NAMES,
+] as const satisfies readonly ApiEventName[];
+
+/** Compile-time guard: every `AppApiEvents` key must be in `API_EVENT_NAMES`. */
+type MissingFromEventAllowlist = Exclude<
+  ApiEventName,
+  (typeof API_EVENT_NAMES)[number]
+>;
+type AssertAllEventsListed = MissingFromEventAllowlist extends never
+  ? true
+  : [
+      'These AppApiEvents are missing from API_EVENT_NAMES:',
+      MissingFromEventAllowlist,
+    ];
+export const ALL_API_EVENTS_LISTED: AssertAllEventsListed = true;
+
+/**
+ * Whether an untrusted value names a bridged event.
+ *
+ * @param value - The candidate name.
+ * @returns `true` when `value` is an allowlisted {@link ApiEventName}.
+ */
+export const isApiEventName = isOneOf(API_EVENT_NAMES);
+
+/**
+ * A listener for one push event.
+ *
+ * @typeParam K - The event name.
+ */
+export type ApiEventListener<K extends ApiEventName> = (
+  payload: AppApiEvents[K]
+) => void;
+
+/** The renderer-facing event surface: `window.appApi.events`. */
+export type ApiEvents = {
+  /**
+   * Listens for one push event on its own channel. Throws on a name outside
+   * the allowlist.
+   *
+   * @typeParam K - The event name.
+   * @param name - The event to listen for.
+   * @param listener - Called with every payload.
+   * @returns A function that stops listening.
+   */
+  on<K extends ApiEventName>(
+    name: K,
+    listener: ApiEventListener<K>
+  ): () => void;
+};
+
+/**
+ * The full object the preload exposes as `window.appApi`: the method
+ * namespaces of {@link AppApi} plus the `events` surface.
+ */
+export type AppBridge = AppApi & {
+  /** Push events from main (see {@link ApiEvents}). */
+  events: ApiEvents;
+};
+
+/**
+ * Prefix of every IPC channel of the API, in both directions. A fixed
+ * protocol token named after the app — deliberately NOT derived from
+ * `productName`: channel names are internal wiring that must not change with
+ * branding (and `src/shared` can't read electron-builder.yml anyway). It
+ * keeps our traffic distinct from Electron's own channels and filterable in
+ * Devtron.
+ */
+export const API_CHANNEL_PREFIX = 'take:';
+
+/**
+ * IPC channel of an API method — the renderer's `invoke`, main's `handle`
+ * (`getInfo` in `app` → `take:app.getInfo`).
  *
  * @param namespace - The method's namespace.
  * @param method - The method name within the namespace.
@@ -83,6 +178,18 @@ export function apiChannel(
   return `${API_CHANNEL_PREFIX}${namespace}.${method}`;
 }
 
+/**
+ * IPC channel of a push event — main's `webContents.send`, the preload's
+ * `ipcRenderer.on` (`jobs.changed` → `take:jobs.changed`). The same rule as
+ * {@link apiChannel}, since event names are already namespaced.
+ *
+ * @param name - The event name.
+ * @returns The IPC channel name.
+ */
+export function apiEventChannel(name: ApiEventName): string {
+  return `${API_CHANNEL_PREFIX}${name}`;
+}
+
 /** Signature of the raw `ipcRenderer.invoke` the bridge is built over. */
 export type InvokeFn = (
   channel: string,
@@ -90,16 +197,31 @@ export type InvokeFn = (
 ) => Promise<unknown>;
 
 /**
- * Builds the object exposed to the renderer via `contextBridge`.
+ * Signature of the raw channel subscription the bridge's `events` are built
+ * over: `ipcRenderer.on(channel, …)` in the preload, wrapped so the listener
+ * receives the payload only (the `IpcRendererEvent` carries `sender` and
+ * never reaches the page). Returns the matching `removeListener`.
+ */
+export type ListenFn = (
+  channel: string,
+  listener: (payload: unknown) => void
+) => () => void;
+
+/**
+ * Builds the object exposed to the renderer via `contextBridge`: one
+ * invoke-backed function per allowlisted method, plus `events.on`, which
+ * subscribes to ONE allowlisted event's own channel — the same per-name
+ * channel rule as the methods, so Devtron shows `take:jobs.changed` rather
+ * than an opaque shared channel.
  *
- * Kept here (rather than inline in the preload) so the mapping from
- * namespace + method name to IPC channel is unit-testable without an
- * Electron runtime.
+ * Kept here (rather than inline in the preload) so the channel mapping is
+ * unit-testable without an Electron runtime.
  *
  * @param invoke - The raw invoke function (`ipcRenderer.invoke` in preload).
- * @returns The namespaced API object backed by IPC calls.
+ * @param listen - The raw channel subscription (see {@link ListenFn}).
+ * @returns The namespaced API object backed by IPC calls, with `events`.
  */
-export function createApiBridge(invoke: InvokeFn): AppApi {
+export function createApiBridge(invoke: InvokeFn, listen: ListenFn): AppBridge {
   const bridge: Record<
     string,
     Record<string, (...args: unknown[]) => Promise<unknown>>
@@ -115,5 +237,18 @@ export function createApiBridge(invoke: InvokeFn): AppApi {
     }
     bridge[namespace] = namespaceBridge;
   }
-  return bridge as unknown as AppApi;
+
+  const events: ApiEvents = {
+    on(name, listener) {
+      if (!isApiEventName(name)) {
+        throw new Error(`Unknown API event: ${String(name)}`);
+      }
+      return listen(
+        apiEventChannel(name),
+        listener as (payload: unknown) => void
+      );
+    },
+  };
+
+  return { ...bridge, events } as unknown as AppBridge;
 }

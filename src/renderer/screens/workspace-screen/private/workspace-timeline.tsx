@@ -1,11 +1,11 @@
 import type { FC } from 'react';
 
 import { Timeline } from '@renderer/components/shared/timeline';
-import type { AudioStreamDescriptor } from '@renderer/shared/media';
 import { useSetting } from '@renderer/state/settings';
 import { useTimeline } from '@renderer/state/subtitle-editing';
 import { usePlayback } from '@renderer/state/workspace';
 import type { LoadedMedia } from '@renderer/state/workspace';
+import type { AudioStreamDescriptor } from '@shared/media';
 
 /** Props for {@link WorkspaceTimeline}. */
 export type WorkspaceTimelineProps = {

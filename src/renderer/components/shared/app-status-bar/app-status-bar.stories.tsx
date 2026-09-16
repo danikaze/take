@@ -20,7 +20,8 @@ export const Idle: Story = {
 export const Busy: Story = {
   args: {
     file: {
-      name: '~/videos/sample.mkv',
+      path: '~/videos/sample.mkv',
+      name: 'sample.mkv',
       container: 'matroska',
       size: 373293056,
     },
@@ -31,7 +32,7 @@ export const Busy: Story = {
 
 export const NonClickableJobs: Story = {
   args: {
-    file: { name: 'sample.mkv', size: 373293056 },
+    file: { path: '/media/sample.mkv', name: 'sample.mkv', size: 373293056 },
     jobsStatus: 'no background jobs',
   },
 };

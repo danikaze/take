@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { IpcRendererEvent } from 'electron';
 
 import { createApiBridge } from '@shared/api';
 import type { AppConstants } from '@shared/api';
@@ -6,14 +7,29 @@ import type { AppConstants } from '@shared/api';
 import { BUILD_INFO } from './build-info';
 
 /**
- * Exposes the typed application API to the renderer as `window.appApi`.
+ * Exposes the typed application API to the renderer as `window.appApi`
+ * (contract: `AppBridge` in src/shared/api).
  *
- * Only methods allowlisted in `API_METHOD_NAMES` (src/shared/api) are
- * bridged; `ipcRenderer` itself is never exposed to the page.
+ * Only methods allowlisted in `API_METHOD_NAMES` are bridged, and `events.on`
+ * only subscribes to the channels of events allowlisted in
+ * `API_EVENT_NAMES` — one `ipcRenderer.on` per subscription, wrapped so the
+ * `IpcRendererEvent` (it carries `sender`) never reaches the page, with the
+ * matching `removeListener` as the unsubscribe. `ipcRenderer` itself is never
+ * exposed to the page.
  */
 contextBridge.exposeInMainWorld(
   'appApi',
-  createApiBridge((channel, ...args) => ipcRenderer.invoke(channel, ...args))
+  createApiBridge(
+    (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+    (channel, listener) => {
+      const wrapped = (_event: IpcRendererEvent, payload: unknown): void =>
+        listener(payload);
+      ipcRenderer.on(channel, wrapped);
+      return () => {
+        ipcRenderer.removeListener(channel, wrapped);
+      };
+    }
+  )
 );
 
 /**

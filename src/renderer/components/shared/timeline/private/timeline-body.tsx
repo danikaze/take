@@ -2,9 +2,9 @@ import { clsx } from 'clsx';
 import { useEffect, useRef, useState } from 'react';
 import type { FC, PointerEvent } from 'react';
 
-import type { SubtitleCue } from '@renderer/shared/media';
 import { usePlaybackPosition } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
+import type { SubtitleCue } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 import { formatTimecode } from '@shared/utils/format';
 

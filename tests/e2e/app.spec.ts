@@ -24,8 +24,11 @@ const DROP_ZONE_TEXT = 'Drop a video here to start working';
  * - the Workspace loads the demo file from the drop zone, auto-switches the
  *   layout when a subtitle stream is selected, swaps panels per preset,
  *   stages an add-stream job, and cleans it up on close
- * - the Jobs screen lists the job cards and Retry drives the failed mock job
- *   through the runner lifecycle (failed → running → done)
+ * - the Jobs screen lists the job cards (seeded by MAIN for non-packaged runs
+ *   — the list is main-owned and mirrored over IPC) and Retry/Cancel/Discard
+ *   drive the failed mock job through the transitions main's job manager has
+ *   today (failed → running → pending → removed); nothing completes until
+ *   the ffmpeg library lands
  * - "Clear finished" sweeps only done jobs (failed ones stay) and Dismiss
  *   removes single finished cards, down to the guidance empty state
  * - the theme setting toggles the `dark` class on the document root
@@ -85,16 +88,17 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
     window.getByRole('button', { name: 'Clear finished' })
   ).toHaveCount(0);
 
-  // Retry drives the failed job through the fake runner's full lifecycle
-  // (failed → running → done) — the same state path the real jobs API will
-  // write over IPC in step 5 — and Dismiss then removes the card, leaving
-  // the guidance empty state.
+  // Retry, Cancel and Discard each round-trip through main's job manager
+  // over IPC — every status below arrives back as a `jobs.changed` push
+  // event: the failed job goes `running` on Retry and STAYS there (no
+  // process runs behind it yet — AGENTS.md roadmap 5.1 B), returns to
+  // `pending` on Cancel, and Discard removes the card, leaving the guidance
+  // empty state.
   await failedCard.getByRole('button', { name: 'Retry' }).click();
   await expect(failedCard.getByText('running', { exact: true })).toBeVisible();
-  await expect(failedCard.getByText('done', { exact: true })).toBeVisible({
-    timeout: 10_000,
-  });
-  await failedCard.getByRole('button', { name: 'Dismiss' }).click();
+  await failedCard.getByRole('button', { name: 'Cancel' }).click();
+  await expect(failedCard.getByText('pending', { exact: true })).toBeVisible();
+  await failedCard.getByRole('button', { name: 'Discard' }).click();
   await expect(window.getByText('Nothing here yet')).toBeVisible();
 
   await navRail.getByRole('button', { name: 'Settings' }).click();

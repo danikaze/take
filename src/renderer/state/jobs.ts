@@ -2,35 +2,33 @@ import { atom, getDefaultStore, useAtomValue } from 'jotai';
 import { atomFamily } from 'jotai-family';
 import { selectAtom } from 'jotai/utils';
 
-import type { Job, JobStatus } from '@renderer/shared/jobs';
+import * as api from '@renderer/api';
+import { ACTIVE_JOB_STATUSES } from '@shared/jobs';
+import type { Job, JobOf, JobSpecs, JobType } from '@shared/jobs';
 
-import { readAppInfo } from './app-info';
-import { createFakeJobRunner } from './private/fake-job-runner';
-import { MOCK_JOBS } from './private/mock-jobs';
+import { startJobsSync } from './private/jobs-sync';
 
 /**
- * Jobs state: the list of background ffmpeg operations, newest first.
- * PENDING (and queued/running) jobs double as the workspace's staged stream
- * changes — the streams panel derives its staged add/removal marks from this
- * list, so there is no separate "staged changes" store to keep in sync (see
- * "State management" in AGENTS.md).
+ * Jobs state: the renderer's MIRROR of the main process's job list — main
+ * OWNS the jobs (`src/main/jobs`, roadmap 5.3). `jobsAtom` is the source of
+ * truth INSIDE the renderer, because React renders from memory, and it is
+ * written only by the mirror (`private/jobs-sync.ts`: every
+ * `jobs.changed`/`jobs.removed` push event, plus the one-time hydration in
+ * {@link loadJobs}). The actions below are one-line requests to main; the
+ * resulting change comes back as an event, never as a local write.
  *
- * The mock lifecycle (`pending → running → done` with fake progress) is
- * driven by the fake job runner; real jobs arrive with the API in roadmap
- * step 5, whose IPC listeners will write to this atom the same way.
+ * PENDING (and queued/running) structural jobs double as the workspace's
+ * staged stream changes — the streams panel derives its staged add/removal
+ * marks from this list, so there is no separate "staged changes" store to
+ * keep in sync (see "State management" in AGENTS.md).
  */
 
 /**
- * The job list, newest first — the single source of truth. State-layer
- * internal: components go through the hooks below, other state domains may
- * derive from it or write via the action functions. Starts empty; the two
- * mock seed jobs are populated async, right below, only for a non-packaged
- * run (see that call for why).
+ * The job list, newest first. State-layer internal: components go through
+ * the hooks below, other state domains may derive from it. Written ONLY by
+ * the mirror — see the module doc.
  */
 export const jobsAtom = atom<readonly Job[]>([]);
-
-/** Statuses that count as "active" for the nav-rail badge. */
-const ACTIVE_STATUSES: readonly JobStatus[] = ['pending', 'queued', 'running'];
 
 /** Job ids in list order; only notifies when ids actually change. */
 const jobIdsAtom = selectAtom(
@@ -40,9 +38,9 @@ const jobIdsAtom = selectAtom(
 );
 
 /**
- * One derived atom per job id. Progress ticks replace the list array, but
- * unchanged jobs keep their reference — so only the affected job's
- * subscribers re-render (why jotai was chosen, see AGENTS.md).
+ * One derived atom per job id. A `jobs.changed` event replaces the list
+ * array, but unchanged jobs keep their reference — so only the affected
+ * job's subscribers re-render (why jotai was chosen, see AGENTS.md).
  */
 const jobFamily = atomFamily((id: string) =>
   atom((get) => get(jobsAtom).find((job) => job.id === id))
@@ -51,7 +49,8 @@ const jobFamily = atomFamily((id: string) =>
 /** Count of active (pending/queued/running) jobs — the nav-rail badge. */
 const badgeCountAtom = atom(
   (get) =>
-    get(jobsAtom).filter((job) => ACTIVE_STATUSES.includes(job.status)).length
+    get(jobsAtom).filter((job) => ACTIVE_JOB_STATUSES.includes(job.status))
+      .length
 );
 
 /** Count of jobs waiting to run (pending + queued). */
@@ -90,58 +89,81 @@ const hasDoneJobsAtom = atom((get) =>
 );
 
 const store = getDefaultStore();
-const runner = createFakeJobRunner(jobsAtom);
 
 /**
- * Seeds the two mock jobs for every non-packaged run (dev, and the unpacked
- * `npm run build` run the e2e suite launches) — never for a real user's
- * install. Same gate, same rationale and trade-off, as `loadDemoMedia` in
- * `state/workspace.ts` (`AppInfo.isPackaged`, NOT a build-time flag — see
- * AGENTS.md roadmap 3.13): fire-and-forget here since `jobsAtom`'s initial
- * value can't itself be async, so the list briefly starts empty and the
- * mock jobs pop in once the (fast, cached) check resolves.
+ * Starts mirroring main's job list: subscribes to the push events FIRST,
+ * then hydrates from `jobs.list()` — an event that raced the list simply
+ * overwrites the same id, since events carry full snapshots. Hydration only
+ * ADDS jobs the mirror doesn't already know about (from an event that landed
+ * before `list()` resolved) and never resurrects one a `jobs.removed` event
+ * already dropped in that same window, so the list-response can't clobber a
+ * newer event no matter which settles first. `main.tsx` awaits it before the
+ * first render, next to `loadSettings()`. The nav-rail badge and the status
+ * bar need the list whether or not the Jobs screen is mounted, which is why
+ * the subscription is app-level rather than an `onMount` one. Main lists
+ * oldest first (queue order); the UI shows newest first.
  */
-void readAppInfo().then((info) => {
-  if (!info.isPackaged) store.set(jobsAtom, MOCK_JOBS);
-});
-
-/**
- * Adds a job to the top of the list. Used by the workspace/subtitle-editing
- * staging actions; callable from outside React (like the future IPC glue).
- *
- * @param job - The job to add (usually `pending`, from a job factory).
- */
-export function enqueueJob(job: Job): void {
-  store.set(jobsAtom, [job, ...store.get(jobsAtom)]);
+export async function loadJobs(): Promise<void> {
+  const removedSinceSubscribe = new Set<string>();
+  startJobsSync(jobsAtom, (id) => {
+    removedSinceSubscribe.add(id);
+    jobFamily.remove(id);
+  });
+  const jobs = await api.listJobs();
+  store.set(jobsAtom, (current) => {
+    const knownIds = new Set(current.map((job) => job.id));
+    const hydrated = [...jobs]
+      .reverse()
+      .filter(
+        (job) => !knownIds.has(job.id) && !removedSinceSubscribe.has(job.id)
+      );
+    return [...current, ...hydrated];
+  });
 }
 
 /**
- * Runs a pending/failed job: `running`, or `queued` when the "max parallel
- * jobs" cap is reached.
+ * Stages a job: asks main to create it `pending` (main derives its output
+ * path). Used by the workspace/subtitle-editing staging actions; the new
+ * card arrives through the mirror.
+ *
+ * @typeParam T - The job type.
+ * @param type - The job type.
+ * @param spec - What the job operates on.
+ * @returns The created job, as main returned it.
+ */
+export function stageJob<T extends JobType>(
+  type: T,
+  spec: JobSpecs[T]
+): Promise<JobOf<T>> {
+  return api.createJob(type, spec);
+}
+
+/**
+ * Runs a pending/failed job: `running`, or `queued` while another run is in
+ * progress (the queue is serial today) — together with its run group (see
+ * "jobs versus runs", AGENTS.md roadmap 5.4).
  *
  * @param id - The job to run.
  */
 export function runJob(id: string): void {
-  runner.start(id);
+  void api.runJob(id);
 }
 
 /**
- * Cancels a running job back to `pending` and promotes queued jobs.
+ * Cancels a queued/running job's WHOLE run back to `pending`; the oldest
+ * queued run is promoted.
  *
  * @param id - The job to cancel.
  */
 export function cancelJob(id: string): void {
-  runner.cancel(id);
+  void api.cancelJob(id);
 }
 
 /**
- * Retries a failed job — same admission rules as {@link runJob}.
- *
- * @param id - The job to retry.
+ * Retries a failed job — an alias for {@link runJob}: main runs the same
+ * `run` request either way, recompiling the job's run group.
  */
-export function retryJob(id: string): void {
-  runner.start(id);
-}
+export const retryJob = runJob;
 
 /**
  * Removes a job from the list. Discarding a pending add/remove job is how a
@@ -152,23 +174,12 @@ export function retryJob(id: string): void {
  * @param id - The job to discard.
  */
 export function discardJob(id: string): void {
-  runner.stopTicking(id);
-  store.set(
-    jobsAtom,
-    store.get(jobsAtom).filter((job) => job.id !== id)
-  );
-  jobFamily.remove(id);
-  runner.promoteQueued();
+  void api.discardJob(id);
 }
 
-/** Runs every pending job, oldest first, respecting the parallelism cap. */
+/** Runs every pending job, oldest first (main's serial queue admits one at a time). */
 export function runAllJobs(): void {
-  const pendingIds = store
-    .get(jobsAtom)
-    .filter((job) => job.status === 'pending')
-    .map((job) => job.id)
-    .reverse();
-  for (const id of pendingIds) runner.start(id);
+  void api.runAllJobs();
 }
 
 /**
@@ -178,14 +189,7 @@ export function runAllJobs(): void {
  * per-card Dismiss, nothing is undone — outputs stay on disk.
  */
 export function dismissDoneJobs(): void {
-  const jobs = store.get(jobsAtom);
-  const done = jobs.filter((job) => job.status === 'done');
-  if (done.length === 0) return;
-  store.set(
-    jobsAtom,
-    jobs.filter((job) => job.status !== 'done')
-  );
-  for (const job of done) jobFamily.remove(job.id);
+  void api.dismissDoneJobs();
 }
 
 /** The job actions, as one stable object for {@link useJobActions}. */
@@ -200,7 +204,7 @@ const JOB_ACTIONS = {
 
 /**
  * The job ids in list order (newest first). Subscribes to id changes only —
- * progress ticks don't re-render the list, just the affected card via
+ * a job's own changes don't re-render the list, just the affected card via
  * {@link useJob}.
  *
  * @returns The current job ids.

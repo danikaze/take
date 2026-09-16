@@ -75,7 +75,8 @@ subtitle synchronization (global delay, per-line time/duration edits).
    - 3.4 ✅ Domain data types (`FileDescriptor`, `StreamDescriptor`,
      `SubtitleCue`, `Job`) hoisted out of the components that first defined
      them into `src/renderer/shared` (`media/`, `jobs/`) — the mock-UI
-     stand-ins for the ffprobe/jobs contract types arriving in step 5 — and
+     stand-ins for the ffprobe/jobs contract types arriving in step 5 (moved
+     to `src/shared/media` and `src/shared/jobs` in 5.7) — and
      the `state/` domains implemented with mock data (`workspace`,
      `subtitle-editing`, `jobs`, `settings`, next to the earlier
      `navigation`) — see "State management" below.
@@ -109,7 +110,9 @@ subtitle synchronization (global delay, per-line time/duration edits).
      `alsoMatches` term matched) — theme (light/dark/system
      radios, live via `useThemeClass`; `system` follows the OS through a
      `prefers-color-scheme` listener), jump spans, overlapping-cue warning,
-     timeline layout (see 3.3's timeline notes), max parallel jobs, and the
+     timeline layout (see 3.3's timeline notes), max parallel jobs (row
+     REMOVED in 5.3 together with its Advanced section — the queue is serial;
+     the key stays), and the
      Workspace's default layout (3.17) — all through `useSetting` (persisted
      on disk via `electron-store` since 3.17, see "State management").
      Wireframe rows without a real feature behind them
@@ -256,7 +259,9 @@ subtitle synchronization (global delay, per-line time/duration edits).
      `loadDemoMedia` (a function, gated at its own top) this needed
      restructuring: the atom now starts `[]`, and a module-level
      fire-and-forget `readAppInfo().then(...)` seeds `MOCK_JOBS` in ONLY
-     when `!isPackaged` — same call, same rationale as 3.13. The list is
+     when `!isPackaged` — same call, same rationale as 3.13 (SUPERSEDED in
+     5.3: the seeds now live in main and reach the renderer through the jobs
+     mirror; the gate is main's `app.isPackaged`, same fact). The list is
      briefly empty on boot until that (fast, cached) check resolves; nothing
      downstream cared, e2e included (Playwright's assertions already poll/
      retry rather than checking instantly). Verified the same three ways as
@@ -275,7 +280,8 @@ subtitle synchronization (global delay, per-line time/duration edits).
      run, and would only turn Run/Retry into a silent no-op for whatever
      legitimate jobs step 4/5 eventually lets a real user stage. Revisit
      once the real backend lands (the mock runner gets deleted outright,
-     not gated).
+     not gated) — DONE in 5.3: deleted along with the renderer-side seeds and
+     factories; the seeds moved to main behind the same gate.
    - 3.15 ✅ **`stageAddStream`/"+ Add" gated too — 3.14's audit missed it.**
      Asked "is there anywhere else?" a second time, traced every exported
      workspace/subtitle-editing action instead of pattern-matching on "looks
@@ -471,7 +477,8 @@ subtitle synchronization (global delay, per-line time/duration edits).
      cut into cues. ONE master SVG, three cuts (the About tile, the top bar's
      `AppLogoIcon`, the OS icon rendered by `npm run icon:render`) — the
      asset pipeline is in "App identity & build info". Renaming again stays a
-     one-key change plus the e2e literal. Dev-only side effect of the package
+     one-key change plus the e2e literal (the `take:` IPC channel prefix is
+     deliberately NOT part of it — see roadmap 5.2). Dev-only side effect of the package
      rename: `app.getPath('userData')` derives from it in dev, so persisted
      dev settings start fresh once (`…/Application Support/take`). The UI
      accent then followed the icon: the blue `--color-accent` family became
@@ -481,8 +488,9 @@ subtitle synchronization (global delay, per-line time/duration edits).
    shipped in the installers, so the app never distributes ffmpeg — GPL
    conveyance stays with the builder/user, and GPL full-codec builds are fine
    since we spawn a separate process, never link):
-   - 4.1 **Three-way source setting** (Settings → Advanced + the first-run
-     dialog): (a) the system-installed ffmpeg — auto-detected best-effort:
+   - 4.1 **Three-way source setting** (Settings → Advanced — a section to
+     RE-CREATE then: its only row, "Max parallel jobs", went in 5.3 — + the
+     first-run dialog): (a) the system-installed ffmpeg — auto-detected best-effort:
      known locations plus a login-shell `command -v` probe (a GUI app's own
      PATH is launchd's minimal one on macOS); the option renders disabled
      when nothing is found — (b) an app-managed download (the DEFAULT
@@ -526,8 +534,368 @@ subtitle synchronization (global delay, per-line time/duration edits).
      main's `electron-store` file, so the configured ffmpeg path becomes just
      another `AppSettings` key that main reads directly — no renderer round
      trip.
-5. ⏳ Real application API (jobs) callable from the renderer
-6. ⏳ Implement real actions
+5. ⏳ **Real application API — ffmpeg library, job service, `jobs`/`media`/`dialogs`
+   namespaces (design DECIDED 2026-09; implement in the order of 5.11).** Main OWNS
+   the jobs; the renderer mirrors them. The mock domains graduate to real backing
+   with their hook surfaces unchanged (see "State management").
+   - 5.1 **Three layers in main, dependency direction strictly `api/` → `jobs/` →
+     `ffmpeg/`.**
+     - **A. `src/main/ffmpeg/` — the typed ffmpeg/ffprobe library.** `index.ts`
+       exports ONE function per feature the app needs (never a general ffmpeg
+       surface), each with CONCRETE input/result types — no generics here,
+       nothing in this layer is parameterized by "which operation". Queries:
+       `probeMedia`, `readSubtitleStream`, `probeBinaryVersion` —
+       `(binaries, input, { signal }) → Promise<Result>`. Operations:
+       `extractStream`, `remux` —
+       `(binaries, input, { signal, onProgress, onLog }) → Promise<Result>`.
+       `private/` holds the UNTYPED runner (`spawn-binary.ts`:
+       `(binary, args, { signal, stdin, onStdout, onStderr })` — `spawn` with an
+       args ARRAY, never `exec`/a shell string (file names with spaces/`$`,
+       `maxBuffer`, and no streaming); `windowsHide: true`; stdin piped for the
+       graceful `q`, so NO `-nostdin`), the pure parsers (`parse-progress.ts` for
+       `-progress pipe:1 -nostats` key=value blocks — `out_time_us`, `total_size`,
+       `speed`, `progress=continue|end`; percent = `out_time` over the source
+       duration — and `parse-probe.ts` for
+       `ffprobe -print_format json -show_format -show_streams`: fraction frame
+       rates like `24000/1001`, tags, dispositions), the pure arg builders
+       (`build-extract-args.ts`,
+       `build-remux-args.ts` — add + remove compile into ONE `-map` list),
+       `format-command.ts` (args → the display string the cards show, NEVER
+       executed) and `ffmpeg-error.ts` (the typed error the runner throws:
+       `kind` ∈ `binary-missing` — spawn `ENOENT` arrives as the child's `error`
+       EVENT, not an exit code — | `spawn` | `exit` (non-zero code + stderr tail)
+       | `cancelled`). RULES: no `electron` import, no ids, no settings reads, no
+       knowledge of jobs; the binary paths ALWAYS arrive as a parameter
+       (`{ ffmpeg, ffprobe }`), so every function is stateless. stderr is decoded
+       through a `StringDecoder`/`readline` (chunks split lines AND multibyte
+       characters). Cancellation: `child.kill()` is `TerminateProcess` on
+       Windows (no signals), so the cross-platform graceful stop is writing
+       `q\n` to stdin with a `SIGKILL` fallback after a timeout; a cancelled run
+       exits non-zero and is classified `cancelled`, never `exit`. Unit-tested
+       under vitest: the parsers/builders against committed fixture output
+       (`tests/fixtures/` — ffprobe JSON of the `tests/assets` files, captured
+       `-progress` blocks), the runner against `process.execPath -e "…"` as a
+       fake binary that prints, sleeps and exits with a chosen code.
+     - **B. `src/main/jobs/` — the job service (stateful, `electron`-free).** Owns
+       the job list + state machine (`pending → queued → running → done|failed`;
+       cancel → `pending`), id generation (`crypto.randomUUID()` — ids must stay
+       unique across restarts for the `session.json` restore, so never a
+       counter; no nanoid needed), the registry of RUNS (one `AbortController`
+       each — `cancel(id)` is `controller.abort()`; cancelling an id that just
+       finished is a no-op), admission against `maxParallelJobs` (read from
+       main's store directly — split the store out of `api/settings.ts` into a
+       main-internal module for that), promotion of queued jobs, the compile
+       step (5.4), the fan-out of a run's progress onto its jobs' snapshots
+       (coalesced to a few updates/second; a BOUNDED log tail per job — a
+       two-hour remux prints thousands of lines), the planning check (5.5), the
+       quit drain (5.8), later the `session.json` persistence. Asks the binary
+       resolver for the paths right before each run (4.3's
+       re-probe-before-each-job, for free). Notifies through a tiny in-process
+       emitter — `changed(job)` / `removed(id)`. Separate from A because A is
+       stateless functions over a binary and B is stateful bookkeeping;
+       separate from C because `api/*.ts` import `electron` (vitest can't load
+       them) and THIS is where the logic worth testing lives (admission,
+       promotion, compilation, cancel races, the planning check). Also home of
+       the output-name derivation the renderer's `job-factories.ts` used to
+       mock (deleted in 5.3).
+       ✅ **Landed 2026-09 in its FIRST shape** (`createJobManager` in
+       `src/main/jobs`; `private/` = `job-manager.ts`, `output-path.ts`, a
+       tiny typed `emitter.ts`; 18 unit tests in `tests/unit/jobs/`): the
+       list and its transitions ONLY — `list`/`create`/`run`/`runAll`/
+       `cancel`/`discard`/`dismissDone`/`on('changed' | 'removed')` — plus an
+       `initialJobs` option (a restored `queued`/`running` job comes back
+       `pending`) and an injectable `newId`. Owner decisions that trimmed it:
+       NO executor or process yet — a job set to run stays `running`
+       (indeterminate bar) until cancelled, nothing reaches `done`/`failed`
+       by itself, and `command` stays unset until layer A formats real args;
+       the queue is SERIAL — one run at a time, `maxParallelJobs` ignored —
+       because parallelism brings dependencies between jobs and is a later
+       improvement (so the "Max parallel jobs" settings row hides in the
+       mirror step, its key kept). The 5.4 grouping IS enforced already
+       (twenty pure lines, and the mirror's cancel behavior must not change
+       later): a run's group is the job plus its WAITING (pending/failed)
+       structural siblings on the same source `path`; siblings already
+       queued/running keep their own run. Deferred to when execution exists:
+       the planning check (5.5), the conflict result union, the quit drain,
+       progress coalescing, the `AbortController` registry. Wired to the
+       renderer in 5.3 (adapter `src/main/api/jobs.ts`, mirror
+       `state/jobs.ts`). **`create` is IDEMPOTENT for structural jobs**
+       (owner decision after the 5.3 review): a remove-stream job is keyed by
+       source path + stream index, an add-stream job by source path + the
+       added file's path, and while a job with that key is active
+       (pending/queued/running) `create` returns IT and emits nothing — done
+       and failed jobs don't block a new staging, extract jobs are never
+       deduplicated. Why in main and not a disabled button: the renderer
+       stages by reading a MIRROR that lags one IPC hop, so two fast clicks
+       used to create two remove jobs (the synchronous mock never could), and
+       only the list's owner can guarantee "one staged change per stream"
+       for every caller — "+ Add" twice now stages one row too. This is also
+       the mechanism the Subtitles "Save" re-use rides on (Known TODOs).
+       **Review pass after 5.3:** `promote` used to pick the oldest QUEUED job
+       by creation order — wrong when a job created earlier is run later than
+       one created after it; a `queuedRunOrder` list now records the actual
+       queuing order (`run` pushes, `promote` shifts, `cancel` removes), with
+       a test. The staging key is a `JSON.stringify` tuple (a `:` inside a
+       real path can't be misread as a separator) and its `switch` ends in a
+       `satisfies never` default, so a new `JobType` without a case fails to
+       typecheck instead of silently never deduplicating. The active statuses
+       are ONE shared list, `ACTIVE_JOB_STATUSES` (`@shared/jobs`), used by
+       the manager's dedupe, the renderer's staged marks and the badge count,
+       so they can't drift apart. An untagged stream's default extract name
+       falls back to `<type><index>` (`sample.audio1.mka`) rather than the
+       bare type, so two untagged streams of one type never share a path.
+     - **C. `src/main/api/jobs.ts` + `api/media.ts` + `api/dialogs.ts` — the IPC
+       adapters**, as thin as `api/settings.ts`: validate the untrusted
+       arguments (input paths exist, the output directory is writable — the
+       zod question in "Known TODOs" stays open for the richer payloads), call
+       B (jobs) or A directly (queries never enter the queue), return
+       serializable data; plus the outbound side — ONE subscription to B's
+       emitter forwarding each event to the window(s) (5.2).
+   - 5.2 ✅ **Main→renderer push: one channel per event, typed names — the
+     SAME rule as methods.** A method call travels on
+     `take:<namespace>.<method>` (`invoke`/`handle`); a push event travels on
+     `take:<namespace>.<event>` (`webContents.send`/`ipcRenderer.on`).
+     `apiChannel`/`apiEventChannel` in `src/shared/api/index.ts` are the ONE
+     place the naming rule lives, and Devtron shows the event name per
+     message. Each namespace declares its events next to its methods
+     (`JobsApiEvents = { 'jobs.changed': Job; 'jobs.removed': { id } }`; 4.2's
+     download progress becomes `'ffmpeg.downloadProgress'` the same way) with an
+     `<NAMESPACE>_EVENT_NAMES` tuple; `index.ts` composes `AppApiEvents` +
+     `API_EVENT_NAMES` with the same `satisfies` + compile-time guards as the
+     methods. The preload exposes `appApi.events.on(name, listener) →
+unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
+     else — the page can't subscribe to arbitrary channels) and one
+     `ipcRenderer.on` for THAT event's channel, wrapped so the
+     `IpcRendererEvent` (it carries `sender`) never reaches the page, with
+     the matching `removeListener` as the unsubscribe; `ipcRenderer` itself
+     stays unexposed. `window.appApi` is typed `AppBridge` (= `AppApi` +
+     `events`). Main emits through `emitApiEvent(name, payload)`
+     (`src/main/api/events.ts`, to every non-destroyed window); the renderer
+     subscribes through ONE generic wrapper, `onApiEvent(name, listener)`
+     (`renderer/api/private/events.ts`) — no per-namespace event wrappers.
+     Events carry FULL snapshots (a whole `Job`), never deltas: idempotent
+     and order-tolerant (Electron IPC to one renderer is ordered across
+     channels), so boot is "subscribe, THEN `jobs.list()`"; hydration then
+     only ADDS the jobs the mirror doesn't know yet and skips ids a
+     `jobs.removed` already dropped, so neither arrival order can clobber
+     the other (see 5.3's review pass). Callbacks never cross IPC —
+     `onProgress`/`onLog` exist only between A and B. Unit-tested in
+     `tests/unit/api.test.ts` (per-event channel, unsubscribe, allowlist
+     rejection, and that no event channel collides with a method channel —
+     `handle` and `send` are separate mechanisms even on the same string).
+     History (owner review, 2026-09): the first cut multiplexed every event
+     over a single `app-api:event` channel with an in-preload dispatcher
+     reading the name out of the payload — inconsistent with the per-method
+     channels and opaque in Devtron — and the prefix was `app-api:`; both
+     were replaced by this. `API_CHANNEL_PREFIX` (`take:`) is a fixed
+     protocol token, deliberately NOT derived from `productName`: channel
+     names are internal wiring that must not change with branding (and
+     `src/shared` can't read electron-builder.yml). See "Adding an API event"
+     under the IPC pattern.
+   - 5.3 ✅ **Ownership: main owns the jobs, jotai mirrors them.** `state/jobs.ts`
+     keeps `jobsAtom` — the renderer-side source of truth, because React has to
+     render from memory — and EVERY hook unchanged; the action functions become
+     one-line IPC calls (`runJob(id)` → `jobs.run(id)`); the fake runner
+     (`state/private/fake-job-runner.ts`), the seeds (`mock-jobs.ts`) and the
+     renderer-side factories (`job-factories.ts`) are DELETED outright (as 3.14
+     promised), replaced by `state/private/jobs-sync.ts`, which subscribes to
+     `jobs.changed`/`jobs.removed` and writes the atom via `getDefaultStore()`
+     (the shape the mock runner already had); a `loadJobs()` (subscribe, then
+     hydrate from `jobs.list()`) is awaited in `main.tsx` next to
+     `loadSettings()`. Staged marks keep deriving from pending jobs — staging
+     now round-trips through `jobs.create(spec)` (main returns the created job),
+     one IPC hop before the mark appears. Why main: admission must live where
+     the processes are, a renderer reload must not orphan children, quit must
+     be able to drain them, and the decided `session.json` restore needs the
+     pending queue on the main side.
+     LANDED as designed, with these specifics: `stageJob(type, spec)` replaced
+     `enqueueJob` (`state/jobs.ts`) — the workspace/subtitle-editing staging
+     actions call it with a `JobSpecs` entry and main derives the output
+     path; `stagedStreamFromFile` moved to `state/private/staged-stream.ts`
+     (the only survivor of `job-factories.ts`); `startJobsSync` upserts full
+     snapshots (a new id goes on top, a known id is replaced in place so
+     unchanged cards keep their references) and drops
+     removed ids from the per-id atom family; `main.tsx` awaits
+     `Promise.all([loadSettings(), loadJobs()])`. The mock seeds live in
+     `src/main/jobs/private/mock-jobs.ts` (exported as `MOCK_JOBS`), fed to
+     the manager as `initialJobs` when `!app.isPackaged` in
+     `src/main/api/jobs.ts` — the 3.13/3.14 gate; the manager lists oldest
+     first and the mirror reverses (newest-first UI). The `jobs` handlers
+     validate every argument (`isJobType`/`isJobSpec` in `@shared/jobs`,
+     `isFileDescriptor`/`isStreamDescriptor` in `@shared/media`, a non-empty
+     string id) and throw on a bad one, like `settings.set`. The "Max
+     parallel jobs" row went WITH its whole Advanced section
+     (`settings-advanced.tsx` deleted — it was the section's only row; the
+     `maxParallelJobs` key stays, documented in the contract). e2e: the Jobs
+     flow now drives Retry → running → Cancel → pending → Discard → empty,
+     each status arriving as a push event; nothing completes yet. Dev
+     consequence, as intended: a renderer reload (HMR, DevTools reload)
+     re-hydrates from main, so the jobs survive it.
+     **Review pass after 5.3:** `loadJobs` hydration MERGES into the mirror —
+     it adds only ids the mirror doesn't know and skips ids a `jobs.removed`
+     dropped since subscribing — so the list response can never clobber a
+     newer event whatever the arrival order (under Electron's ordered
+     delivery the plain replace was already correct; this is belt and
+     braces, costing exact ordering only inside the boot race window), and a
+     failed hydration is logged in `main.tsx` instead of blanking the app
+     (settings, which the first paint depends on, still gate it). Staging
+     races: a `stageJob` round trip can outlive the file it was staged for
+     (close/open during the hop — `discardStagedJobs` ran before the job
+     existed), so every staging action routes main's answer through
+     `discardIfOrphaned` (`state/workspace.ts`), which discards a job whose
+     source is no longer loaded; `stageRemoveStream` also keeps an in-flight
+     set per stream index (with main's idempotent `create` the second click
+     was already a no-op, so this is redundant hardening).
+     `saveCuesAsStream` clears the cue overlay only after main confirms the
+     job, so a failed create no longer loses the edits. A dropped `File`'s
+     stand-in path is per-drop unique (`<uuid>/<name>`, see 5.7).
+     Housekeeping: `retryJob` is an alias of `runJob`; `isOneOf`
+     (`@shared/utils/one-of`) is the one string-literal guard behind setting
+     enums, job types and event names; `isVideoFileName` rejects a bare
+     `.mkv` like `fileExtension` does.
+   - 5.4 **Jobs versus runs (decided: one card per change; the service maps
+     jobs to runs).** A JOB is what the user sees and acts on (a card: Run,
+     Discard, Retry). A RUN is what has a process, a command line, a log,
+     progress, an exit code and a cancel. Extract/export: one job = one run.
+     Structural jobs (add/remove stream, later metadata edits and the subtitle
+     "Save") on the SAME source compile into ONE `-c copy` remux run with ONE
+     output (the compile rule under "Jobs are pending by default") — two
+     separate processes would each write `<stem>.edited.<ext>`, and the second
+     output would not even contain the first change. Jobs never learn how
+     they execute; the UI just sees N cards updating in lockstep. Rules the
+     service enforces: (1) the grouping key is the source file; (2) Run now on
+     one structural card starts the WHOLE group, and Retry on one failed card
+     recompiles the group with its siblings; (3) Cancel on one card cancels the
+     RUN — every job in it returns to `pending`; (4) a run holds ONE
+     `maxParallelJobs` slot however many cards it carries; (5) progress,
+     command and log fan out identically to every job of the run. The `Job`
+     snapshot carries an optional `runId` (unused by the UI today; enables a
+     "runs together with 1 other change" hint later).
+   - 5.5 **Output policy — the "never overwrite" rule, made precise.** ffmpeg
+     output NEVER targets the source path or any input file (main rejects both
+     in the dialog handler even when the OS allows the pick). Extract and
+     export prompt a NATIVE save dialog AT SCHEDULING
+     (`dialogs.chooseOutputPath`, defaulted to the derived name —
+     `<stem>.<lang>.<ext>`, or `<stem>.<type><index>.<ext>` for an untagged
+     stream — in the media's folder); the chosen path is what the
+     card shows. Picking an existing file there triggers the OS's own
+     "replace?" confirmation = explicit CONSENT, recorded on the job
+     (`overwrite: true` → that run gets `-y`; everything else `-n`). Structural
+     runs do NOT prompt per job (a removal is a mark, not a save; the output
+     belongs to the run, one per source): the group output defaults to
+     `<stem>.edited.<ext>` next to the source and shows on its cards (a "Change
+     output" card action can come later). Before ANY run starts — Run now, Run
+     all, Retry — B runs a pure PLANNING check over the jobs about to start:
+     builds the runs, then flags outputs that already exist without consent
+     (yesterday's `sample.edited.mkv`; a `sample.eng.srt` the user downloaded),
+     outputs that collide WITHIN the batch (two `eng` subtitle streams, full +
+     SDH, → the same `sample.eng.srt`), and any run whose output equals one of
+     its inputs. Why before spawning: ffmpeg's default on an existing output is
+     an interactive `Overwrite? [y/N]` prompt on stdin, and with stdin piped for
+     the graceful `q` the job would hang at 0% forever. Conflicts are RETURNED,
+     not shown by main: `jobs.run`/`jobs.runAll` resolve
+     `{ ok: true } | { ok: false, conflicts }`, the renderer shows the app's
+     `ui/dialog` and re-invokes with resolutions (overwrite these / choose
+     another path through the save dialog / cancel). Replacing the source is a
+     deferred improvement — see "Known TODOs".
+   - 5.6 **Queries are calls, not jobs.** `media.probe(path)` (ffprobe, headers
+     only, near-instant → `MediaInfo`), `media.readSubtitles(path, streamIndex)`
+     (`ffmpeg -map 0:N -f srt pipe:1` → cues; reads through the WHOLE container,
+     so the first read of a large file is disk-bound — ffmpeg has no cache, a
+     second run is fast only because the OS page cache holds the file) and the
+     `+ Add` file's own read (`fs.readFile` + a parser, no ffmpeg) are plain
+     `invoke` methods with an `AbortSignal` in main: no card, no queue, no
+     progress. Subtitle reads never block loading: the streams arrive from the
+     probe, then each text subtitle stream's cues and `cueCount` fill in
+     asynchronously (loading state on the panel), and every outstanding read
+     is aborted when the file closes (one `AbortController` per loaded file).
+     Bitmap subtitles (`hdmv_pgs_subtitle`, `dvd_subtitle`) have no text: the
+     descriptor marks them non-editable. Plan for encoding detection on `.srt`
+     files (many are not UTF-8). Expected failures cross `invoke` as RESULT
+     UNIONS (`{ ok: true, value } | { ok: false, error }`): Electron serializes
+     a thrown error down to its `message`, losing `kind` and friends; throwing
+     stays for contract violations only (as `settings.set` does). Probes get a
+     timeout — a hung ffprobe on a malformed file must not hang the open flow.
+   - 5.7 ✅ **Types graduated to `src/shared` — as TOPIC folders, not into the
+     API contract files.** `renderer/shared/media` → `src/shared/media/`
+     (`FileDescriptor`, `StreamDescriptor` + variants, `SubtitleCue`, …) and
+     `renderer/shared/jobs` → `src/shared/jobs/`: data types are consumed by
+     the `ui` layer (`ui/file-info`), and importing the API contract from
+     there would be the wrong smell even though the boundaries rule allows
+     `ui` → `src/shared`. The `jobs`/`media` namespace contract files
+     (`src/shared/api/*.ts`: methods + events) arrive with the IPC adapters.
+     `FileDescriptor` gained a REQUIRED `path` — the file's identity for main;
+     `name` is its last segment — so the mocks carry synthetic paths
+     (`/demo/sample.mkv`) and a dropped `File`, which exposes no path to the
+     renderer, carries a synthetic, per-drop-unique stand-in (not just its
+     bare name — two drops of same-named files must not collide as one
+     "source" for job dedup/staged marks) until the preload's lookup lands
+     (5.9; the e2e drop helper's synthetic `File`s never have one). `Job` is
+     NESTED (owner decision): `JobOf<T>` holds `id`, `type: T`, `status`,
+     `input: JobInputs[T]`, `runId?`, `command?`, `log?`, `progress?`,
+     `error?`, `result?: JobResults[T]`, `elapsed?`; and
+     `Job = { [T in JobType]: JobOf<T> }[JobType]`
+     (distributive, so `switch (job.type)` still narrows in the card
+     factory); `JobSpecs[T]` = the input minus the derived `outputPath` (what
+     `create` takes); `JobProgress` (percent, out time, speed) and `JobError`
+     (`kind`, `exitCode?`, `excerpt`) are ONE uniform type each — every ffmpeg
+     run reports the same fields, the UI has one `ProgressBar` and one
+     `ExecutionLog`; `STRUCTURAL_JOB_TYPES`/`isStructuralJob` name the
+     add/remove types that both the 5.4 grouping and the workspace's
+     staged-mark derivation key on. Cards show `fileBaseName(input.outputPath)`.
+     New `@shared/utils/file-path` (`fileBaseName`, `fileStem`,
+     `fileExtension`, `siblingFilePath` — either separator, no `node:path`, so
+     the renderer and main derive names identically; unit-tested). The
+     staged-mark derivation and `discardStagedJobs` now match jobs to the
+     loaded file by `path`, not `name`. Layer A imports these from
+     `@shared/media`/`@shared/jobs`, never redeclares them; anything crossing
+     IPC lives in `src/shared` — the renderer can't import main. Verified: the
+     e2e suite stayed green on the built app (nothing user-visible changed).
+   - 5.8 **Quit = cancel, drained.** `before-quit` with running runs:
+     `preventDefault`, hide the window (responsiveness), write `q` to every
+     child, `SIGKILL` fallback after a short timeout, delete partial outputs,
+     then quit again behind a flag. "Await the children" means await their
+     CANCELLATION (milliseconds), never their completion — consistent with the
+     session decision that a job running at shutdown comes back as `pending`.
+     Partial outputs are also deleted on cancel and on failure (the user gets
+     Retry) — never junk next to the source.
+   - 5.9 **Native dialogs namespace (`dialogs`)**: `chooseOutputPath` (5.5),
+     `chooseInputFile` (the `+ Add` picker), `openMedia` (the real
+     `Open media…`, which goes through `openMedia(file?)`/`requestMedia` like
+     every other entry point — 3.18). Main needs a PATH for everything: a
+     dropped `File` has none since Electron 32 removed `File.path`, so the
+     preload exposes `webUtils.getPathForFile(file)` as a preload-native
+     function next to `appConstants` (it can't go through the generic invoke
+     bridge). A file opened by path also needs a URL the `<video>` can play
+     (today only `blob:` from a dropped `File` passes the CSP) — decide between
+     a custom `protocol.handle` scheme and `file:` in `media-src` when wiring
+     `openMedia`.
+   - 5.10 **Binary path before step 4 exists.** Layer A needs a binary path from
+     day one; 4.1/4.2's detection and download come later. The bridge is
+     landing the SHAPE of 4.3 first — per-binary path settings that main reads
+     and probes (`probeBinaryVersion`), no picker/download UI yet — so
+     development points at the local install. The two steps then meet without
+     rework.
+   - 5.11 **Order of implementation (revised 2026-09 — the job manager first,
+     then the mirror, so main controls the jobs before any process exists):**
+     (1) ✅ the shared types (5.7); (2) ✅ layer B in its first shape (see B
+     above); (3) ✅ layer C + the event plumbing (5.2) + the renderer mirror
+     (5.3) — deleting the mock runner/seeds/factories, moving the mock seed
+     jobs into main behind the same `isPackaged` gate (they back the e2e's
+     Clear finished/Dismiss/Retry coverage until real jobs exist), removing
+     the "Max parallel jobs" row with its Advanced section (serial queue), and
+     trimming the e2e Jobs
+     flows to the transitions that exist (no completion yet); (4) the file
+     slice (5.9): `getPathForFile` in the preload, `dialogs.openMedia`, the
+     `take-media://` protocol replacing the blob URL, an `fs.stat`-only
+     `media` query; (5) the 4.3 path settings (5.10); (6) layer A with its
+     unit tests + `tests/fixtures`, wired into B (progress, completion, the
+     planning check, the drain); (7) e2e against real jobs on the
+     `tests/assets` fixtures, skipping the ffmpeg-dependent specs when no
+     binary is configured on the machine (ffmpeg is not an app dependency).
+6. ⏳ Implement real actions. The "Save into the edited stream" job (see "Known
+   TODOs") lands here as a structural job of its source's run; it produces a NEW
+   file until the deferred replace-the-source improvement exists.
 
 ## Stack
 
@@ -633,8 +1001,19 @@ branch.
 src/
   main/       Electron main process (Node). index.ts = entry; api/ = the API
               implementations, one file per namespace (api/app.ts,
-              api/settings.ts — the electron-store-backed settings) assembled +
-              registered by api/index.ts
+              api/settings.ts — the electron-store-backed settings, api/jobs.ts
+              — the job manager's adapter + its seed gate; step 5 adds
+              api/media.ts, api/dialogs.ts) assembled + registered by
+              api/index.ts — thin IPC adapters only — plus api/events.ts, the
+              outbound emitApiEvent every namespace pushes through. Step 5 adds two
+              `electron`-free folders beneath them (roadmap 5.1): ffmpeg/ = the
+              typed ffmpeg/ffprobe library (one exported function per app
+              feature; private/ = the untyped spawn runner, parsers, arg
+              builders), jobs/ = the job service (landed first — roadmap
+              5.1 B: job list, transitions, the 5.4 grouping, serial queue;
+              the runs registry, planning check and quit drain come with
+              layer A). Both are eslint-enforced electron-free. Dependency
+              direction is strictly api/ → jobs/ → ffmpeg/.
   preload/    Preload script — bridges the allowlisted API via contextBridge
               (window.appApi) and exposes the static app constants
               (window.appConstants — contract in shared/api/app-constants.ts,
@@ -645,9 +1024,10 @@ src/
     assets/       Static renderer assets: main.css (the design tokens) and
                   app-icon.svg, the app icon's MASTER artwork (see "App
                   identity & build info")
-    api/          Typed wrappers components call (never touch IPC directly) —
-                  one private/<namespace>.ts per API namespace (mirroring
-                  shared/api/) plus private/bridge.ts, re-exported flat by index.ts
+    api/          Typed wrappers the state layer calls (nothing else touches IPC)
+                  — one private/<namespace>.ts per API namespace (mirroring
+                  shared/api/) plus private/bridge.ts and private/events.ts (the
+                  generic onApiEvent subscription), re-exported flat by index.ts
     components/   ui/ · shared/ — see "UI architecture" below
     screens/      One component per screen (workspace, jobs, settings, about). Screens
                   are components too, but sit directly under renderer/ (NOT in
@@ -658,10 +1038,7 @@ src/
     shared/       Renderer-wide code shared across the renderer's big parts
                   (components/, state/, screens/): types, utilities, … —
                   renderer-ONLY by design, one topic folder each. Today it
-                  holds the domain DATA types — media/ (FileDescriptor,
-                  StreamDescriptor, SubtitleCue, …) and jobs/ (Job union,
-                  JobStatus) — the mock stand-ins that graduate into the real
-                  API contract (src/shared) in step 5 — plus playback/ (the
+                  holds playback/ (the
                   PlaybackClock anchor + its per-animation-frame
                   interpolation hook, see "State management"), caret/ (the
                   caret-restore hook behind the stepping inputs' ↑/↓ —
@@ -672,12 +1049,15 @@ src/
                   isLinux and the ⌘/Ctrl key label — see "App identity &
                   build info"). Renderer-only
                   helpers belong here too; environment-agnostic pure helpers
-                  still go to src/shared/utils.
+                  still go to src/shared/utils, and the domain DATA types
+                  (FileDescriptor, Job, …) live in src/shared/media and
+                  src/shared/jobs since 5.7 — both processes need them.
     state/        jotai atoms + the custom hooks wrapping them (one file per
-                  domain + private/ for fixtures, factories, and the mock
-                  runners) — see "State management"
+                  domain + private/ for fixtures (mock-media), the IPC mirror
+                  (jobs-sync), shared atoms and helpers) — see "State management"
   shared/     Code shared by both sides. api/ = THE API contract: one
-              `<namespace>.ts` per namespace (its types + allowlist slice, mirroring
+              `<namespace>.ts` per namespace (its types, method allowlist slice and — from
+              step 5 — event names, mirroring
               main/api/) composed by index.ts, which holds the cross-namespace IPC
               plumbing (channel naming, bridge builder, allowlist guard),
               constants.ts = app-wide constants (flat file until it grows, e.g.
@@ -688,9 +1068,21 @@ src/
               maintained as separate files (e.g. utils/format — the formatters behind
               ui/detail-line; pure functions over ffmpeg data, usable from any process
               and unit-tested without tsconfig gymnastics). Either way the import path
-              is `@shared/utils/<topic>`.
+              is `@shared/utils/<topic>` (utils/file-path = separator-agnostic
+              name/stem/extension/sibling helpers shared by main and the
+              renderer; utils/one-of = the string-literal type guard behind
+              every allowlist check). media/ and jobs/ = the domain DATA types
+              (FileDescriptor, StreamDescriptor, SubtitleCue; Job, JobOf<T>,
+              JobInputs/JobSpecs/JobResults, JobProgress, JobError,
+              STRUCTURAL_JOB_TYPES) as topic folders, deliberately OUTSIDE
+              api/ because the ui layer consumes them — roadmap 5.7.
 tests/
-  unit/       vitest — pure logic (bridge mapping, later: ffmpeg command building)
+  unit/       vitest — pure logic (bridge mapping, settings guards, formatters,
+              file-path helpers; jobs/ = the job manager; later the ffmpeg
+              parsers/arg builders against tests/fixtures and the spawn runner
+              against `process.execPath -e` as a fake binary)
+  fixtures/   Captured tool output committed for the unit tests (arrives with
+              layer A): ffprobe JSON of the tests/assets files, `-progress` blocks
   e2e/        Playwright Electron — drives the built app in out/; every launch
               gets an isolated user-data dir (launch.ts) since settings persist
               on disk
@@ -717,8 +1109,8 @@ code consumes it only through `useAppConstants()` in `src/renderer/shared/app-co
 never the global). The renderer's CSP lives in `src/renderer/index.html`.
 
 The API is **typed end-to-end at compile time** and organized in **namespaces**
-(`app`, `settings`, later `jobs`, `media`, …): the bridge shape is
-`window.appApi.<namespace>.<method>(…)` (channel `app-api:<namespace>.<method>`),
+(`app`, `settings`, `jobs`, later `media`, `dialogs`, …): the bridge shape is
+`window.appApi.<namespace>.<method>(…)` (channel `take:<namespace>.<method>`),
 and each namespace lives in its own pair of files — contract in
 `src/shared/api/<namespace>.ts`, implementations in `src/main/api/<namespace>.ts`.
 React components still call plain flat async functions
@@ -752,6 +1144,34 @@ React components still call plain flat async functions
 
 Treat IPC arguments as untrusted at runtime (validate in main-process handlers once real
 file-system/ffmpeg operations land).
+
+### Adding an API event (main → renderer push)
+
+Events are the ONLY main→renderer direction (callbacks never cross IPC). Each event
+has its own channel, `take:<namespace>.<event>` (`apiEventChannel`), exactly as each
+method has `take:<namespace>.<method>` (`apiChannel`). Design and rationale: roadmap 5.2.
+
+1. **`src/shared/api/<namespace>.ts`** — add the event to the namespace's
+   `<Namespace>ApiEvents` type (`'<namespace>.<event>': PayloadType`) and its name to
+   the `<NAMESPACE>_EVENT_NAMES` tuple; `src/shared/api/index.ts` composes
+   `AppApiEvents`/`API_EVENT_NAMES` with the same `satisfies` + compile-time guards
+   as the methods.
+2. **`src/main/…`** — emit through `emitApiEvent(name, payload)`
+   (`src/main/api/events.ts`: `webContents.send` to every window). Payloads are
+   FULL snapshots, never deltas.
+3. **`src/renderer/api`** needs no per-event wrapper: the generic
+   `onApiEvent(name, listener)` (`private/events.ts`) is typed by the composed
+   `AppApiEvents`, so the new name is accepted the moment step 1 lands.
+4. **`src/renderer/state/<domain>.ts`** — the state domain subscribes and writes its
+   atom(s) through `getDefaultStore()`; components never see events. Data the app
+   shell needs at all times (the jobs mirror, for the badge) subscribes from a
+   `load…()` awaited in `main.tsx` — subscribe FIRST, then hydrate from the
+   namespace's `list()`; data only a mounted screen shows may use `onMount`.
+5. The preload needs **no changes** — `events.on` does the `ipcRenderer.on` for the
+   event's channel, wrapped so the `IpcRendererEvent` never reaches the page.
+6. `tests/unit/api.test.ts` already covers every allowlisted name (channel rule,
+   no collision with a method channel); add a case only when a payload carries
+   logic worth testing.
 
 ### Debugging IPC traffic
 
@@ -924,8 +1344,9 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
 - Atoms live in `src/renderer/state/`, one file per domain — `workspace.ts`
   (loaded media, streams panel, layout preset, playback), `subtitle-editing.ts`
   (cue edits, selection/search, timeline window), `jobs.ts`, `settings.ts`,
-  `navigation.ts`, `app-info.ts` — plus `state/private/` for fixtures, job
-  factories, the fake job runner, and atoms two domains share. Components never
+  `navigation.ts`, `app-info.ts` — plus `state/private/` for fixtures
+  (`mock-media`), the IPC jobs mirror (`jobs-sync`), the staged-row
+  synthesizer (`staged-stream`), and atoms two domains share. Components never
   import atoms directly: each domain exposes custom hooks (`useLoadedMedia()`,
   `usePendingMediaRequest()`, `useStreamsPanel()`, `usePlayback()`, `useLayoutPreset()`,
   `useSubtitleEditing()`, `useTimeline()`, `useSubtitleOverlayText()`,
@@ -936,10 +1357,14 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   makes the call inside an atom. `app-info.ts` is the first API-backed domain
   and the model for the read shape: an async read atom calls the wrapper on
   first read and jotai caches the result app-wide. Action-triggered calls
-  (probe a file, run a job) become async write atoms behind the domain's
-  action hooks; data PUSHED from main (progress events) becomes an atom
-  subscribing via `onMount`. The mock domains graduate to real API backing
-  this way (step 5) without their hook surfaces changing.
+  (probe a file, run a job) are one-line requests behind the domain's action
+  functions whose RESULT comes back as data. `jobs` is the model for the PUSH
+  shape: `state/private/jobs-sync.ts` subscribes to the `jobs.*` events
+  through `onApiEvent` and writes `jobsAtom` from outside React, started by
+  `loadJobs()` (awaited in `main.tsx`) because the shell's badge needs the
+  list at all times — an `onMount` subscription suits data only a mounted
+  screen shows. The jobs domain graduated this way (5.3) with its hook
+  surface unchanged; the remaining mock domain (media) follows.
 - Only `screens/` (and their `private/` children) may use those hooks; `shared/` and `ui/`
   are props-only (see layers above).
 - **Minimal writable state; everything else derives.** Source-of-truth atoms
@@ -949,8 +1374,9 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   timeline zoom). Streams-panel rows, staged marks, edited cues, overlay
   text, badge counts, … are derived atoms (memoized selectors, no storage).
 - **Staged stream changes ARE the pending jobs (decided).** There is no
-  separate "staged changes" store: staging a removal/addition enqueues a
-  pending remove/add-stream job, and the workspace DERIVES the panel's
+  separate "staged changes" store: staging a removal/addition asks main to
+  create a pending remove/add-stream job (`stageJob`), which arrives back
+  through the mirror, and the workspace DERIVES the panel's
   staged marks from the active jobs. Run-to-done or Discard on the Jobs
   screen clears the marks automatically — nothing to keep in sync.
 - **Unapplied cue edits are an overlay, not a mutated copy (decided).**
@@ -982,10 +1408,9 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   second; context would re-render every consumer under the provider, while per-job atoms
   (`atomFamily(jobId)` derived from the list) re-render only the affected card. IPC event
   listeners write to atoms through the jotai store from outside React.
-- **The app uses jotai's default store — never add a `<Provider>`.** The mock
-  job runner and playback ticker (`state/private/`) write atoms via
-  `getDefaultStore()` from outside React, exactly the shape of the step-5 IPC
-  listeners; a Provider would split them from the components' store.
+- **The app uses jotai's default store — never add a `<Provider>`.** The jobs mirror
+  (`state/private/jobs-sync.ts` — the IPC listeners) and the playback ticker
+  write atoms via `getDefaultStore()` from outside React; a Provider would split them from the components' store.
 - **Vite HMR resets/desyncs a running dev app whenever a `state/` module is
   edited** — verified: touching `state/workspace.ts` under `npm run dev` made
   the loaded file vanish (the hot-updated module creates NEW atom objects;
@@ -1030,8 +1455,8 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   identical copy with a cross-reference comment (e.g. `AppNavBarScreen` mirrors
   `ScreenName`); structural typing joins them at the shell/screens layer. Don't relax
   the rule for this — the duplication is the cheaper coupling. Domain DATA
-  types need no mirror since they live in `src/renderer/shared` (importable
-  by components and state alike); only view-state unions get mirrored, and
+  types need no mirror since they live in `src/shared` (`media/`, `jobs/` —
+  importable by components and state alike); only view-state unions get mirrored, and
   the state side mirrors the component (`state/workspace.ts`'s `StreamFilter`
   mirrors `panel-streams`', `WorkspaceStreamItem` mirrors `PanelStreamsItem`).
 
@@ -1108,7 +1533,11 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   - `@storybook/*`/`storybook` outside `*.stories.tsx` (and `.storybook/`), and
     `@playwright/*`/`playwright` outside `tests/e2e/` (specs AND their helpers,
     e.g. `launch.ts`/`drop.ts`) and `playwright.config.ts` — both guard against
-    IDE auto-import accidents.
+    IDE auto-import accidents;
+  - `electron`/`@electron/*` inside `src/main/jobs/**` and `src/main/ffmpeg/**` —
+    main's electron-free layers (roadmap 5.1) hold the logic worth unit-testing,
+    and vitest can only load them while nothing in them imports Electron; wire
+    Electron in `src/main/api` instead.
 
   Flat-config note: rule entries REPLACE (never merge) for a matching file, so the
   config builds each scope's full pattern list via the `restrictedImports()` helper —
@@ -1124,9 +1553,10 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
     → every renderer element EXCEPT `renderer/api` — API data reaches screens
     through state hooks.
     The `renderer/shared` element (`src/renderer/shared`) is importable by
-    every renderer part but holds only cross-part code (data types,
-    renderer-only utilities) — `ui` consuming a data shape (file-info's
-    `FileDescriptor`) stays app-agnostic by convention: no jobs/stream domain
+    every renderer part but holds only cross-part code (renderer-only types
+    and utilities). The domain DATA types live in `src/shared` (`media/`,
+    `jobs/`) — `ui` consuming a data shape (file-info's `FileDescriptor` from
+    `@shared/media`) stays app-agnostic by convention: no jobs/stream domain
     logic there.
   - Process boundaries: `src/shared` (`shared` element) may import only itself —
     never process-specific code; `main`/`preload` may import only themselves plus
@@ -1174,7 +1604,10 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   add-stream job (`saveCuesAsStream`); when the real actions land:
   - Repeated saves of the same stream RE-USE the already-queued job, which
     always runs with the LATEST version of the edits — one ffmpeg run however
-    often `Save` was clicked, never one job per click.
+    often `Save` was clicked, never one job per click. The job manager's
+    `create` is already idempotent per staged change (roadmap 5.1 B); the
+    save variant only has to key on the edited stream and refresh the job's
+    input instead of returning it untouched.
   - Saving while such a job is already queued shows an informative dialog,
     copy along these lines: _“There's already one job queued to update the
     media stream for the Subtitle "English". Saving it again will not create a
@@ -1186,6 +1619,39 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
     elsewhere (the Workspace drop zone's unsupported-file rejection, see
     roadmap 3.12): a title, a body, and action buttons passed as props so
     they render consistently (`Accept`, `Cancel`, …).
+- **Replace-the-source mode (DISCUSSED 2026-09, DEFERRED — an improvement AFTER every
+  basic feature works, not part of steps 5/6).** Today every run writes a NEW file and
+  the source stays byte-identical (roadmap 5.5). The wish: edits that FEEL in-place —
+  save subtitles/streams into the media you're looking at. Facts to remember when it
+  comes up:
+  - ffmpeg CANNOT edit a container in place. Every remux demuxes and muxes the whole
+    file; cues are packets interleaved in clusters between video/audio, so "change a
+    few subtitles" is a full rewrite with EVERY tool (`mkvmerge` too — only
+    `mkvpropedit` edits Matroska headers/tags/chapters/flags/attachments in place,
+    and it's another binary that can't touch stream content). The full-copy I/O can
+    be hidden, never avoided.
+  - Therefore the mode is write-then-swap: ffmpeg writes a temp file in the SOURCE'S
+    folder (same volume — a cross-volume rename is a copy and stops being atomic),
+    the job verifies a clean exit, then main renames it OVER the original in ONE
+    atomic `rename` (owner-agreed) — never "delete the original, then rename": a
+    crash in between leaves the user with no file. ffmpeg must never be given the
+    source itself as output (it truncates the input before reading it).
+  - Disk space: free space equal to the source is needed until the swap completes.
+  - Windows locks open files: the renderer's `<video>` holds the source open and a
+    rename over it FAILS there — the swap must release the media first (unload →
+    rename → re-probe → reload). Reloading after the swap is needed on every
+    platform anyway, since the streams changed.
+  - The planning check (5.5) treats this mode as consent for the source only; the
+    temp path is always fresh, so the run still uses `-n`.
+  - The Subtitles "Save" semantics (above) depend on it: with new-file mode every
+    save after the first produces `<stem>.edited.<ext>` again FROM THE ORIGINAL,
+    never from the previous save; with this mode Save rewrites the file you're
+    looking at and the workspace reloads it — what the button's label promises.
+    Until then the Save job defaults to a new file (step 6).
+  - Shape when implemented: a setting ("When applying changes: create a new file /
+    replace the original", default new file) with a per-run override later.
+  - The cheap subtitle path stays the sidecar export (`<stem>.eng.srt` next to the
+    video — every common player picks it up): fixing a few lines never needs a remux.
 - **"On start" setting + `session.json` (DECIDED — lands with step 5's real file open,
   deliberately not before: until a file can be reopened by path there is nothing a user
   could see restored).** A SECOND `electron-store` file, `session.json`, behind its own
@@ -1211,8 +1677,10 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   redistributed by us), so the remaining choice is the builder + pin policy.
 - CI workflow (lint + typecheck + test on push) — once a remote exists.
 - Runtime validation of IPC payloads (e.g. zod) — before real file operations. (The
-  `settings` namespace already validates its own by hand — `isSettingKey`/`isSettingValue`,
-  roadmap 3.17; the zod question is about the richer file/ffmpeg payloads to come.)
+  `settings` and `jobs` namespaces already validate their own by hand —
+  `isSettingKey`/`isSettingValue`, roadmap 3.17; `isJobType`/`isJobSpec` +
+  `isFileDescriptor`/`isStreamDescriptor`, 5.3; the zod question is about the richer
+  file/ffmpeg payloads to come.)
 - **React DevTools in the app's own DevTools — tried, doesn't work, don't
   re-attempt without a new upstream fix.** `electron-devtools-installer` DOES
   load the extension (confirmed via `session.defaultSession.extensions.getAllExtensions()`),

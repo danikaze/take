@@ -1,6 +1,7 @@
 import type { FC } from 'react';
 
-import type { ExtractStreamJob } from '@renderer/shared/jobs';
+import type { ExtractStreamJob } from '@shared/jobs';
+import { fileBaseName } from '@shared/utils/file-path';
 
 /**
  * Body line of an extract-stream job card: source file → produced file.
@@ -12,6 +13,6 @@ export const ExtractStreamJobBody: FC<{ job: ExtractStreamJob }> = ({
   job,
 }) => (
   <>
-    {job.source.name} → {job.outputName}
+    {job.input.source.name} → {fileBaseName(job.input.outputPath)}
   </>
 );

@@ -1,6 +1,7 @@
 import type { FC } from 'react';
 
-import type { RemoveStreamJob } from '@renderer/shared/jobs';
+import type { RemoveStreamJob } from '@shared/jobs';
+import { fileBaseName } from '@shared/utils/file-path';
 
 /**
  * Body line of a remove-stream job card: source (minus the stream) →
@@ -11,6 +12,7 @@ import type { RemoveStreamJob } from '@renderer/shared/jobs';
  */
 export const RemoveStreamJobBody: FC<{ job: RemoveStreamJob }> = ({ job }) => (
   <>
-    {job.source.name} − stream #{job.stream.index} → {job.outputName}
+    {job.input.source.name} − stream #{job.input.stream.index} →{' '}
+    {fileBaseName(job.input.outputPath)}
   </>
 );

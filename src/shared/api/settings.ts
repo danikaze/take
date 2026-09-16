@@ -10,6 +10,7 @@
  * through here.
  */
 import type { Seconds } from '@shared/types';
+import { isOneOf } from '@shared/utils/one-of';
 
 /** The selectable color themes (see {@link ThemeName}). */
 export const THEME_NAMES = ['light', 'dark', 'system'] as const;
@@ -73,7 +74,12 @@ export type AppSettings = {
   warnOverlappingCues: boolean;
   /** How the Timeline strip divides its height (see {@link TimelineLayout}). */
   timelineLayout: TimelineLayout;
-  /** How many jobs may run at once; the rest queue (`1` = queue everything). */
+  /**
+   * How many jobs may run at once; the rest queue (`1` = queue everything).
+   * NO settings row today: the job manager's queue is serial (roadmap 5.1 B —
+   * parallelism is a later improvement), and a row without a feature behind
+   * it stays out. The key stays so the store needs no migration then.
+   */
   maxParallelJobs: number;
   /** Which layout preset the Workspace opens a file with (see {@link DefaultLayout}). */
   defaultLayout: DefaultLayout;
@@ -105,12 +111,6 @@ export const SETTING_DEFAULTS: AppSettings = {
 export const SETTING_KEYS = Object.keys(
   SETTING_DEFAULTS
 ) as readonly SettingKey[];
-
-/** Type guard for one of a fixed set of string literals. */
-const isOneOf =
-  <T extends string>(values: readonly T[]) =>
-  (value: unknown): value is T =>
-    typeof value === 'string' && (values as readonly string[]).includes(value);
 
 /** Type guard for a finite number of at least `min`. */
 const isNumberAtLeast =

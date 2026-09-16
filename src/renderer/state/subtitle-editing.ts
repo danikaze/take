@@ -1,14 +1,12 @@
 import { atom, getDefaultStore, useAtom, useAtomValue } from 'jotai';
 import { atomFamily } from 'jotai-family';
 
-import type {
-  SubtitleCue,
-  SubtitleStreamDescriptor,
-} from '@renderer/shared/media';
 import type { PlaybackClock } from '@renderer/shared/playback';
+import type { SubtitleCue, SubtitleStreamDescriptor } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
+import { fileStem, siblingFilePath } from '@shared/utils/file-path';
 
-import { enqueueJob } from './jobs';
+import { stageJob } from './jobs';
 import {
   applyCueEdits,
   EMPTY_CUE_EDITS,
@@ -17,10 +15,6 @@ import {
   withTimeShift,
   type CueEdits,
 } from './private/cue-edits';
-import {
-  makeAddStreamJob,
-  makeExtractStreamJob,
-} from './private/job-factories';
 import {
   cueEditsAtom,
   cueSearchAtom,
@@ -188,14 +182,16 @@ export function saveCuesAsStream(): void {
   const media = store.get(loadedMediaAtom);
   const stream = store.get(editedStreamAtom);
   if (!media || !stream) return;
-  const stem = media.file.name.replace(/\.[^.]+$/, '');
-  enqueueJob(
-    makeAddStreamJob(media.file, {
-      name: `${stem}.${stream.language ?? 'edited'}.edited.srt`,
+  const streamIndex = stream.index;
+  const name = `${fileStem(media.file.name)}.${stream.language ?? 'edited'}.edited.srt`;
+  void stageJob('add-stream', {
+    source: media.file,
+    file: {
+      path: siblingFilePath(media.file.path, name),
+      name,
       container: 'srt',
-    })
-  );
-  updateCueEdits(stream.index, () => EMPTY_CUE_EDITS);
+    },
+  }).then(() => updateCueEdits(streamIndex, () => EMPTY_CUE_EDITS));
 }
 
 /** Stages exporting the edited stream to its own file (pending job). */
@@ -203,7 +199,7 @@ export function exportCues(): void {
   const media = store.get(loadedMediaAtom);
   const stream = store.get(editedStreamAtom);
   if (!media || !stream) return;
-  enqueueJob(makeExtractStreamJob(media.file, stream));
+  void stageJob('extract-stream', { source: media.file, stream });
 }
 
 /**

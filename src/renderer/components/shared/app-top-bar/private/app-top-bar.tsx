@@ -9,7 +9,7 @@ import {
   OpenMediaIcon,
 } from '@renderer/components/ui/icons';
 import { Tooltip } from '@renderer/components/ui/tooltip';
-import type { FileDescriptor } from '@renderer/shared/media';
+import type { FileDescriptor } from '@shared/media';
 
 /** Props for {@link AppTopBar}. */
 export type AppTopBarProps = {

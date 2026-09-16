@@ -22,7 +22,7 @@ import type {
   StreamDescriptor,
   StreamStagedState,
   StreamType,
-} from '@renderer/shared/media';
+} from '@shared/media';
 
 /**
  * The per-type icon shown in the row's type tag — the same icons as the

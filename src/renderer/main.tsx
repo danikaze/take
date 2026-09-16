@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { loadJobs } from '@renderer/state/jobs';
 import { loadSettings } from '@renderer/state/settings';
 
 import App from './app';
@@ -14,9 +15,20 @@ if (!rootElement) {
 }
 
 // The settings load BEFORE the first render (see `state/settings.ts`): the
-// stored theme class and layout are then in place for the very first paint
-// — one fast IPC round trip, well within the window's own ready-to-show.
-await loadSettings();
+// stored theme class and layout are then in place for the very first paint.
+// The jobs mirror starts alongside (see `state/jobs.ts`: subscribe, then
+// hydrate) so the nav-rail badge is right from the first paint too. Two
+// fast IPC round trips, in parallel, well within the window's ready-to-show.
+// A `loadJobs` failure is logged rather than awaited into this `Promise.all`
+// unguarded: the jobs mirror starting late/empty shouldn't leave the whole
+// app on a blank screen when settings — which the first paint actually
+// depends on — loaded fine.
+await Promise.all([
+  loadSettings(),
+  loadJobs().catch((error: unknown) => {
+    console.error('Failed to load the initial job list', error);
+  }),
+]);
 
 createRoot(rootElement).render(
   <StrictMode>

@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 
 import { Select, type SelectOption } from '@renderer/components/ui/select';
-import type { SubtitleCue } from '@renderer/shared/media';
 import { playbackPositionAt } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
+import type { SubtitleCue } from '@shared/media';
 
 import { PanelVideo } from './index';
 

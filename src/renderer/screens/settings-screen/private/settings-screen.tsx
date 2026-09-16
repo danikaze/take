@@ -5,7 +5,6 @@ import type { FC } from 'react';
 import { EmptyState } from '@renderer/components/ui/empty-state';
 import { Input } from '@renderer/components/ui/input';
 
-import { ADVANCED_SECTION } from './settings-advanced';
 import { APPEARANCE_SECTION } from './settings-appearance';
 import { SettingsNav } from './settings-nav';
 import { PLAYBACK_SECTION } from './settings-playback';
@@ -25,7 +24,6 @@ const SECTIONS = [
   APPEARANCE_SECTION,
   PLAYBACK_SECTION,
   SUBTITLES_SECTION,
-  ADVANCED_SECTION,
 ] as const satisfies readonly SettingsSectionDef[];
 
 /** Id of one settings section. */

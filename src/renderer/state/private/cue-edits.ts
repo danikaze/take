@@ -1,4 +1,4 @@
-import type { SubtitleCue } from '@renderer/shared/media';
+import type { SubtitleCue } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 
 /**

@@ -1,39 +1,30 @@
 import { atom, getDefaultStore, useAtom, useAtomValue } from 'jotai';
 import { selectAtom } from 'jotai/utils';
 
-import type {
-  AddStreamJob,
-  Job,
-  JobStatus,
-  RemoveStreamJob,
-} from '@renderer/shared/jobs';
+import { playbackPositionAt } from '@renderer/shared/playback';
+import type { PlaybackClock } from '@renderer/shared/playback';
+import { SETTING_DEFAULTS } from '@shared/api';
+import type { LayoutPreset } from '@shared/api';
+import { ACTIVE_JOB_STATUSES, isStructuralJob } from '@shared/jobs';
+import type { AddStreamJob, Job, RemoveStreamJob } from '@shared/jobs';
 import type {
   FileDescriptor,
   StreamDescriptor,
   StreamStagedState,
   SubtitleCue,
   VideoStreamDescriptor,
-} from '@renderer/shared/media';
-import { playbackPositionAt } from '@renderer/shared/playback';
-import type { PlaybackClock } from '@renderer/shared/playback';
-import { SETTING_DEFAULTS } from '@shared/api';
-import type { LayoutPreset } from '@shared/api';
+} from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 
 import { readAppInfo } from './app-info';
-import { discardJob, enqueueJob, jobsAtom } from './jobs';
-import {
-  makeAddStreamJob,
-  makeExtractStreamJob,
-  makeRemoveStreamJob,
-  stagedStreamFromFile,
-} from './private/job-factories';
+import { discardJob, jobsAtom, stageJob } from './jobs';
 import {
   MOCK_CUES_BY_STREAM,
   MOCK_EXTERNAL_SUBTITLE,
   MOCK_FILE,
   MOCK_STREAMS,
 } from './private/mock-media';
+import { stagedStreamFromFile } from './private/staged-stream';
 import {
   editedSubtitleIndexAtom,
   hasAnyCueEditsAtom,
@@ -112,9 +103,6 @@ export type WorkspaceStreamItem = {
 
 /** Volume percentage a fresh session starts with. */
 const DEFAULT_VOLUME = 80;
-
-/** Job statuses whose add/remove jobs count as staged changes. */
-const STAGED_STATUSES: readonly JobStatus[] = ['pending', 'queued', 'running'];
 
 /**
  * Drift tolerance (see {@link syncVideoPosition}) before a real `<video>`
@@ -208,11 +196,11 @@ const isDemoVideoAtom = atom(false);
 
 /** Whether an add/remove job currently counts as a staged change. */
 const isStagedAdd = (job: Job): job is AddStreamJob =>
-  job.type === 'add-stream' && STAGED_STATUSES.includes(job.status);
+  job.type === 'add-stream' && ACTIVE_JOB_STATUSES.includes(job.status);
 
 /** See {@link isStagedAdd}. */
 const isStagedRemove = (job: Job): job is RemoveStreamJob =>
-  job.type === 'remove-stream' && STAGED_STATUSES.includes(job.status);
+  job.type === 'remove-stream' && ACTIVE_JOB_STATUSES.includes(job.status);
 
 /** Same staged set (by job ids, which never mutate)? */
 const sameJobIds = (
@@ -231,8 +219,8 @@ const activeAddJobsAtom = selectAtom(
   (jobs) =>
     jobs.filter(isStagedAdd).map((job) => ({
       jobId: job.id,
-      sourceName: job.source.name,
-      file: job.file,
+      sourcePath: job.input.source.path,
+      file: job.input.file,
     })),
   sameJobIds
 );
@@ -243,8 +231,8 @@ const activeRemoveJobsAtom = selectAtom(
   (jobs) =>
     jobs.filter(isStagedRemove).map((job) => ({
       jobId: job.id,
-      sourceName: job.source.name,
-      streamIndex: job.stream.index,
+      sourcePath: job.input.source.path,
+      streamIndex: job.input.stream.index,
     })),
   sameJobIds
 );
@@ -266,7 +254,7 @@ const stagedAdditionsAtom = atom<readonly StagedAddition[]>((get) => {
   if (!media) return [];
   const nextIndex = (media.streams.at(-1)?.index ?? -1) + 1;
   return get(activeAddJobsAtom)
-    .filter((add) => add.sourceName === media.file.name)
+    .filter((add) => add.sourcePath === media.file.path)
     .toReversed()
     .map((add, position) => ({
       jobId: add.jobId,
@@ -280,7 +268,7 @@ const stagedRemovalsAtom = atom<ReadonlyMap<number, string>>((get) => {
   if (!media) return new Map<number, string>();
   return new Map(
     get(activeRemoveJobsAtom)
-      .filter((removal) => removal.sourceName === media.file.name)
+      .filter((removal) => removal.sourcePath === media.file.path)
       .map((removal) => [removal.streamIndex, removal.jobId])
   );
 });
@@ -433,11 +421,25 @@ function discardStagedJobs(): void {
     .get(jobsAtom)
     .filter(
       (job) =>
-        (job.type === 'add-stream' || job.type === 'remove-stream') &&
+        isStructuralJob(job) &&
         (job.status === 'pending' || job.status === 'queued') &&
-        job.source.name === media.file.name
+        job.input.source.path === media.file.path
     );
   for (const job of staged) discardJob(job.id);
+}
+
+/**
+ * Discards `job` if the file it was staged for is no longer loaded — closing
+ * or opening another file can race a {@link stageJob} round trip still in
+ * flight, so a job can arrive for a source {@link discardStagedJobs} already
+ * ran past (and so never saw it to discard). Every staging action that calls
+ * {@link stageJob} routes its result through this.
+ *
+ * @param job - The job as main just created (or matched) it.
+ * @param sourcePath - The source it was staged for.
+ */
+function discardIfOrphaned(job: Job, sourcePath: string): void {
+  if (store.get(loadedMediaAtom)?.file.path !== sourcePath) discardJob(job.id);
 }
 
 /**
@@ -532,7 +534,16 @@ async function loadDemoMedia(): Promise<void> {
 function loadRealMedia(file: File): void {
   resetWorkspace(
     {
-      file: { name: file.name, size: file.size },
+      // A dropped `File` exposes no OS path to the renderer, so a synthetic
+      // one stands in until the preload's path lookup lands (roadmap 5.9) —
+      // unique per drop (not just the bare name) so two different drops of
+      // same-named files never collide as one "source" for job dedup/staged
+      // marks (`activeAddJobsAtom`/`activeRemoveJobsAtom` match on this path).
+      file: {
+        path: `${crypto.randomUUID()}/${file.name}`,
+        name: file.name,
+        size: file.size,
+      },
       streams: [],
       cuesByStream: new Map(),
     },
@@ -682,6 +693,16 @@ export function selectStream(index: number): void {
 }
 
 /**
+ * Stream indices with a remove-stream {@link stageJob} request in flight —
+ * guards {@link stageRemoveStream} against a second rapid click racing the
+ * first's IPC round trip: both would otherwise see the stream as not-yet-
+ * staged (the mirror hasn't caught up) and fire a second `create`, which
+ * main's dedup answers with the SAME job and no new event — leaving the row
+ * stuck until a third click.
+ */
+const pendingRemovals = new Set<number>();
+
+/**
  * Stages a stream change, toggling: an unmarked stream gets a pending
  * remove-stream job; a staged removal is un-staged (its job discarded); a
  * staged ADDED row discards its add-stream job instead.
@@ -695,10 +716,14 @@ export function stageRemoveStream(index: number): void {
     .get(stagedAdditionsAtom)
     .find((entry) => entry.stream.index === index);
   if (addition) return discardJob(addition.jobId);
+  if (pendingRemovals.has(index)) return;
   const media = store.get(loadedMediaAtom);
   const stream = media?.streams.find((entry) => entry.index === index);
   if (!media || !stream || stream.readonly) return;
-  enqueueJob(makeRemoveStreamJob(media.file, stream));
+  pendingRemovals.add(index);
+  void stageJob('remove-stream', { source: media.file, stream })
+    .then((job) => discardIfOrphaned(job, media.file.path))
+    .finally(() => pendingRemovals.delete(index));
 }
 
 /**
@@ -706,8 +731,8 @@ export function stageRemoveStream(index: number): void {
  * Mock: always adds the fixture subtitle file — the real picker dialog
  * arrives with the screens/step-4 work.
  *
- * A no-op for a real, PACKAGED install (same `AppInfo.isPackaged` gate as
- * `loadDemoMedia`/the Jobs screen's mock seed — see AGENTS.md roadmap
+ * A no-op for a real, PACKAGED install (same `isPackaged` gate as
+ * `loadDemoMedia` and main's mock seed jobs — see AGENTS.md roadmap
  * 3.13/3.15): unlike those, this is reachable from a REAL loaded file too
  * (the "+ Add" button doesn't depend on any streams existing), so a real
  * user could otherwise fabricate a job for a file that was never theirs.
@@ -719,7 +744,11 @@ export async function stageAddStream(): Promise<void> {
   if (info.isPackaged) return;
   const media = store.get(loadedMediaAtom);
   if (!media) return;
-  enqueueJob(makeAddStreamJob(media.file, MOCK_EXTERNAL_SUBTITLE));
+  const job = await stageJob('add-stream', {
+    source: media.file,
+    file: MOCK_EXTERNAL_SUBTITLE,
+  });
+  discardIfOrphaned(job, media.file.path);
 }
 
 /**
@@ -731,7 +760,7 @@ export function extractStream(index: number): void {
   const media = store.get(loadedMediaAtom);
   const stream = media?.streams.find((entry) => entry.index === index);
   if (!media || !stream || stream.readonly) return;
-  enqueueJob(makeExtractStreamJob(media.file, stream));
+  void stageJob('extract-stream', { source: media.file, stream });
 }
 
 /**

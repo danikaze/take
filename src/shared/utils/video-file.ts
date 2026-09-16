@@ -27,7 +27,10 @@ export const VIDEO_FILE_EXTENSIONS = [
 
 /**
  * Whether a file name's extension is one {@link VIDEO_FILE_EXTENSIONS} lists.
- * Case-insensitive; a name with no extension never matches.
+ * Case-insensitive; a name with no extension never matches — including a
+ * leading-dot name like `.mkv`, matching `fileExtension`'s "a leading dot is
+ * not an extension" rule (`@shared/utils/file-path`), so a name this accepts
+ * always has a real extension for the output-path derivers to key off.
  *
  * @param name - The file name (a full path works too — only the extension
  *   after the last `.` is read).
@@ -35,7 +38,7 @@ export const VIDEO_FILE_EXTENSIONS = [
  */
 export function isVideoFileName(name: string): boolean {
   const dot = name.lastIndexOf('.');
-  if (dot === -1) return false;
+  if (dot <= 0) return false;
   const extension = name.slice(dot + 1).toLowerCase();
   return (VIDEO_FILE_EXTENSIONS as readonly string[]).includes(extension);
 }

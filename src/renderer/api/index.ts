@@ -1,15 +1,27 @@
 /**
- * Typed application API for React components.
+ * Typed application API for the state layer.
  *
- * Components import plain async functions from this module and never touch
- * IPC, channels, or `window.appApi` directly:
+ * State code imports plain async functions from this module and never
+ * touches IPC, channels, or `window.appApi` directly:
  *
  *   const info = await getAppInfo()
  *
  * Each export simply forwards to the preload bridge, so the signatures here
  * are always the ones declared in `src/shared/api`. The wrappers live in one
  * `private/<namespace>.ts` per API namespace (mirroring
- * `src/shared/api/<namespace>.ts`), all re-exported flat from this index.
+ * `src/shared/api/<namespace>.ts`), all re-exported flat from this index;
+ * `private/events.ts` wraps the push-event subscription every namespace's
+ * events arrive through.
  */
 export { getAppInfo, ping } from './private/app';
+export { onApiEvent } from './private/events';
+export {
+  cancelJob,
+  createJob,
+  discardJob,
+  dismissDoneJobs,
+  listJobs,
+  runAllJobs,
+  runJob,
+} from './private/jobs';
 export { getAllSettings, setSetting } from './private/settings';

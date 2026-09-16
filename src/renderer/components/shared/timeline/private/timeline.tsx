@@ -6,11 +6,8 @@ import { Card } from '@renderer/components/ui/card';
 import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { useAppConstants } from '@renderer/shared/app-constants';
-import type {
-  AudioStreamDescriptor,
-  SubtitleCue,
-} from '@renderer/shared/media';
 import type { PlaybackClock } from '@renderer/shared/playback';
+import type { AudioStreamDescriptor, SubtitleCue } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 
 import { TimelineBody } from './timeline-body';

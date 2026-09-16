@@ -16,7 +16,8 @@ import {
 } from '@renderer/components/ui/icons';
 import { ProgressBar } from '@renderer/components/ui/progress-bar';
 import { Tag } from '@renderer/components/ui/tag';
-import type { Job } from '@renderer/shared/jobs';
+import type { Job } from '@shared/jobs';
+import { fileBaseName } from '@shared/utils/file-path';
 import { formatJobDuration } from '@shared/utils/format';
 
 import { AddStreamJobBody } from './add-stream-job';
@@ -53,13 +54,14 @@ export type JobCardProps = {
 
 /** The card headline for a job (`Extract stream #4 → sample.eng.srt`). */
 function jobTitle(job: Job): string {
+  const output = fileBaseName(job.input.outputPath);
   switch (job.type) {
     case 'extract-stream':
-      return `Extract stream #${job.stream.index} → ${job.outputName}`;
+      return `Extract stream #${job.input.stream.index} → ${output}`;
     case 'add-stream':
-      return `Add ${job.file.name} → ${job.outputName}`;
+      return `Add ${job.input.file.name} → ${output}`;
     case 'remove-stream':
-      return `Remove stream #${job.stream.index} → ${job.outputName}`;
+      return `Remove stream #${job.input.stream.index} → ${output}`;
   }
 }
 
@@ -100,7 +102,7 @@ export const JobCard: FC<JobCardProps> = ({
   onDismiss,
 }) => {
   const canOpenInEditor =
-    job.type === 'extract-stream' && job.stream.type === 'subtitle';
+    job.type === 'extract-stream' && job.input.stream.type === 'subtitle';
 
   return (
     <Card>
@@ -155,7 +157,7 @@ export const JobCard: FC<JobCardProps> = ({
         </header>
         <div className="flex items-baseline gap-1.5 text-xs text-ink-soft">
           <span>Source</span>
-          <FileInfo file={job.source} />
+          <FileInfo file={job.input.source} />
         </div>
         <div className="font-mono text-[11px] text-ink-soft">
           {jobBody(job)}
@@ -166,12 +168,14 @@ export const JobCard: FC<JobCardProps> = ({
         {job.command && <Code block>{job.command}</Code>}
         {job.status === 'running' && (
           <ProgressBar
-            value={job.progress}
-            indeterminate={job.progress === undefined}
+            value={job.progress?.percent}
+            indeterminate={job.progress?.percent === undefined}
           />
         )}
         {job.status === 'failed' && job.error && (
-          <p className="font-mono text-[11px] text-danger">{job.error}</p>
+          <p className="font-mono text-[11px] text-danger">
+            {job.error.excerpt}
+          </p>
         )}
         {job.log && <ExecutionLog>{job.log}</ExecutionLog>}
       </div>

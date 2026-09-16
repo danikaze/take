@@ -5,10 +5,7 @@ import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
 import { Input } from '@renderer/components/ui/input';
 import { Tooltip } from '@renderer/components/ui/tooltip';
-import type {
-  SubtitleCue,
-  SubtitleStreamDescriptor,
-} from '@renderer/shared/media';
+import type { SubtitleCue, SubtitleStreamDescriptor } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 
 import { SubtitleDetails } from './subtitle-details';

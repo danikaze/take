@@ -2,11 +2,8 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import type { FC } from 'react';
 
-import type {
-  AudioStreamDescriptor,
-  SubtitleCue,
-} from '@renderer/shared/media';
 import type { PlaybackClock } from '@renderer/shared/playback';
+import type { AudioStreamDescriptor, SubtitleCue } from '@shared/media';
 
 import { Timeline } from './index';
 

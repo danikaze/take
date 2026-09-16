@@ -4,13 +4,13 @@ import type { FC } from 'react';
 import { PanelVideo } from '@renderer/components/shared/panel-video';
 import { Code } from '@renderer/components/ui/code';
 import { useDialog } from '@renderer/components/ui/dialog';
-import type {
-  AudioStreamDescriptor,
-  SubtitleStreamDescriptor,
-} from '@renderer/shared/media';
 import { useSubtitleOverlayCues } from '@renderer/state/subtitle-editing';
 import { useLoadedMedia, usePlayback } from '@renderer/state/workspace';
 import type { LoadedMedia } from '@renderer/state/workspace';
+import type {
+  AudioStreamDescriptor,
+  SubtitleStreamDescriptor,
+} from '@shared/media';
 
 /** Props for {@link WorkspacePreview}. */
 export type WorkspacePreviewProps = {

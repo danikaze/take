@@ -24,6 +24,10 @@ describe('isVideoFileName', () => {
     expect(isVideoFileName('sample')).toBe(false);
   });
 
+  it('rejects a leading-dot name (a dotfile has no real extension)', () => {
+    expect(isVideoFileName('.mkv')).toBe(false);
+  });
+
   it('reads only the extension after the last dot in a full path', () => {
     expect(isVideoFileName('/Users/daniel/Movies/sample.final.mp4')).toBe(true);
     expect(isVideoFileName('/Users/daniel/Movies/sample.mp4.zip')).toBe(false);

@@ -18,6 +18,7 @@ export const FileLoaded: Story = {
   args: {
     title: 'Take',
     file: {
+      path: '/media/sample.mkv',
       name: 'sample.mkv',
       container: 'mkv',
       duration: 1_452_000,

@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import type { FC } from 'react';
 
-import type { SubtitleCue } from '@renderer/shared/media';
+import type { SubtitleCue } from '@shared/media';
 
 import { CueTable, type CueTableItem } from './index';
 

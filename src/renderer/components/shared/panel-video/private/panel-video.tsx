@@ -14,12 +14,12 @@ import {
 import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { VolumeBar } from '@renderer/components/ui/volume-bar';
+import type { PlaybackClock } from '@renderer/shared/playback';
 import type {
   AudioStreamDescriptor,
   SubtitleCue,
   SubtitleStreamDescriptor,
-} from '@renderer/shared/media';
-import type { PlaybackClock } from '@renderer/shared/playback';
+} from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 
 import { TransportSeekBar } from './transport-seek-bar';

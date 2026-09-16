@@ -3,7 +3,7 @@ import type { FC } from 'react';
 import { NumberInput } from '@renderer/components/ui/number-input';
 import { Textarea } from '@renderer/components/ui/textarea';
 import { TimecodeInput } from '@renderer/components/ui/timecode-input';
-import type { SubtitleCue } from '@renderer/shared/media';
+import type { SubtitleCue } from '@shared/media';
 
 /** Props for {@link SubtitleDetails}. */
 export type SubtitleDetailsProps = {

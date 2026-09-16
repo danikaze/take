@@ -35,6 +35,16 @@ const noStorybook = {
   message: 'Storybook imports belong only in *.stories.tsx files.',
 };
 
+// Main's electron-free layers (roadmap 5.1): the job manager and the ffmpeg
+// library hold the logic worth unit-testing, and vitest can only load them
+// while nothing in them imports Electron. The IPC adapters (src/main/api)
+// are the one place main touches `electron` on their behalf.
+const noElectron = {
+  group: ['electron', 'electron/*', '@electron/*'],
+  message:
+    'src/main/jobs and src/main/ffmpeg must stay electron-free (unit-testable); wire Electron in src/main/api instead.',
+};
+
 // Keeps IDE auto-imports from dragging Playwright into app or unit-test code.
 const noPlaywright = {
   group: ['@playwright/*', 'playwright', 'playwright/*'],
@@ -126,6 +136,16 @@ export default tseslint.config(
     rules: restrictedImports(noHeadlessUi, noPlaywright),
   },
   {
+    // Main's electron-free layers — see noElectron.
+    files: ['src/main/jobs/**', 'src/main/ffmpeg/**'],
+    rules: restrictedImports(
+      noHeadlessUi,
+      noStorybook,
+      noPlaywright,
+      noElectron
+    ),
+  },
+  {
     // Two kinds of boundaries (see AGENTS.md):
     // - Renderer layer direction ("UI architecture"): screens → shared → ui.
     //   `ui` stays app-agnostic; `shared` stays pure.
@@ -147,8 +167,8 @@ export default tseslint.config(
         { type: 'shared', pattern: 'src/shared' },
         // src/renderer/shared — renderer-ONLY code shared across the
         // renderer's big parts (components, state, screens): types,
-        // utilities, …. Today: the domain data types (media, jobs), which
-        // graduate into the real API contract in src/shared at step 5.
+        // utilities, …. The domain data types (media, jobs) used to live
+        // here; they graduated to src/shared in roadmap 5.7.
         { type: 'renderer/shared', pattern: 'src/renderer/shared' },
         {
           type: 'renderer/components/ui',

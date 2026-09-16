@@ -2,7 +2,7 @@ import type {
   FileDescriptor,
   StreamDescriptor,
   SubtitleCue,
-} from '@renderer/shared/media';
+} from '@shared/media';
 
 /**
  * Demo-file fixtures for the mock UI (roadmap step 3): the file, streams,
@@ -11,15 +11,23 @@ import type {
  * fake data (`docs/ui-wireframe.html`).
  */
 
-/** The demo media file. */
+/**
+ * The demo media file. Its `path` is synthetic (nothing on disk): a
+ * `FileDescriptor` always has one, and the jobs staged on the demo file
+ * derive their output paths next to it.
+ */
 export const MOCK_FILE: FileDescriptor = {
+  path: '/demo/sample.mkv',
   name: 'sample.mkv',
   container: 'mkv',
   duration: 1_452_000,
   size: 373_293_056,
 };
 
-/** The demo file's English audio stream — referenced by a seed job too. */
+/**
+ * The demo file's English audio stream — main's seed jobs
+ * (`src/main/jobs/private/mock-jobs.ts`) describe the same stream.
+ */
 export const MOCK_ENG_AUDIO_STREAM: StreamDescriptor = {
   index: 2,
   type: 'audio',
@@ -31,7 +39,10 @@ export const MOCK_ENG_AUDIO_STREAM: StreamDescriptor = {
   bitrate: 192_000,
 };
 
-/** The demo file's English subtitle stream — referenced by a seed job too. */
+/**
+ * The demo file's English subtitle stream — main's seed jobs
+ * (`src/main/jobs/private/mock-jobs.ts`) describe the same stream.
+ */
 export const MOCK_ENG_SUBTITLE_STREAM: StreamDescriptor = {
   index: 4,
   type: 'subtitle',
@@ -134,6 +145,7 @@ export const MOCK_CUES_BY_STREAM: ReadonlyMap<number, readonly SubtitleCue[]> =
  * file picker arrives with the screens/step-4 work.
  */
 export const MOCK_EXTERNAL_SUBTITLE: FileDescriptor = {
+  path: '/demo/sample.forced.eng.srt',
   name: 'sample.forced.eng.srt',
   container: 'srt',
   size: 24_812,

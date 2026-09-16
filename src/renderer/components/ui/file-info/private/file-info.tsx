@@ -3,7 +3,7 @@ import type { FC } from 'react';
 
 import { Code } from '@renderer/components/ui/code';
 import { DetailLine } from '@renderer/components/ui/detail-line';
-import type { FileDescriptor } from '@renderer/shared/media';
+import type { FileDescriptor } from '@shared/media';
 
 /** Props for {@link FileInfo}. */
 export type FileInfoProps = {
