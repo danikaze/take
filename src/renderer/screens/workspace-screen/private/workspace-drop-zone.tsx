@@ -7,11 +7,7 @@ import type { FileDropHandlers } from './use-file-drop';
 
 /** Props for {@link WorkspaceDropZone}. */
 export type WorkspaceDropZoneProps = {
-  /**
-   * Called by a click anywhere in the zone — the caller opens the demo file
-   * (the OS open dialog for this path is deferred to the real file API,
-   * step 5).
-   */
+  /** Called by a click anywhere in the zone — the caller opens the OS file picker. */
   onClick: () => void;
   /**
    * The drag-and-drop handlers from `useFileDrop` — the screen owns the
@@ -26,8 +22,9 @@ export type WorkspaceDropZoneProps = {
 /**
  * The Workspace's empty state: the WHOLE area is the target — clicking
  * anywhere or dropping a file opens media (wireframe note 4). Purely
- * presentational: the click loads the demo file through `onClick`, and drops
- * are handled by the `useFileDrop` handlers the screen passes in (extension
+ * presentational: the click reports through `onClick` (the screen opens the
+ * OS picker with it), and drops are handled by the `useFileDrop` handlers
+ * the screen passes in (extension
  * gate + "Unsupported file" dialog live there). The wireframe's "Recent
  * files" list stays out until that feature exists (the Settings/About
  * policy).

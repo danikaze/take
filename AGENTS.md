@@ -167,7 +167,8 @@ subtitle synchronization (global delay, per-line time/duration edits).
      swap → "+ Add" staging (status bar) → close-file cleanup.
    - 3.10 ✅ **Real `<video>` element, tested ahead of ffmpeg (step 4).**
      Dropping a real file onto the Workspace's empty state (not clicking it,
-     which still loads the demo file) backs an actual `<video>` element with
+     which loaded the demo file then — the OS picker since 5.9, the demo
+     behind its own dev-only entry) backs an actual `<video>` element with
      the file's real bytes via a revocable `URL.createObjectURL`
      (`loadRealMedia` in `state/workspace.ts` — history: since 5.9 the file
      opens by OS path as `loadMediaPath`, and main streams it through the
@@ -425,9 +426,10 @@ subtitle synchronization (global delay, per-line time/duration edits).
      `WorkspaceDropZone` (now presentational) — and every accepted file,
      like the button, goes through ONE state entry point: `openMedia(path?)`
      in `state/workspace.ts` (path-based since 5.9 — a drop's `File` is
-     resolved to its OS path by `openDroppedFile` first; `undefined` = the
-     demo file until the `dialogs` namespace's OS dialog); `closeFile()` is
-     its counterpart. Both route through
+     resolved to its OS path by `openDroppedFile` first, the OS picker's pick
+     arrives through `pickAndOpenMedia`, and the dev-only demo has its own
+     `openDemoMedia()`/`open-demo` request); `closeFile()` is its
+     counterpart. Both route through
      `requestMedia`: performed at once when nothing can be lost, otherwise
      parked in `pendingMediaRequestAtom` (a `MediaRequest`, `open` | `close`)
      for the app shell to render as the ONE `DiscardChangesDialog`
@@ -866,8 +868,9 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
      session decision that a job running at shutdown comes back as `pending`.
      Partial outputs are also deleted on cancel and on failure (the user gets
      Retry) — never junk next to the source.
-   - 5.9 **The file slice — media opens by OS path** (first half, the `dialogs`
-     namespace is the second half). Main needs a PATH for everything, and a
+   - 5.9 ✅ **The file slice — media opens by OS path** (landed 2026-09 in two
+     commits: open by path, then the `dialogs` namespace). Main needs a PATH
+     for everything, and a
      dropped `File` has none since Electron 32 removed `File.path`, so:
      - ✅ **Preload path lookup.** `webUtils.getPathForFile(file)` is exposed
        as `window.appFiles.getPathForFile` — a preload-native function next
@@ -928,11 +931,30 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
        for real (`dropBytes` writes its bytes to a temp file first; the
        playback spec asserts the `take-media://` `src` and, over CDP, the
        206).
-     - **Still to land: the `dialogs` namespace** — `chooseOutputPath` (5.5),
-       `chooseInputFile` (the `+ Add` picker), `openMedia` (the real
-       `Open media…`, returning a path into `openMedia(path)` like every other
-       entry point — 3.18); the demo then moves to a dev-only entry on the
-       empty state.
+     - ✅ **`dialogs` namespace, `openMedia` first** (`src/shared/api/dialogs.ts`,
+       `src/main/api/dialogs.ts`): `dialog.showOpenDialog` parented to the
+       focused window (a modal sheet), one file, filtered to
+       `VIDEO_FILE_EXTENSIONS`; resolves to the picked path or `undefined` on
+       cancel. The top bar's `Open media…` AND the drop zone's click call
+       `pickAndOpenMedia()` (`state/workspace.ts`), which feeds the pick into
+       `openMedia(path)` like every other entry point (3.18) — so the pick
+       comes BEFORE the discard-unsaved-changes question (the OS dialog is
+       modal; the question then names the picked file), a cancel changes
+       nothing, and a request while a dialog is up is ignored.
+       `chooseOutputPath` (5.5) and `chooseInputFile` (the real `+ Add`)
+       arrive with the features that call them — no dead methods. **The demo
+       moved to a dev-only entry:** `MediaRequest` gained an `open-demo`
+       variant (no more `path: undefined`), `openDemoMedia()` requests it,
+       and the empty state shows a "Load demo file" button UNDER the drop
+       zone (`WorkspaceDemoEntry` — a sibling, since the zone is itself a
+       `<button>`) only once `useAppInfo()` confirms `isPackaged === false`,
+       like the Streams panel's "+ Add"; `loadDemoMedia`'s own gate stays as
+       defense in depth. e2e: Playwright can't drive a native dialog, so
+       `tests/e2e/dialogs.ts`'s `stubOpenDialog(app, path | undefined)`
+       replaces `dialog.showOpenDialog` on the main process's `dialog`
+       module through `app.evaluate` (the handler looks the function up at
+       call time); the flows cover a pick over unsaved work (asks, naming
+       the pick), a cancelled pick (nothing changes) and a clean replace.
    - 5.10 **Binary path before step 4 exists.** Layer A needs a binary path from
      day one; 4.1/4.2's detection and download come later. The bridge is
      landing the SHAPE of 4.3 first — per-binary path settings that main reads
@@ -949,10 +971,11 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
      the "Max parallel jobs" row with its Advanced section (serial queue), and
      trimming the e2e Jobs
      flows to the transitions that exist (no completion yet); (4) the file
-     slice (5.9): ✅ `getPathForFile` in the preload, the `take-media://`
+     slice (5.9) ✅: `getPathForFile` in the preload, the `take-media://`
      protocol replacing the blob URL and the `fs.stat`-only `media` query
      (`open`/`close`) — landed together, since the protocol may serve only
-     what `media.open` accepted — then `dialogs.openMedia`; (5) the 4.3 path
+     what `media.open` accepted — then `dialogs.openMedia` with the demo's
+     dev-only entry; (5) the 4.3 path
      settings (5.10); (6) layer A with its
      unit tests + `tests/fixtures`, wired into B (progress, completion, the
      planning check, the drain); (7) e2e against real jobs on the
@@ -1069,8 +1092,9 @@ src/
               api/settings.ts — the electron-store-backed settings, api/jobs.ts
               — the job manager's adapter + its seed gate, api/media.ts — the
               open file: `open`/`close` over `fs.stat` plus the `take-media://`
-              protocol handler streaming ONLY that file, with byte ranges;
-              step 5 adds api/dialogs.ts) assembled + registered by
+              protocol handler streaming ONLY that file, with byte ranges,
+              api/dialogs.ts — the native OS dialogs, `openMedia` today)
+              assembled + registered by
               api/index.ts — thin IPC adapters only — plus api/events.ts, the
               outbound emitApiEvent every namespace pushes through. Step 5 adds two
               `electron`-free folders beneath them (roadmap 5.1): ffmpeg/ = the
@@ -1160,7 +1184,8 @@ tests/
               layer A): ffprobe JSON of the tests/assets files, `-progress` blocks
   e2e/        Playwright Electron — drives the built app in out/; every launch
               gets an isolated user-data dir (launch.ts) since settings persist
-              on disk
+              on disk; drops carry real-path Files (drop.ts) and the native OS
+              dialogs are stubbed in main (dialogs.ts)
   assets/     Real (tiny, synthetic) media fixtures committed to the repo —
               shared by the e2e suite AND `PanelVideo`'s `WithVideoElement`
               Storybook story (served at the Storybook root by `staticDirs`,
@@ -1187,7 +1212,7 @@ wrapped by `renderer/api`). The renderer's CSP lives in `src/renderer/index.html
 ONLY the file `media.open` accepted (roadmap 5.9) — never `file:`, never `blob:`.
 
 The API is **typed end-to-end at compile time** and organized in **namespaces**
-(`app`, `settings`, `jobs`, `media`, later `dialogs`, …): the bridge shape is
+(`app`, `settings`, `jobs`, `media`, `dialogs`, …): the bridge shape is
 `window.appApi.<namespace>.<method>(…)` (channel `take:<namespace>.<method>`),
 and each namespace lives in its own pair of files — contract in
 `src/shared/api/<namespace>.ts`, implementations in `src/main/api/<namespace>.ts`.

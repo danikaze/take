@@ -6,6 +6,7 @@ import type { LayoutPreset } from '@renderer/state/workspace';
 import { PANEL_MIN_WIDTHS } from '@shared/constants';
 
 import { useFileDrop } from './use-file-drop';
+import { WorkspaceDemoEntry } from './workspace-demo-entry';
 import { WorkspaceDropZone } from './workspace-drop-zone';
 import { WorkspacePreview } from './workspace-preview';
 import { WorkspaceStreams } from './workspace-streams';
@@ -58,7 +59,9 @@ const LAYOUT_GRID_COLUMNS: Record<LayoutPreset, string> = {
  *
  * A file can be dropped in BOTH states — consistent with the top bar's
  * `Open media…`, which is always available: the empty state is the drop
- * zone itself, the loaded state keeps its panels rendered and accepts the
+ * zone itself (its click opens the OS picker, `pickAndOpenMedia`, like the
+ * top bar; the dev-only demo entry, `WorkspaceDemoEntry`, sits under it),
+ * the loaded state keeps its panels rendered and accepts the
  * drop over the whole screen, showing a "Drop to open" overlay while a file
  * drag hovers it. One `useFileDrop` instance gates both; every accepted file
  * goes to `openDroppedFile` (its OS path resolved by the preload, then
@@ -68,7 +71,7 @@ const LAYOUT_GRID_COLUMNS: Record<LayoutPreset, string> = {
  * @returns The rendered Workspace screen.
  */
 export const WorkspaceScreen: FC = () => {
-  const { media, openMedia, openDroppedFile } = useLoadedMedia();
+  const { media, pickAndOpenMedia, openDroppedFile } = useLoadedMedia();
   const [preset, setPreset] = useLayoutPreset();
   const { dropHandlers, isDragOver, UnsupportedFileDialog } =
     useFileDrop(openDroppedFile);
@@ -77,10 +80,11 @@ export const WorkspaceScreen: FC = () => {
     return (
       <section className="flex h-full flex-col">
         <WorkspaceDropZone
-          onClick={() => openMedia()}
+          onClick={() => void pickAndOpenMedia()}
           dropHandlers={dropHandlers}
           isDragOver={isDragOver}
         />
+        <WorkspaceDemoEntry />
         <UnsupportedFileDialog />
       </section>
     );

@@ -4,6 +4,7 @@ import { API_METHOD_NAMES, apiChannel } from '@shared/api';
 import type { ApiNamespaceName, AppApi } from '@shared/api';
 
 import { appHandlers } from './app';
+import { dialogsHandlers } from './dialogs';
 import { jobsHandlers } from './jobs';
 import { mediaHandlers, registerMediaProtocol } from './media';
 import { settingsHandlers } from './settings';
@@ -12,8 +13,8 @@ export { registerMediaScheme } from './media';
 
 /**
  * Implementations of every renderer-callable API method, one module per
- * namespace (`./app`, `./settings`, `./jobs`, `./media`, …; `./events` is the
- * outbound side every namespace shares). Typing the object as `AppApi`
+ * namespace (`./app`, `./settings`, `./jobs`, `./media`, `./dialogs`, …;
+ * `./events` is the outbound side every namespace shares). Typing the object as `AppApi`
  * guarantees the implementations stay in sync with the contract in
  * `src/shared/api` — a missing or mistyped handler is a compile error.
  */
@@ -22,6 +23,7 @@ const handlers: AppApi = {
   settings: settingsHandlers,
   jobs: jobsHandlers,
   media: mediaHandlers,
+  dialogs: dialogsHandlers,
 };
 
 /**

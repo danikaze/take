@@ -15,6 +15,7 @@
  * `window.appFiles` helpers (no IPC behind them).
  */
 export { getAppInfo, ping } from './private/app';
+export { showOpenMediaDialog } from './private/dialogs';
 export { onApiEvent } from './private/events';
 export { getPathForFile } from './private/files';
 export {

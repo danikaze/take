@@ -51,7 +51,7 @@ const SCREEN_VIEWS: Record<ScreenName, ReactNode> = {
 const App: FC = () => {
   useThemeClass();
   const { activeScreen, navigate } = useNavigation();
-  const { media, openMedia, closeFile } = useLoadedMedia();
+  const { media, pickAndOpenMedia, closeFile } = useLoadedMedia();
   const pendingRequest = usePendingMediaRequest();
   const openFailure = useMediaOpenFailure();
   const { badgeCount, runningCount, pendingCount } = useJobsSummary();
@@ -91,7 +91,7 @@ const App: FC = () => {
       <AppTopBar
         title={productName}
         file={media?.file}
-        onOpenMedia={() => openMedia()}
+        onOpenMedia={() => void pickAndOpenMedia()}
         onCloseFile={closeFile}
       />
       <div className="flex min-h-0 grow">
@@ -112,11 +112,10 @@ const App: FC = () => {
       {pendingRequest.request && media && (
         <DiscardChangesDialog
           open
-          action={pendingRequest.request.type}
+          action={pendingRequest.request.type === 'close' ? 'close' : 'open'}
           fileName={media.file.name}
           nextFileName={
-            pendingRequest.request.type === 'open' &&
-            pendingRequest.request.path !== undefined
+            pendingRequest.request.type === 'open'
               ? fileBaseName(pendingRequest.request.path)
               : undefined
           }

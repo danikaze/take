@@ -1,7 +1,12 @@
 import { atom, getDefaultStore, useAtom, useAtomValue } from 'jotai';
 import { selectAtom } from 'jotai/utils';
 
-import { closeMediaFile, getPathForFile, openMediaFile } from '@renderer/api';
+import {
+  closeMediaFile,
+  getPathForFile,
+  openMediaFile,
+  showOpenMediaDialog,
+} from '@renderer/api';
 import { playbackPositionAt } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import { mediaUrl, SETTING_DEFAULTS } from '@shared/api';
@@ -38,7 +43,8 @@ import { readSetting, writeSetting } from './settings';
  * Workspace state: the loaded media file (pristine — nothing ever writes
  * into it after load), the streams panel's view state, the layout preset,
  * the preview's playback state, and the open/close flow — {@link openMedia}
- * (fed by {@link openDroppedFile} for drops) and {@link closeFile} are the
+ * (fed by {@link openDroppedFile} for drops and {@link pickAndOpenMedia}
+ * for the OS picker), {@link openDemoMedia} and {@link closeFile} are the
  * ONLY ways media changes, so the "discard unsaved changes?" confirmation
  * can't be bypassed by any caller. Staged
  * stream changes are NOT stored here: they ARE the active add/remove jobs in
@@ -76,10 +82,8 @@ export type { LayoutPreset } from '@shared/api';
 
 /**
  * A request to open or close media that is waiting for the user to confirm
- * discarding the loaded file's unsaved changes — see {@link openMedia} and
- * {@link closeFile}. For `open`, `path` is `undefined` when the request
- * means the built-in demo file (the top bar's `Open media…`, until the OS
- * open dialog arrives with roadmap 5.9's `dialogs` namespace).
+ * discarding the loaded file's unsaved changes — see {@link openMedia},
+ * {@link openDemoMedia} and {@link closeFile}.
  */
 export type MediaRequest =
   | {
@@ -87,10 +91,14 @@ export type MediaRequest =
       type: 'open';
       /**
        * Absolute OS path of the file to open — a drop's, resolved by the
-       * preload ({@link openDroppedFile}); the OS dialog's pick later — or
-       * `undefined` for the demo file.
+       * preload ({@link openDroppedFile}), or the OS picker's pick
+       * ({@link pickAndOpenMedia}).
        */
-      path: string | undefined;
+      path: string;
+    }
+  | {
+      /** Discriminant: the built-in demo file (dev-only, see {@link openDemoMedia}). */
+      type: 'open-demo';
     }
   | {
       /** Discriminant. */
@@ -508,10 +516,10 @@ function resetWorkspace(
 }
 
 /**
- * Loads the built-in demo file (mock for "Open media…"/the drop zone's
- * click until the OS open dialog arrives with roadmap 5.9's `dialogs`
- * namespace), resetting the whole workspace — reached through
- * {@link openMedia}, never called directly. The
+ * Loads the built-in demo file — the dev-only stand-in for real probe data
+ * until the ffmpeg library lands, behind the empty state's "Load demo file"
+ * entry — resetting the whole workspace; reached through
+ * {@link openDemoMedia}, never called directly. The
  * `streams`/`cuesByStream`/`duration` stay the FICTIONAL
  * ~24-minute scenario (`MOCK_STREAMS`/`MOCK_CUES_BY_STREAM`/`MOCK_FILE`) —
  * a real 6-second clip (`tests/assets/sample-h264.mp4`) LOOPS underneath it
@@ -631,7 +639,7 @@ async function performMediaRequest(request: MediaRequest): Promise<void> {
     await closeMediaFile();
     return;
   }
-  if (request.path === undefined) {
+  if (request.type === 'open-demo') {
     await closeMediaFile();
     await loadDemoMedia();
     return;
@@ -657,22 +665,56 @@ function requestMedia(request: MediaRequest): void {
 }
 
 /**
- * Opens media by OS path — THE single entry point for the empty state's
- * drop zone and a drop onto the loaded workspace (both via
- * {@link openDroppedFile}, which resolves the path), the top bar's
- * `Open media…`, and a future `⌘/Ctrl+O` (an IPC-driven caller lands here
- * too, confirmation included). With a file already loaded the new one
- * REPLACES it — its staged jobs are discarded and the workspace resets —
- * after the user confirms, if that file has unsaved changes (see
- * {@link requestMedia}); nothing happens on cancel. Reopening the very same
- * file works the same way, as a deliberate "start over" for that file.
+ * Opens media by OS path — THE single entry point: a drop onto the empty
+ * state or the loaded workspace (via {@link openDroppedFile}, which resolves
+ * the path), the OS picker behind the top bar's `Open media…` and the drop
+ * zone's click (via {@link pickAndOpenMedia}), and a future `⌘/Ctrl+O` or
+ * a file opened from the OS (an IPC-driven caller lands here too,
+ * confirmation included). With a file already loaded the new one REPLACES
+ * it — its staged jobs are discarded and the workspace resets — after the
+ * user confirms, if that file has unsaved changes (see {@link requestMedia});
+ * nothing happens on cancel. Reopening the very same file works the same
+ * way, as a deliberate "start over" for that file.
  *
- * @param path - The file's absolute OS path, or `undefined` for the
- *   built-in demo file (`Open media…` until the OS open dialog arrives with
- *   roadmap 5.9's `dialogs` namespace).
+ * @param path - The file's absolute OS path.
  */
-export function openMedia(path?: string): void {
+export function openMedia(path: string): void {
   requestMedia({ type: 'open', path });
+}
+
+/** Whether an OS open dialog is up (see {@link pickAndOpenMedia}). */
+let pickingMedia = false;
+
+/**
+ * Shows the OS open-file dialog (`dialogs.openMedia`, filtered to the
+ * accepted video extensions) and opens the pick through {@link openMedia};
+ * a cancelled dialog changes nothing. The pick comes BEFORE any
+ * discard-unsaved-changes confirmation — the OS dialog is modal, so that is
+ * the only order there is — and the confirmation then names the picked
+ * file. One dialog at a time: a request while one is up is ignored (the
+ * modal blocks the window anyway; this covers a platform where it
+ * wouldn't).
+ */
+export async function pickAndOpenMedia(): Promise<void> {
+  if (pickingMedia) return;
+  pickingMedia = true;
+  try {
+    const path = await showOpenMediaDialog();
+    if (path === undefined) return;
+    openMedia(path);
+  } finally {
+    pickingMedia = false;
+  }
+}
+
+/**
+ * Opens the built-in demo file — dev-only: {@link loadDemoMedia} is a no-op
+ * for a packaged install, and the empty state's "Load demo file" entry that
+ * calls this hides itself there too — through the same request flow as real
+ * media, confirmation included.
+ */
+export function openDemoMedia(): void {
+  requestMedia({ type: 'open-demo' });
 }
 
 /**
@@ -916,15 +958,17 @@ export type LoadedMediaState = {
   /** The loaded media; `undefined` shows the empty/drop state. */
   media: LoadedMedia | undefined;
   /**
-   * Opens a file by OS path, or the demo file without one — confirming
-   * first when the loaded file has unsaved changes (see {@link openMedia}).
+   * Shows the OS open-file dialog and opens the pick — confirming first
+   * when the loaded file has unsaved changes (see {@link pickAndOpenMedia}).
    */
-  openMedia: (path?: string) => void;
+  pickAndOpenMedia: () => Promise<void>;
   /**
    * Opens a dropped `File`, resolving its OS path first (see
    * {@link openDroppedFile}); then as {@link openMedia}.
    */
   openDroppedFile: (file: File) => void;
+  /** Opens the built-in demo file (dev-only, see {@link openDemoMedia}). */
+  openDemoMedia: () => void;
   /**
    * URL backing the real `<video>` element; `undefined` only for the empty
    * state (see {@link videoUrlAtom}).
@@ -953,8 +997,9 @@ export type LoadedMediaState = {
 export function useLoadedMedia(): LoadedMediaState {
   return {
     media: useAtomValue(loadedMediaAtom),
-    openMedia,
+    pickAndOpenMedia,
     openDroppedFile,
+    openDemoMedia,
     videoUrl: useAtomValue(videoUrlAtom),
     isDemoVideo: useAtomValue(isDemoVideoAtom),
     closeFile,

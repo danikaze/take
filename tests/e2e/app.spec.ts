@@ -11,6 +11,7 @@ import {
   WINDOW_MIN_WIDTH,
 } from '@shared/constants';
 
+import { stubOpenDialog } from './dialogs';
 import {
   assetPath,
   createFileDataTransfer,
@@ -19,14 +20,17 @@ import {
 } from './drop';
 import { createUserDataDir, launchArgs } from './launch';
 
-/** The Workspace's empty-state prompt — clicking it loads the demo file. */
+/** The Workspace's empty-state prompt (its click opens the OS picker). */
 const DROP_ZONE_TEXT = 'Drop a video here to start working';
+
+/** The dev-only demo entry under the drop zone (see `WorkspaceDemoEntry`). */
+const DEMO_BUTTON_LABEL = 'Load demo file';
 
 /**
  * Launches the built app (run `npm run build` first) and verifies:
  * - the window boots and renders the app shell (top bar, nav rail, screen)
  * - the nav rail switches screens (navigation atom round-trip)
- * - the Workspace loads the demo file from the drop zone, auto-switches the
+ * - the Workspace loads the demo file from its dev-only entry, auto-switches the
  *   layout when a subtitle stream is selected, swaps panels per preset,
  *   stages an add-stream job, and cleans it up on close
  * - the Jobs screen lists the job cards (seeded by MAIN for non-packaged runs
@@ -132,12 +136,12 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   ).toBeVisible();
   await expect(window.getByText(/^v\d+\.\d+\.\d+/)).toBeVisible();
 
-  // Workspace: the drop zone loads the demo file into the default
+  // Workspace: the dev-only demo entry loads the demo file into the default
   // video + streams layout. Selecting a subtitle stream (row #3) targets the
   // editor at it and auto-switches to the layout that shows it; the preset
   // buttons swap panels back.
   await navRail.getByRole('button', { name: 'Workspace' }).click();
-  await window.getByText(DROP_ZONE_TEXT).click();
+  await window.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
   await expect(window.getByRole('heading', { name: 'Preview' })).toBeVisible();
   await expect(window.getByRole('heading', { name: 'Streams' })).toBeVisible();
   await expect(window.getByRole('heading', { name: 'Subtitles' })).toHaveCount(
@@ -262,7 +266,7 @@ test('persists settings across restarts and applies the default workspace layout
   // remembered as the LAST layout (asserted below) but, the default layout
   // being a fixed preset, the next load is "All" again.
   await navRail.getByRole('button', { name: 'Workspace' }).click();
-  await window.getByText(DROP_ZONE_TEXT).click();
+  await window.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
   await expect(streamsHeading(window)).toBeVisible();
   await expect(subtitlesHeading(window)).toBeVisible();
   await window
@@ -270,7 +274,7 @@ test('persists settings across restarts and applies the default workspace layout
     .click();
   await expect(streamsHeading(window)).toHaveCount(0);
   await window.getByRole('button', { name: 'Close file' }).click();
-  await window.getByText(DROP_ZONE_TEXT).click();
+  await window.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
   await expect(streamsHeading(window)).toBeVisible();
   await expect(subtitlesHeading(window)).toBeVisible();
   await app.close();
@@ -281,7 +285,7 @@ test('persists settings across restarts and applies the default workspace layout
   window = await app.firstWindow();
   await window.setViewportSize({ width: 1280, height: 800 });
   await expect(window.locator('html')).toHaveClass(/dark/);
-  await window.getByText(DROP_ZONE_TEXT).click();
+  await window.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
   await expect(streamsHeading(window)).toBeVisible();
   await expect(subtitlesHeading(window)).toBeVisible();
 
@@ -297,7 +301,7 @@ test('persists settings across restarts and applies the default workspace layout
     .getByRole('option', { name: 'Restore the last layout', exact: true })
     .click();
   await navRail.getByRole('button', { name: 'Workspace' }).click();
-  await window.getByText(DROP_ZONE_TEXT).click();
+  await window.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
   await expect(subtitlesHeading(window)).toBeVisible();
   await expect(streamsHeading(window)).toHaveCount(0);
   await app.close();
@@ -323,7 +327,10 @@ test('persists settings across restarts and applies the default workspace layout
  *   discard question; a supported one shows the "Drop to open" hint while
  *   dragging, then asks, naming both files — confirming discards the staged
  *   job (finished jobs stay, each card naming its source file) and loads it
- * - `Open media…` with nothing unsaved replaces the file straight away
+ * - `Open media…` shows the OS picker (stubbed in main — Playwright can't
+ *   drive a native dialog) BEFORE the question, which then names the pick;
+ *   a cancelled pick changes nothing; with nothing unsaved the pick replaces
+ *   the file straight away, opened by path like a drop
  * - Close file → confirm → the empty workspace
  */
 test('confirms before discarding unsaved changes on open, drop, and close', async () => {
@@ -337,7 +344,7 @@ test('confirms before discarding unsaved changes on open, drop, and close', asyn
   const preview = window.getByRole('heading', { name: 'Preview' });
 
   // The demo file with a staged change ("+ Add") — unsaved work.
-  await window.getByText(DROP_ZONE_TEXT).click();
+  await window.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
   await window.getByRole('button', { name: 'Add' }).click();
   await expect(staged).toBeVisible();
 
@@ -351,6 +358,19 @@ test('confirms before discarding unsaved changes on open, drop, and close', asyn
   await window.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(preview).toBeVisible();
+  await expect(staged).toBeVisible();
+
+  // `Open media…` over unsaved work: the OS picker comes first (stubbed to
+  // return a fixture), then the SAME question, now naming the pick; Cancel
+  // keeps the demo and its staged change.
+  await stubOpenDialog(app, assetPath('sample-h265.mp4'));
+  await window.getByRole('button', { name: 'Open media…' }).click();
+  await expect(
+    window.getByRole('heading', { name: 'Discard unsaved changes?' })
+  ).toBeVisible();
+  await expect(dialog).toContainText('sample-h265.mp4');
+  await window.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(staged).toBeVisible();
 
   // An unsupported drop onto the loaded workspace: rejected by the gate,
@@ -400,13 +420,30 @@ test('confirms before discarding unsaved changes on open, drop, and close', asyn
   await expect(extractCard).toContainText('sample.mkv');
   await navRail.getByRole('button', { name: 'Workspace' }).click();
 
-  // Nothing unsaved on the real file: `Open media…` replaces it at once.
+  // A cancelled pick changes nothing — the real file stays.
+  await stubOpenDialog(app, undefined);
   await window.getByRole('button', { name: 'Open media…' }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(window.getByRole('heading', { name: 'Streams' })).toBeVisible();
-  await expect(window.getByText('#3', { exact: true })).toBeVisible();
+  await expect(window.getByText('sample-h264.mp4').first()).toBeVisible();
+
+  // Nothing unsaved on the real file: `Open media…` replaces it at once with
+  // the pick, opened by path like a drop.
+  await stubOpenDialog(app, assetPath('sample-h265.mp4'));
+  await window.getByRole('button', { name: 'Open media…' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(window.getByText('sample-h265.mp4').first()).toBeVisible();
+  await expect(window.getByText('sample-h264.mp4')).toHaveCount(0);
+  await expect(window.locator('video')).toHaveAttribute(
+    'src',
+    /^take-media:\/\/file\//
+  );
+
+  // Close (nothing unsaved) → the empty workspace, its demo entry back.
+  await window.getByRole('button', { name: 'Close file' }).click();
+  await expect(window.getByText(DROP_ZONE_TEXT)).toBeVisible();
 
   // Close with unsaved work: confirm → the empty workspace, job discarded.
+  await window.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
   await window.getByRole('button', { name: 'Add' }).click();
   await expect(staged).toBeVisible();
   await window.getByRole('button', { name: 'Close file' }).click();

@@ -31,7 +31,9 @@ export type AppInfo = {
    * for `npm run dev` AND for an unpacked `npm run build` run (`electron .`
    * against `out/`, including the e2e suite) — `true` only for a real,
    * installed distribution. Gates mock/debug entry points (`loadDemoMedia`
-   * in `state/workspace.ts`) so they run in every dev/test context but never
+   * in `state/workspace.ts` and the empty state's "Load demo file" entry
+   * that reaches it, the Streams panel's "+ Add") so they run in every
+   * dev/test context but never
    * for a real user, without breaking e2e coverage of the built app (see
    * AGENTS.md roadmap 3.13 for why a build-time-only check couldn't do
    * this).
