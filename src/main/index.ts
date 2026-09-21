@@ -5,7 +5,7 @@ import { app, shell, BrowserWindow } from 'electron';
 import { WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from '@shared/constants';
 
 import icon from '../../resources/icon.png?asset';
-import { registerAppApi } from './api';
+import { registerAppApi, registerMediaScheme } from './api';
 
 /** Dev-only IPC inspector (adds a "Devtron" tab to DevTools). Never loaded in packaged builds. */
 async function installDevtron(): Promise<void> {
@@ -64,6 +64,11 @@ function createWindow(): void {
     void mainWindow.loadFile(join(__dirname, '../renderer/index.html'));
   }
 }
+
+// Privileged schemes must be declared before the app is ready: the
+// `take-media://` scheme the Preview streams the open file through (see
+// `api/media.ts`; the handler itself registers with the API once ready).
+registerMediaScheme();
 
 void app.whenReady().then(async () => {
   // Must install before any window/session is created, or early IPC events are missed.

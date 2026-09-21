@@ -1,6 +1,8 @@
+import { fileExtension } from '@shared/utils/file-path';
+
 /**
  * File extensions (lowercase, no leading dot) the Workspace's drop zone
- * accepts for a REAL file (see `loadRealMedia` in `state/workspace.ts`) — a
+ * accepts for a REAL file (see `loadMediaPath` in `state/workspace.ts`) — a
  * client-side pre-filter, not authoritative: no ffprobe runs yet (AGENTS.md
  * roadmap step 4), so this only catches obviously-wrong drops (images,
  * archives, documents, …) before they reach the Preview panel. A listed-but-
@@ -24,6 +26,53 @@ export const VIDEO_FILE_EXTENSIONS = [
   '3gp',
   '3g2',
 ] as const;
+
+/** One of {@link VIDEO_FILE_EXTENSIONS}. */
+export type VideoFileExtension = (typeof VIDEO_FILE_EXTENSIONS)[number];
+
+/**
+ * The MIME type per accepted extension — a record over the tuple, so a new
+ * extension without a type fails to typecheck. Served as the `Content-Type`
+ * of the `take-media://` responses (`src/main/api/media.ts`).
+ */
+const VIDEO_MIME_TYPES: Record<VideoFileExtension, string> = {
+  'mp4': 'video/mp4',
+  'm4v': 'video/x-m4v',
+  'mkv': 'video/x-matroska',
+  'mov': 'video/quicktime',
+  'webm': 'video/webm',
+  'avi': 'video/x-msvideo',
+  'wmv': 'video/x-ms-wmv',
+  'flv': 'video/x-flv',
+  'ogv': 'video/ogg',
+  'ts': 'video/mp2t',
+  'm2ts': 'video/mp2t',
+  'mts': 'video/mp2t',
+  '3gp': 'video/3gpp',
+  '3g2': 'video/3gpp2',
+};
+
+/**
+ * The generic binary type {@link videoMimeType} falls back to for an
+ * extension outside the list — Chromium's media pipeline sniffs the container
+ * anyway; the type only has to be non-empty.
+ */
+export const GENERIC_BINARY_MIME_TYPE = 'application/octet-stream';
+
+/**
+ * The MIME type to serve a video file as, by its extension
+ * (case-insensitive; see {@link VIDEO_MIME_TYPES}).
+ *
+ * @param name - The file name or path.
+ * @returns The extension's MIME type, or {@link GENERIC_BINARY_MIME_TYPE}.
+ */
+export function videoMimeType(name: string): string {
+  const extension = fileExtension(name).toLowerCase();
+  return (
+    (VIDEO_MIME_TYPES as Record<string, string | undefined>)[extension] ??
+    GENERIC_BINARY_MIME_TYPE
+  );
+}
 
 /**
  * Whether a file name's extension is one {@link VIDEO_FILE_EXTENSIONS} lists.

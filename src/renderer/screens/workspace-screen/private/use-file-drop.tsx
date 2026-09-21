@@ -48,12 +48,13 @@ function hasFiles(event: DragEvent): boolean {
  * with a dialog naming it, and `onOpen` never runs for it — so the workspace
  * never asks about discarding changes for a file it couldn't open anyway.
  *
- * @param onOpen - Receives the accepted file (see `openMedia` in
- *   `state/workspace.ts`).
+ * @param onOpen - Receives the accepted file (see `openDroppedFile` in
+ *   `state/workspace.ts`, which resolves its OS path and opens it).
  * @returns {@link UseFileDropResult}.
  * @example
  * ```tsx
- * const { dropHandlers, isDragOver, UnsupportedFileDialog } = useFileDrop(openMedia);
+ * const { dropHandlers, isDragOver, UnsupportedFileDialog } =
+ *   useFileDrop(openDroppedFile);
  * return (
  *   <section {...dropHandlers} className={clsx(isDragOver && 'border-accent')}>
  *     …

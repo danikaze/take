@@ -28,8 +28,9 @@ const SEEK_TOLERANCE_SECONDS = 0.05;
 /**
  * The Preview panel, wired: `PanelVideo` fed by the playback state and the
  * live overlay-cue text, plus the real `<video>` element whenever
- * `useLoadedMedia().videoUrl` is set — a real dropped file (`loadRealMedia`)
- * OR the built-in demo fixture (`loadDemoMedia`, dev-only); `undefined` only
+ * `useLoadedMedia().videoUrl` is set — a real file opened by path
+ * (`loadMediaPath`; main streams it through `take-media://`) OR the built-in
+ * demo fixture (`loadDemoMedia`, dev-only); `undefined` only
  * for the empty state, where the panel falls back to its placeholder glyph.
  * The position travels as the clock ANCHOR (`playback.clock`) — this
  * component re-renders on play/pause/seek and cue changes only; the panel's

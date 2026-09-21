@@ -169,7 +169,10 @@ subtitle synchronization (global delay, per-line time/duration edits).
      Dropping a real file onto the Workspace's empty state (not clicking it,
      which still loads the demo file) backs an actual `<video>` element with
      the file's real bytes via a revocable `URL.createObjectURL`
-     (`loadRealMedia` in `state/workspace.ts`) — entirely browser-native, no
+     (`loadRealMedia` in `state/workspace.ts` — history: since 5.9 the file
+     opens by OS path as `loadMediaPath`, and main streams it through the
+     `take-media://` protocol; the blob URL is gone) — entirely
+     browser-native, no
      ffmpeg/ffprobe involved, and deliberately no real streams/subtitles
      either yet (`streams`/`cuesByStream` stay empty; the Streams panel just
      shows its normal empty state). The existing playback-clock architecture
@@ -188,7 +191,8 @@ subtitle synchronization (global delay, per-line time/duration edits).
      (`src/renderer/index.html`): `media-src` had no entry, so it fell back
      to `default-src 'self'` and silently blocked `blob:` video — the
      symptom was `loadedmetadata` never firing, not a CSP console error
-     jumping out; fixed by adding `media-src 'self' blob:`.
+     jumping out; fixed by adding `media-src 'self' blob:` (since 5.9:
+     `media-src 'self' take-media:` — the protocol replaced the blob URL).
    - 3.11 ✅ **Real-file container/codec fixtures, committed** (`tests/assets/`
      — generated with local ffmpeg, itself NOT an app dependency; see roadmap
      4 for why the app never bundles it): `sample-h264.mp4`/`.mkv` (the app's
@@ -289,9 +293,9 @@ subtitle synchronization (global delay, per-line time/duration edits).
      panel's "+ Add" button) stages `MOCK_EXTERNAL_SUBTITLE` — a FABRICATED
      file — and unlike `stageRemoveStream`/`extractStream`/
      `saveCuesAsStream`/`exportCues` (all naturally unreachable for a real
-     file, since `loadRealMedia` leaves `streams`/`cuesByStream` empty until
-     ffprobe exists), "+ Add" is wired UNCONDITIONALLY — reachable the
-     moment ANY file loads, mock or real. A real user could hit it, get a
+     file, since `loadMediaPath` — `loadRealMedia` then — leaves
+     `streams`/`cuesByStream` empty until ffprobe exists), "+ Add" is wired
+     UNCONDITIONALLY — reachable the moment ANY file loads, mock or real. A real user could hit it, get a
      job for a file that was never theirs, and — if the fake runner weren't
      itself about to lose its only remaining input — watch it "complete."
      Fixed with the SAME `AppInfo.isPackaged` gate at the action itself
@@ -419,9 +423,11 @@ subtitle synchronization (global delay, per-line time/duration edits).
      `useFileDrop` (`screens/workspace-screen/private/`), owning the
      extension gate + the "Unsupported file" dialog that used to live inside
      `WorkspaceDropZone` (now presentational) — and every accepted file,
-     like the button, goes through ONE state entry point: `openMedia(file?)`
-     in `state/workspace.ts` (`undefined` = the demo file until step 5's OS
-     dialog); `closeFile()` is its counterpart. Both route through
+     like the button, goes through ONE state entry point: `openMedia(path?)`
+     in `state/workspace.ts` (path-based since 5.9 — a drop's `File` is
+     resolved to its OS path by `openDroppedFile` first; `undefined` = the
+     demo file until the `dialogs` namespace's OS dialog); `closeFile()` is
+     its counterpart. Both route through
      `requestMedia`: performed at once when nothing can be lost, otherwise
      parked in `pendingMediaRequestAtom` (a `MediaRequest`, `open` | `close`)
      for the app shell to render as the ONE `DiscardChangesDialog`
@@ -437,7 +443,7 @@ subtitle synchronization (global delay, per-line time/duration edits).
      jobs finish as history and finished ones are never swept (the user
      clears them). Cancel — or Escape/backdrop/X — changes nothing. Order
      of checks: extension gate first, so an unsupported drop never asks
-     about discarding. `loadDemoMedia`/`loadRealMedia` are module-private
+     about discarding. `loadDemoMedia`/`loadMediaPath` are module-private
      now — nothing can bypass the flow (before, `Open media…` over a loaded
      file silently replaced it and orphaned its staged jobs in the queue).
      **Job cards name their source file** (`JobCard`'s shell renders
@@ -747,8 +753,9 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
      set per stream index (with main's idempotent `create` the second click
      was already a no-op, so this is redundant hardening).
      `saveCuesAsStream` clears the cue overlay only after main confirms the
-     job, so a failed create no longer loses the edits. A dropped `File`'s
-     stand-in path is per-drop unique (`<uuid>/<name>`, see 5.7).
+     job, so a failed create no longer loses the edits. (A dropped `File`'s
+     per-drop-unique stand-in path, `<uuid>/<name>`, is history: 5.9
+     resolves the real one.)
      Housekeeping: `retryJob` is an alias of `runJob`; `isOneOf`
      (`@shared/utils/one-of`) is the one string-literal guard behind setting
      enums, job types and event names; `isVideoFileName` rejects a bare
@@ -826,11 +833,11 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
      (`src/shared/api/*.ts`: methods + events) arrive with the IPC adapters.
      `FileDescriptor` gained a REQUIRED `path` — the file's identity for main;
      `name` is its last segment — so the mocks carry synthetic paths
-     (`/demo/sample.mkv`) and a dropped `File`, which exposes no path to the
-     renderer, carries a synthetic, per-drop-unique stand-in (not just its
+     (`/demo/sample.mkv`); a dropped `File`, which exposes no path to the
+     renderer, carried a synthetic, per-drop-unique stand-in (not just its
      bare name — two drops of same-named files must not collide as one
-     "source" for job dedup/staged marks) until the preload's lookup lands
-     (5.9; the e2e drop helper's synthetic `File`s never have one). `Job` is
+     "source" for job dedup/staged marks) until the preload's lookup landed
+     with 5.9 and made the path real. `Job` is
      NESTED (owner decision): `JobOf<T>` holds `id`, `type: T`, `status`,
      `input: JobInputs[T]`, `runId?`, `command?`, `log?`, `progress?`,
      `error?`, `result?: JobResults[T]`, `elapsed?`; and
@@ -859,17 +866,73 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
      session decision that a job running at shutdown comes back as `pending`.
      Partial outputs are also deleted on cancel and on failure (the user gets
      Retry) — never junk next to the source.
-   - 5.9 **Native dialogs namespace (`dialogs`)**: `chooseOutputPath` (5.5),
-     `chooseInputFile` (the `+ Add` picker), `openMedia` (the real
-     `Open media…`, which goes through `openMedia(file?)`/`requestMedia` like
-     every other entry point — 3.18). Main needs a PATH for everything: a
-     dropped `File` has none since Electron 32 removed `File.path`, so the
-     preload exposes `webUtils.getPathForFile(file)` as a preload-native
-     function next to `appConstants` (it can't go through the generic invoke
-     bridge). A file opened by path also needs a URL the `<video>` can play
-     (today only `blob:` from a dropped `File` passes the CSP) — decide between
-     a custom `protocol.handle` scheme and `file:` in `media-src` when wiring
-     `openMedia`.
+   - 5.9 **The file slice — media opens by OS path** (first half, the `dialogs`
+     namespace is the second half). Main needs a PATH for everything, and a
+     dropped `File` has none since Electron 32 removed `File.path`, so:
+     - ✅ **Preload path lookup.** `webUtils.getPathForFile(file)` is exposed
+       as `window.appFiles.getPathForFile` — a preload-native function next
+       to `appConstants` (contract `src/shared/api/app-files.ts`; a `File`
+       can't travel the invoke bridge), wrapped by `renderer/api`'s
+       `getPathForFile` and called only by `state/workspace.ts`'s
+       `openDroppedFile`, which resolves the path and hands it to
+       `openMedia(path?)` — THE entry point is path-based now
+       (`MediaRequest.open` carries `path`; `undefined` still means the
+       demo). A `File` with no file on disk behind it (built in memory by
+       script) yields `''` and is reported as unopenable (`no-path`), never
+       sent to main.
+     - ✅ **`media` namespace** (`src/shared/api/media.ts`,
+       `src/main/api/media.ts`): `open(path)` — the `fs.stat`-only query —
+       has main check the path is an existing, readable regular file,
+       describe it (a `FileDescriptor` with `name`/`size`; `duration` still
+       arrives from the `<video>` element, `container`/streams wait for the
+       probe, 5.6) and remember it as THE open file; `close()` forgets it.
+       Expected failures cross IPC as a RESULT UNION (`MediaOpenResult`,
+       `kind` ∈ `not-found` | `not-a-file` | `unreadable`, plus the
+       renderer-only `no-path` so ONE union drives the dialog) — the first
+       use of 5.6's rule; a non-absolute path throws (contract violation).
+       The renderer shows a failure through ONE `OpenMediaErrorDialog` in
+       the app shell (`useMediaOpenFailure`), the workspace left as it was.
+     - ✅ **`take-media://` protocol replaces the blob URL** — decided over
+       `file:` in `media-src`: the dev renderer runs on an `http://localhost`
+       origin, from which Chromium refuses local files, and `file:` would let
+       the page play anything on disk. `registerMediaScheme()` runs BEFORE
+       `app.whenReady()` (`standard` + `stream` privileges, nothing else — no
+       `supportFetchAPI`, no `bypassCSP`); `registerMediaProtocol()` (with
+       `registerAppApi`) serves ONLY the open path — any other URL, a stale
+       one of a since-closed file included, gets a 404. It streams the file
+       itself (`fs.createReadStream` → `Readable.toWeb`), honoring the
+       request's `Range` header with 206/`Content-Range`/`Accept-Ranges`
+       (`parseByteRange`, `@shared/utils/byte-range`, unit-tested; 416 when
+       unsatisfiable) and a `Content-Type` from the extension
+       (`videoMimeType`, `@shared/utils/video-file`): Chromium's media loader
+       seeks only through partial responses, and `net.fetch` on the file's
+       `file:` URL — the docs' shortcut, tried first — answered a ranged
+       request with a 200 of the whole file (caught by the e2e's CDP
+       assertion, which stays as the guard). The URL shape lives in the
+       contract (`mediaUrl`/`mediaUrlPath`, unit-tested): the whole OS path
+       is ONE percent-encoded segment under a fixed host
+       (`take-media://file/%2Fmedia%2Fsample.mkv`), so `..` can never form a
+       segment and canonicalization can't rewrite it. The CSP becomes
+       `media-src 'self' take-media:` (`blob:` and `URL.createObjectURL` are
+       gone). Ordering rule: `loadMediaPath` awaits `media.open` BEFORE
+       `resetWorkspace` sets
+       the `<video>` `src`, so the first range request never races main's
+       knowledge of the file; closing, and loading the demo, call
+       `media.close`.
+     - ✅ **e2e drops are real files now.** The drop helpers
+       (`tests/e2e/drop.ts`) drop `File`s BACKED BY A REAL PATH — a hidden
+       `<input type=file>` filled through Playwright's `setInputFiles` (the
+       browser attaches the path), its `files` moved into a script-made
+       `DataTransfer` — so the synthetic in-memory `File`s are gone and every
+       drop test exercises the preload lookup, `media.open` and the protocol
+       for real (`dropBytes` writes its bytes to a temp file first; the
+       playback spec asserts the `take-media://` `src` and, over CDP, the
+       206).
+     - **Still to land: the `dialogs` namespace** — `chooseOutputPath` (5.5),
+       `chooseInputFile` (the `+ Add` picker), `openMedia` (the real
+       `Open media…`, returning a path into `openMedia(path)` like every other
+       entry point — 3.18); the demo then moves to a dev-only entry on the
+       empty state.
    - 5.10 **Binary path before step 4 exists.** Layer A needs a binary path from
      day one; 4.1/4.2's detection and download come later. The bridge is
      landing the SHAPE of 4.3 first — per-binary path settings that main reads
@@ -886,9 +949,11 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
      the "Max parallel jobs" row with its Advanced section (serial queue), and
      trimming the e2e Jobs
      flows to the transitions that exist (no completion yet); (4) the file
-     slice (5.9): `getPathForFile` in the preload, `dialogs.openMedia`, the
-     `take-media://` protocol replacing the blob URL, an `fs.stat`-only
-     `media` query; (5) the 4.3 path settings (5.10); (6) layer A with its
+     slice (5.9): ✅ `getPathForFile` in the preload, the `take-media://`
+     protocol replacing the blob URL and the `fs.stat`-only `media` query
+     (`open`/`close`) — landed together, since the protocol may serve only
+     what `media.open` accepted — then `dialogs.openMedia`; (5) the 4.3 path
+     settings (5.10); (6) layer A with its
      unit tests + `tests/fixtures`, wired into B (progress, completion, the
      planning check, the drain); (7) e2e against real jobs on the
      `tests/assets` fixtures, skipping the ffmpeg-dependent specs when no
@@ -1002,8 +1067,10 @@ src/
   main/       Electron main process (Node). index.ts = entry; api/ = the API
               implementations, one file per namespace (api/app.ts,
               api/settings.ts — the electron-store-backed settings, api/jobs.ts
-              — the job manager's adapter + its seed gate; step 5 adds
-              api/media.ts, api/dialogs.ts) assembled + registered by
+              — the job manager's adapter + its seed gate, api/media.ts — the
+              open file: `open`/`close` over `fs.stat` plus the `take-media://`
+              protocol handler streaming ONLY that file, with byte ranges;
+              step 5 adds api/dialogs.ts) assembled + registered by
               api/index.ts — thin IPC adapters only — plus api/events.ts, the
               outbound emitApiEvent every namespace pushes through. Step 5 adds two
               `electron`-free folders beneath them (roadmap 5.1): ffmpeg/ = the
@@ -1018,7 +1085,10 @@ src/
               (window.appApi) and exposes the static app constants
               (window.appConstants — contract in shared/api/app-constants.ts,
               composed from build-info.ts, the ONLY consumer of the build-time
-              defines, plus the sandbox-polyfilled `process`), nothing else
+              defines, plus the sandbox-polyfilled `process`) and the
+              preload-native file helpers (window.appFiles — contract in
+              shared/api/app-files.ts: `getPathForFile` over `webUtils`,
+              synchronous, no IPC), nothing else
   renderer/   React web app (browser context, NO Node access). Two big parts —
               components/ and state/ — plus the screens that join them:
     assets/       Static renderer assets: main.css (the design tokens) and
@@ -1026,8 +1096,9 @@ src/
                   identity & build info")
     api/          Typed wrappers the state layer calls (nothing else touches IPC)
                   — one private/<namespace>.ts per API namespace (mirroring
-                  shared/api/) plus private/bridge.ts and private/events.ts (the
-                  generic onApiEvent subscription), re-exported flat by index.ts
+                  shared/api/) plus private/bridge.ts, private/events.ts (the
+                  generic onApiEvent subscription) and private/files.ts (the
+                  preload-native window.appFiles), re-exported flat by index.ts
     components/   ui/ · shared/ — see "UI architecture" below
     screens/      One component per screen (workspace, jobs, settings, about). Screens
                   are components too, but sit directly under renderer/ (NOT in
@@ -1071,14 +1142,18 @@ src/
               is `@shared/utils/<topic>` (utils/file-path = separator-agnostic
               name/stem/extension/sibling helpers shared by main and the
               renderer; utils/one-of = the string-literal type guard behind
-              every allowlist check). media/ and jobs/ = the domain DATA types
+              every allowlist check; utils/video-file = the accepted video
+              extensions and their MIME types; utils/byte-range = the HTTP
+              `Range` parser behind the media protocol). media/ and jobs/ =
+              the domain DATA types
               (FileDescriptor, StreamDescriptor, SubtitleCue; Job, JobOf<T>,
               JobInputs/JobSpecs/JobResults, JobProgress, JobError,
               STRUCTURAL_JOB_TYPES) as topic folders, deliberately OUTSIDE
               api/ because the ui layer consumes them — roadmap 5.7.
 tests/
   unit/       vitest — pure logic (bridge mapping, settings guards, formatters,
-              file-path helpers; jobs/ = the job manager; later the ffmpeg
+              file-path helpers, the media URL and byte-range parsers; jobs/ =
+              the job manager; later the ffmpeg
               parsers/arg builders against tests/fixtures and the spawn runner
               against `process.execPath -e` as a fake binary)
   fixtures/   Captured tool output committed for the unit tests (arrives with
@@ -1103,13 +1178,16 @@ dist/         electron-builder distributables (gitignored)
 
 Security invariants — never weaken these in `BrowserWindow.webPreferences`:
 `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`. The renderer never sees
-`ipcRenderer`; only the typed, allowlisted bridge (`window.appApi`) and the static
+`ipcRenderer`; only the typed, allowlisted bridge (`window.appApi`), the static
 `window.appConstants` object (no IPC behind it — see "App identity & build info"; renderer
 code consumes it only through `useAppConstants()` in `src/renderer/shared/app-constants`,
-never the global). The renderer's CSP lives in `src/renderer/index.html`.
+never the global) and the preload-native `window.appFiles` helpers (`getPathForFile`,
+wrapped by `renderer/api`). The renderer's CSP lives in `src/renderer/index.html`;
+`media-src` allows `'self'` and the app's own `take-media:` scheme, whose handler serves
+ONLY the file `media.open` accepted (roadmap 5.9) — never `file:`, never `blob:`.
 
 The API is **typed end-to-end at compile time** and organized in **namespaces**
-(`app`, `settings`, `jobs`, later `media`, `dialogs`, …): the bridge shape is
+(`app`, `settings`, `jobs`, `media`, later `dialogs`, …): the bridge shape is
 `window.appApi.<namespace>.<method>(…)` (channel `take:<namespace>.<method>`),
 and each namespace lives in its own pair of files — contract in
 `src/shared/api/<namespace>.ts`, implementations in `src/main/api/<namespace>.ts`.
@@ -1300,7 +1378,8 @@ src/renderer/
              "Project structure"). e.g. panel-video, panel-subtitle,
              panel-streams, stream-list-item, timeline, cue-table, job-card (+ per-type
              cards, see factory below), settings-group, app-top-bar, app-nav-bar,
-             app-status-bar
+             app-status-bar, discard-changes-dialog, open-media-error-dialog
+             (the two dialogs the app shell drives from the workspace state)
  screens/    One component per screen: workspace-screen, jobs-screen, settings-screen,
              about-screen (in the nav rail's bottom info slot, per the wireframe).
              Screens are components too, but live directly under renderer/ rather
@@ -1364,7 +1443,11 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   `loadJobs()` (awaited in `main.tsx`) because the shell's badge needs the
   list at all times — an `onMount` subscription suits data only a mounted
   screen shows. The jobs domain graduated this way (5.3) with its hook
-  surface unchanged; the remaining mock domain (media) follows.
+  surface unchanged; the media domain is half-way (5.9): a real file is
+  opened by OS path through `media.open` — an action-triggered call whose
+  RESULT (the described file, or an expected failure) comes back as data,
+  the result-union shape of 5.6 — and streamed through `take-media://`,
+  while streams/cues stay the demo's until the probe lands.
 - Only `screens/` (and their `private/` children) may use those hooks; `shared/` and `ui/`
   are props-only (see layers above).
 - **Minimal writable state; everything else derives.** Source-of-truth atoms
@@ -1679,8 +1762,8 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
 - Runtime validation of IPC payloads (e.g. zod) — before real file operations. (The
   `settings` and `jobs` namespaces already validate their own by hand —
   `isSettingKey`/`isSettingValue`, roadmap 3.17; `isJobType`/`isJobSpec` +
-  `isFileDescriptor`/`isStreamDescriptor`, 5.3; the zod question is about the richer
-  file/ffmpeg payloads to come.)
+  `isFileDescriptor`/`isStreamDescriptor`, 5.3; `media.open` rejects a non-absolute
+  path, 5.9; the zod question is about the richer file/ffmpeg payloads to come.)
 - **React DevTools in the app's own DevTools — tried, doesn't work, don't
   re-attempt without a new upstream fix.** `electron-devtools-installer` DOES
   load the extension (confirmed via `session.defaultSession.extensions.getAllExtensions()`),

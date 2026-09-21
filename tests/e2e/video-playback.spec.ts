@@ -15,11 +15,11 @@ import { createUserDataDir, launchArgs } from './launch';
  * (VP9, AV1).
  */
 const VIDEO_FIXTURES = [
-  { file: 'sample-h264.mp4', mime: 'video/mp4' },
-  { file: 'sample-h264.mkv', mime: 'video/x-matroska' },
-  { file: 'sample-h265.mp4', mime: 'video/mp4' },
-  { file: 'sample-vp9.webm', mime: 'video/webm' },
-  { file: 'sample-av1.webm', mime: 'video/webm' },
+  'sample-h264.mp4',
+  'sample-h264.mkv',
+  'sample-h265.mp4',
+  'sample-vp9.webm',
+  'sample-av1.webm',
 ] as const;
 
 /** The fixture the full transport-control test exercises. */
@@ -60,17 +60,26 @@ test.describe('real <video> playback (no ffmpeg/ffprobe involved)', () => {
     const window = await app.firstWindow();
     await window.setViewportSize({ width: 1280, height: 800 });
 
-    await dropAsset(
-      dropZone(window),
-      PRIMARY_FIXTURE.file,
-      PRIMARY_FIXTURE.mime
-    );
+    // Main serves the open file through the app's own `take-media://`
+    // protocol; the element must seek through PARTIAL responses (206), or a
+    // long file would be read whole on every seek. Watched over CDP, since
+    // the request never surfaces in the page.
+    const cdp = await window.context().newCDPSession(window);
+    await cdp.send('Network.enable');
+    const mediaStatuses: number[] = [];
+    cdp.on('Network.responseReceived', ({ response }) => {
+      if (!response.url.startsWith('take-media://')) return;
+      mediaStatuses.push(response.status);
+    });
+
+    await dropAsset(dropZone(window), PRIMARY_FIXTURE);
     await expect(
       window.getByRole('heading', { name: 'Preview' })
     ).toBeVisible();
 
     const video = window.locator('video');
     await expect(video).toBeAttached();
+    await expect(video).toHaveAttribute('src', /^take-media:\/\/file\//);
     // The Streams panel has nothing to show: no ffprobe ran for a real file.
     await expect(window.getByText('No streams match')).toBeVisible();
 
@@ -86,6 +95,7 @@ test.describe('real <video> playback (no ffmpeg/ffprobe involved)', () => {
         )
       )
       .toBeCloseTo(FIXTURE_DURATION_SECONDS, 1);
+    expect(mediaStatuses).toContain(206);
 
     const playButton = window.getByRole('button', { name: /^(Play|Pause)$/ });
     await playButton.click();
@@ -168,14 +178,14 @@ test.describe('real <video> playback (no ffmpeg/ffprobe involved)', () => {
   });
 
   for (const fixture of VIDEO_FIXTURES) {
-    test(`decodes ${fixture.file}`, async () => {
+    test(`decodes ${fixture}`, async () => {
       const app = await electron.launch({
         args: launchArgs(await createUserDataDir()),
       });
       const window = await app.firstWindow();
       await window.setViewportSize({ width: 1280, height: 800 });
 
-      await dropAsset(dropZone(window), fixture.file, fixture.mime);
+      await dropAsset(dropZone(window), fixture);
       const video = window.locator('video');
       await expect(video).toBeAttached();
 
@@ -188,7 +198,7 @@ test.describe('real <video> playback (no ffmpeg/ffprobe involved)', () => {
             video.evaluate(
               (element) => (element as unknown as VideoElementLike).duration
             ),
-          { message: `${fixture.file} never reported a real duration` }
+          { message: `${fixture} never reported a real duration` }
         )
         .toBeCloseTo(FIXTURE_DURATION_SECONDS, 1);
       await expect
@@ -214,12 +224,10 @@ test.describe('rejecting non-video drops', () => {
 
     // Content doesn't matter — the drop zone gates on the file's extension
     // (see `isVideoFileName`, `@shared/utils/video-file`), not its bytes.
-    const garbage = Buffer.from([1, 2, 3, 4]).toString('base64');
     await dropBytes(
       dropZone(window),
-      garbage,
-      'vacation-photo.png',
-      'image/png'
+      Buffer.from([1, 2, 3, 4]),
+      'vacation-photo.png'
     );
 
     await expect(
@@ -245,10 +253,7 @@ test.describe('rejecting non-video drops', () => {
     await app.close();
   });
 
-  for (const [name, mime] of [
-    ['archive.zip', 'application/zip'],
-    ['document.pdf', 'application/pdf'],
-  ] as const) {
+  for (const name of ['archive.zip', 'document.pdf']) {
     test(`rejects ${name}`, async () => {
       const app = await electron.launch({
         args: launchArgs(await createUserDataDir()),
@@ -256,12 +261,7 @@ test.describe('rejecting non-video drops', () => {
       const window = await app.firstWindow();
       await window.setViewportSize({ width: 1280, height: 800 });
 
-      await dropBytes(
-        dropZone(window),
-        Buffer.from([1]).toString('base64'),
-        name,
-        mime
-      );
+      await dropBytes(dropZone(window), Buffer.from([1]), name);
       await expect(
         window.getByRole('heading', { name: 'Unsupported file' })
       ).toBeVisible();
@@ -286,7 +286,7 @@ test.describe('undecodable-but-correctly-extensioned file', () => {
     // — a real container header with no playable data, so it passes the
     // drop zone's extension gate (`isVideoFileName` only checks the name)
     // but the `<video>` element itself can't decode it.
-    await dropAsset(dropZone(window), 'corrupted.mp4', 'video/mp4');
+    await dropAsset(dropZone(window), 'corrupted.mp4');
 
     await expect(
       window.getByRole('heading', { name: 'Playback error' })
@@ -312,7 +312,7 @@ test.describe('undecodable-but-correctly-extensioned file', () => {
     const window = await app.firstWindow();
     await window.setViewportSize({ width: 1280, height: 800 });
 
-    await dropAsset(dropZone(window), 'corrupted.mp4', 'video/mp4');
+    await dropAsset(dropZone(window), 'corrupted.mp4');
     await expect(
       window.getByRole('heading', { name: 'Playback error' })
     ).toBeVisible({ timeout: 10_000 });

@@ -1,0 +1,128 @@
+/**
+ * Contract of the `media` API namespace: the renderer's window onto the main
+ * process's knowledge of THE open media file — `open(path)` validates a path
+ * and makes main remember it as the open file, `close()` forgets it — plus
+ * the `take-media://` URL scheme through which the Preview's `<video>`
+ * element streams that one file (roadmap 5.9). Implementations live in
+ * `src/main/api/media.ts`; the probe queries (streams, cues) join this
+ * namespace with the ffmpeg library (roadmap 5.6).
+ */
+import type { FileDescriptor } from '@shared/media';
+
+/**
+ * Why a media file could not be opened (see {@link MediaOpenError}). Main
+ * classifies its `fs` failures into `not-found` (nothing at the path),
+ * `not-a-file` (a directory or other non-regular file) and `unreadable`
+ * (permissions, or any other I/O error). `no-path` is the renderer's own —
+ * never produced by main: a dropped `File` with no file on disk behind it
+ * (one built in memory by script) has no path to send, so the renderer
+ * classifies it here, and ONE union drives the "could not open" dialog.
+ */
+export type MediaOpenErrorKind =
+  'no-path' | 'not-found' | 'not-a-file' | 'unreadable';
+
+/**
+ * An EXPECTED `media.open` failure. Crosses IPC as data inside
+ * {@link MediaOpenResult} rather than as a thrown error: Electron serializes
+ * a rejection down to its `message`, so a typed `kind` would be lost
+ * (roadmap 5.6). Throwing stays for contract violations (a non-string or
+ * relative path).
+ */
+export type MediaOpenError = {
+  /** The classified cause — the UI picks its copy from it. */
+  kind: MediaOpenErrorKind;
+  /** The underlying message (`ENOENT: no such file or directory …`), for logs. */
+  message: string;
+};
+
+/** Result of `media.open` (see {@link MediaApiNamespace}). */
+export type MediaOpenResult =
+  | {
+      /** Discriminant. */
+      ok: true;
+      /** The opened file as main describes it (`name`, `size` from `fs.stat`). */
+      file: FileDescriptor;
+    }
+  | {
+      /** Discriminant. */
+      ok: false;
+      /** Why the path could not be opened. */
+      error: MediaOpenError;
+    };
+
+/** Methods of the `media` namespace: the open file, as main knows it. */
+export type MediaApiNamespace = {
+  /**
+   * Opens a media file by its absolute path: main checks it is an existing,
+   * readable regular file, describes it (`fs.stat`), and from then on serves
+   * it — and ONLY it — through the `take-media://` scheme (see
+   * {@link mediaUrl}); the previously open file, if any, stops resolving.
+   * Expected failures come back as `{ ok: false }`; a non-string or
+   * non-absolute path is a contract violation and throws.
+   */
+  open(path: string): Promise<MediaOpenResult>;
+  /** Forgets the open file: its `take-media://` URL stops resolving. */
+  close(): Promise<void>;
+};
+
+/**
+ * The `media` slice of the bridged-method allowlist, aggregated into
+ * `API_METHOD_NAMES` in `./index`. The `satisfies` clause catches a
+ * misspelled or non-existent method name.
+ */
+export const MEDIA_METHOD_NAMES = [
+  'open',
+  'close',
+] as const satisfies readonly (keyof MediaApiNamespace & string)[];
+
+/**
+ * The custom URL scheme the Preview's `<video>` element loads the open file
+ * through: main registers it as a privileged, streamable scheme and serves
+ * only the file `media.open` accepted (`src/main/api/media.ts`). Why not
+ * `file:`: the dev renderer runs on an `http://localhost` origin, from which
+ * Chromium refuses local files — and `file:` in `media-src` would let the
+ * page play anything on disk. The renderer's CSP lists this scheme in
+ * `media-src` (`src/renderer/index.html`).
+ */
+export const MEDIA_URL_SCHEME = 'take-media';
+
+/** Fixed host of every media URL — the OS path travels in the path segment. */
+const MEDIA_URL_HOST = 'file';
+
+/**
+ * The `take-media://` URL of a file
+ * (`/media/sample.mkv` → `take-media://file/%2Fmedia%2Fsample.mkv`). The
+ * whole OS path is ONE percent-encoded segment — separators included, so
+ * `..` can never form a segment of its own and the URL parser never
+ * normalizes the path away — and {@link mediaUrlPath} inverts it exactly.
+ *
+ * @param path - The file's absolute OS path (either separator style).
+ * @returns The URL to set as the `<video>` element's `src`.
+ */
+export function mediaUrl(path: string): string {
+  return `${MEDIA_URL_SCHEME}://${MEDIA_URL_HOST}/${encodeURIComponent(path)}`;
+}
+
+/**
+ * The OS path a {@link mediaUrl} URL names — `undefined` for anything that
+ * isn't one (another scheme or host, an unparsable URL, a malformed escape),
+ * so the protocol handler can refuse it. Tolerates Chromium's
+ * canonicalization of the request URL (it may re-case the escapes).
+ *
+ * @param url - The URL a request arrived with.
+ * @returns The decoded path, or `undefined`.
+ */
+export function mediaUrlPath(url: string): string | undefined {
+  try {
+    const parsed = new URL(url);
+    if (
+      parsed.protocol !== `${MEDIA_URL_SCHEME}:` ||
+      parsed.host !== MEDIA_URL_HOST
+    ) {
+      return undefined;
+    }
+    return decodeURIComponent(parsed.pathname.slice(1));
+  } catch {
+    return undefined;
+  }
+}

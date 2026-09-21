@@ -11,7 +11,12 @@ import {
   WINDOW_MIN_WIDTH,
 } from '@shared/constants';
 
-import { createFileDataTransfer, dropAsset, dropBytes } from './drop';
+import {
+  assetPath,
+  createFileDataTransfer,
+  dropAsset,
+  dropBytes,
+} from './drop';
 import { createUserDataDir, launchArgs } from './launch';
 
 /** The Workspace's empty-state prompt — clicking it loads the demo file. */
@@ -350,12 +355,7 @@ test('confirms before discarding unsaved changes on open, drop, and close', asyn
 
   // An unsupported drop onto the loaded workspace: rejected by the gate,
   // never a discard question; the file stays.
-  await dropBytes(
-    preview,
-    Buffer.from([1, 2, 3]).toString('base64'),
-    'notes.txt',
-    'text/plain'
-  );
+  await dropBytes(preview, Buffer.from([1, 2, 3]), 'notes.txt');
   await expect(
     window.getByRole('heading', { name: 'Unsupported file' })
   ).toBeVisible();
@@ -368,20 +368,24 @@ test('confirms before discarding unsaved changes on open, drop, and close', asyn
   // clean slate (the staged job is discarded — its status-bar count gone).
   const dataTransfer = await createFileDataTransfer(
     preview,
-    Buffer.from([1]).toString('base64'),
-    'sample-h264.mp4',
-    'video/mp4'
+    assetPath('sample-h264.mp4')
   );
   await preview.dispatchEvent('dragenter', { dataTransfer });
   await expect(window.getByText('Drop to open')).toBeVisible();
   await preview.dispatchEvent('dragleave', { dataTransfer });
   await expect(window.getByText('Drop to open')).toHaveCount(0);
-  await dropAsset(preview, 'sample-h264.mp4', 'video/mp4');
+  await dropAsset(preview, 'sample-h264.mp4');
   await expect(dialog).toContainText('sample.mkv');
   await expect(dialog).toContainText('sample-h264.mp4');
   await window.getByRole('button', { name: 'Discard and open' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(window.getByText('sample-h264.mp4').first()).toBeVisible();
+  // The real file was opened by its OS path (resolved by the preload) and
+  // main streams it through the app's own protocol — no blob URL involved.
+  await expect(window.locator('video')).toHaveAttribute(
+    'src',
+    /^take-media:\/\/file\//
+  );
   await expect(window.getByText('No streams match')).toBeVisible();
   await expect(window.getByText('no background jobs')).toBeVisible();
 

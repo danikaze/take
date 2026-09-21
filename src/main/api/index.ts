@@ -5,12 +5,15 @@ import type { ApiNamespaceName, AppApi } from '@shared/api';
 
 import { appHandlers } from './app';
 import { jobsHandlers } from './jobs';
+import { mediaHandlers, registerMediaProtocol } from './media';
 import { settingsHandlers } from './settings';
+
+export { registerMediaScheme } from './media';
 
 /**
  * Implementations of every renderer-callable API method, one module per
- * namespace (`./app`, `./settings`, `./jobs`, …; `./events` is the outbound
- * side every namespace shares). Typing the object as `AppApi`
+ * namespace (`./app`, `./settings`, `./jobs`, `./media`, …; `./events` is the
+ * outbound side every namespace shares). Typing the object as `AppApi`
  * guarantees the implementations stay in sync with the contract in
  * `src/shared/api` — a missing or mistyped handler is a compile error.
  */
@@ -18,9 +21,15 @@ const handlers: AppApi = {
   app: appHandlers,
   settings: settingsHandlers,
   jobs: jobsHandlers,
+  media: mediaHandlers,
 };
 
-/** Registers one `ipcMain.handle` per allowlisted API method. */
+/**
+ * Registers one `ipcMain.handle` per allowlisted API method, plus the
+ * `take-media://` protocol handler — the media namespace's outbound side
+ * (its scheme itself is registered earlier, before the app is ready: see
+ * `registerMediaScheme`).
+ */
 export function registerAppApi(): void {
   for (const namespace of Object.keys(API_METHOD_NAMES) as ApiNamespaceName[]) {
     const namespaceHandlers = handlers[namespace] as Record<
@@ -36,4 +45,5 @@ export function registerAppApi(): void {
       );
     }
   }
+  registerMediaProtocol();
 }

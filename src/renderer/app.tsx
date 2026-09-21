@@ -5,6 +5,7 @@ import { AppNavBar } from '@renderer/components/shared/app-nav-bar';
 import { AppStatusBar } from '@renderer/components/shared/app-status-bar';
 import { AppTopBar } from '@renderer/components/shared/app-top-bar';
 import { DiscardChangesDialog } from '@renderer/components/shared/discard-changes-dialog';
+import { OpenMediaErrorDialog } from '@renderer/components/shared/open-media-error-dialog';
 import { AboutScreen } from '@renderer/screens/about-screen';
 import { JobsScreen } from '@renderer/screens/jobs-screen';
 import { SettingsScreen } from '@renderer/screens/settings-screen';
@@ -16,8 +17,10 @@ import type { ScreenName } from '@renderer/state/navigation';
 import { useThemeClass } from '@renderer/state/settings';
 import {
   useLoadedMedia,
+  useMediaOpenFailure,
   usePendingMediaRequest,
 } from '@renderer/state/workspace';
+import { fileBaseName } from '@shared/utils/file-path';
 import { formatJobsStatus } from '@shared/utils/format';
 
 /**
@@ -40,7 +43,8 @@ const SCREEN_VIEWS: Record<ScreenName, ReactNode> = {
  * home of the ONE "discard unsaved changes?" dialog: every way of opening or
  * closing media (top bar, drop, a future shortcut) funnels into the
  * workspace state's pending media request, and the shell renders it —
- * whichever screen is active.
+ * whichever screen is active. Same for the ONE "could not open" dialog, fed
+ * by the state's last failed open (a vanished file, a folder, …).
  *
  * @returns The rendered app.
  */
@@ -49,6 +53,7 @@ const App: FC = () => {
   const { activeScreen, navigate } = useNavigation();
   const { media, openMedia, closeFile } = useLoadedMedia();
   const pendingRequest = usePendingMediaRequest();
+  const openFailure = useMediaOpenFailure();
   const { badgeCount, runningCount, pendingCount } = useJobsSummary();
   const { productName } = useAppConstants();
 
@@ -110,14 +115,23 @@ const App: FC = () => {
           action={pendingRequest.request.type}
           fileName={media.file.name}
           nextFileName={
-            pendingRequest.request.type === 'open'
-              ? pendingRequest.request.file?.name
+            pendingRequest.request.type === 'open' &&
+            pendingRequest.request.path !== undefined
+              ? fileBaseName(pendingRequest.request.path)
               : undefined
           }
           hasStagedChanges={pendingRequest.hasStagedChanges}
           hasUnsavedEdits={pendingRequest.hasUnsavedEdits}
           onConfirm={pendingRequest.confirm}
           onCancel={pendingRequest.cancel}
+        />
+      )}
+      {openFailure.failure && (
+        <OpenMediaErrorDialog
+          open
+          fileName={openFailure.failure.fileName}
+          kind={openFailure.failure.error.kind}
+          onClose={openFailure.dismiss}
         />
       )}
     </div>

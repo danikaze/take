@@ -1,10 +1,11 @@
 import { atom, getDefaultStore, useAtom, useAtomValue } from 'jotai';
 import { selectAtom } from 'jotai/utils';
 
+import { closeMediaFile, getPathForFile, openMediaFile } from '@renderer/api';
 import { playbackPositionAt } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
-import { SETTING_DEFAULTS } from '@shared/api';
-import type { LayoutPreset } from '@shared/api';
+import { mediaUrl, SETTING_DEFAULTS } from '@shared/api';
+import type { LayoutPreset, MediaOpenError } from '@shared/api';
 import { ACTIVE_JOB_STATUSES, isStructuralJob } from '@shared/jobs';
 import type { AddStreamJob, Job, RemoveStreamJob } from '@shared/jobs';
 import type {
@@ -15,6 +16,7 @@ import type {
   VideoStreamDescriptor,
 } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
+import { fileBaseName } from '@shared/utils/file-path';
 
 import { readAppInfo } from './app-info';
 import { discardJob, jobsAtom, stageJob } from './jobs';
@@ -36,8 +38,9 @@ import { readSetting, writeSetting } from './settings';
  * Workspace state: the loaded media file (pristine — nothing ever writes
  * into it after load), the streams panel's view state, the layout preset,
  * the preview's playback state, and the open/close flow — {@link openMedia}
- * and {@link closeFile} are the ONLY ways media changes, so the "discard
- * unsaved changes?" confirmation can't be bypassed by any caller. Staged
+ * (fed by {@link openDroppedFile} for drops) and {@link closeFile} are the
+ * ONLY ways media changes, so the "discard unsaved changes?" confirmation
+ * can't be bypassed by any caller. Staged
  * stream changes are NOT stored here: they ARE the active add/remove jobs in
  * `state/jobs.ts`, and this module only derives the panel's staged marks
  * from them (see "State management" in AGENTS.md).
@@ -74,16 +77,20 @@ export type { LayoutPreset } from '@shared/api';
 /**
  * A request to open or close media that is waiting for the user to confirm
  * discarding the loaded file's unsaved changes — see {@link openMedia} and
- * {@link closeFile}. For `open`, `file` is `undefined` when the request
+ * {@link closeFile}. For `open`, `path` is `undefined` when the request
  * means the built-in demo file (the top bar's `Open media…`, until the OS
- * open dialog arrives with roadmap step 5).
+ * open dialog arrives with roadmap 5.9's `dialogs` namespace).
  */
 export type MediaRequest =
   | {
       /** Discriminant. */
       type: 'open';
-      /** The dropped/picked file, or `undefined` for the demo file. */
-      file: File | undefined;
+      /**
+       * Absolute OS path of the file to open — a drop's, resolved by the
+       * preload ({@link openDroppedFile}); the OS dialog's pick later — or
+       * `undefined` for the demo file.
+       */
+      path: string | undefined;
     }
   | {
       /** Discriminant. */
@@ -139,6 +146,23 @@ const selectedStreamIndexAtom = atom<number | undefined>(undefined);
  */
 const pendingMediaRequestAtom = atom<MediaRequest | undefined>(undefined);
 
+/** A failed attempt to open media (see {@link useMediaOpenFailure}). */
+export type MediaOpenFailure = {
+  /** Name of the file that could not be opened. */
+  fileName: string;
+  /** Why — main's classification, or the renderer's own `no-path`. */
+  error: MediaOpenError;
+};
+
+/**
+ * The last open attempt that failed, until dismissed — an EXPECTED failure
+ * (the file vanished, is a folder, is unreadable, or a dropped `File` has
+ * no path), reported by {@link loadMediaPath}/{@link openDroppedFile} and
+ * shown by the app shell as the "could not open" dialog
+ * ({@link useMediaOpenFailure}). The workspace is left as it was.
+ */
+const mediaOpenFailureAtom = atom<MediaOpenFailure | undefined>(undefined);
+
 /**
  * The playback clock anchor — THE playback position (see
  * `renderer/shared/playback`): replaced only by play/pause/seek, never
@@ -169,16 +193,17 @@ const selectedAudioIndexAtom = atom<number | undefined>(undefined);
 export const overlaySubtitleIndexAtom = atom<number | undefined>(undefined);
 
 /**
- * URL backing the real `<video>` element: an object URL for a
- * {@link loadRealMedia} file, or the demo fixture's served URL for
- * {@link loadDemoMedia} — `undefined` only for the empty state (nothing
+ * URL backing the real `<video>` element: the `take-media://` URL of a
+ * {@link loadMediaPath} file (main streams the open file through that
+ * scheme — `mediaUrl` in `@shared/api`), or the demo fixture's served URL
+ * for {@link loadDemoMedia} — `undefined` only for the empty state (nothing
  * loaded). State-layer internal; components read it via
  * {@link useLoadedMedia}.
  */
-const videoObjectUrlAtom = atom<string | undefined>(undefined);
+const videoUrlAtom = atom<string | undefined>(undefined);
 
 /**
- * Whether {@link videoObjectUrlAtom} is the built-in DEMO fixture rather
+ * Whether {@link videoUrlAtom} is the built-in DEMO fixture rather
  * than a real dropped file. The demo clip is short and real, but
  * `loadedMediaAtom`'s duration/cues stay a FICTIONAL, richer scenario on
  * purpose (existing e2e coverage depends on exact cue timings, and a
@@ -364,7 +389,7 @@ function scheduleEndOfPlayback(): void {
  * the media's end. Playing at the end re-anchors paused (nothing to play).
  * Runs outside React (like the runner and the real `<video>` element's own
  * events), so playback survives screen switches; a real element (see
- * {@link loadRealMedia}) re-anchors THIS SAME clock via `WorkspacePreview`'s
+ * {@link loadMediaPath}) re-anchors THIS SAME clock via `WorkspacePreview`'s
  * effect commanding `video.play()`/`video.pause()` — this function stays the
  * single source of truth for "should it be playing" either way.
  */
@@ -445,16 +470,16 @@ function discardIfOrphaned(job: Job, sourcePath: string): void {
 /**
  * Resets every workspace (and subtitle-editing) atom for a load/close —
  * unloading the current file first: its staged jobs are discarded (see
- * {@link discardStagedJobs}) and its real `<video>` object URL revoked
- * (freeing the browser-held file handle — a no-op if it's the demo
- * fixture's plain URL, not an object URL) before the new one, if any, takes
- * its place. Reached only through the media-request flow
+ * {@link discardStagedJobs}) before the new one, if any, takes its place.
+ * Reached only through the media-request flow
  * ({@link performMediaRequest}), which is what guarantees the unsaved-changes
- * confirmation ran first.
+ * confirmation ran first. Main's side of "the open file" is NOT touched
+ * here: {@link loadMediaPath} has main open the new file BEFORE this runs,
+ * and the close/demo paths tell main to forget it themselves.
  *
  * @param media - The newly loaded media, or `undefined` to reset to empty.
  * @param videoUrl - URL backing the real `<video>` element (see
- *   {@link videoObjectUrlAtom}); omitted for the empty state.
+ *   {@link videoUrlAtom}); omitted for the empty state.
  * @param isDemo - Whether `videoUrl` is the demo fixture (see
  *   {@link isDemoVideoAtom}). Defaults to `false`.
  */
@@ -465,9 +490,7 @@ function resetWorkspace(
 ): void {
   discardStagedJobs();
   setPlaying(false);
-  const previousVideoUrl = store.get(videoObjectUrlAtom);
-  if (previousVideoUrl) URL.revokeObjectURL(previousVideoUrl);
-  store.set(videoObjectUrlAtom, videoUrl);
+  store.set(videoUrlAtom, videoUrl);
   store.set(isDemoVideoAtom, isDemo);
   store.set(loadedMediaAtom, media);
   store.set(streamFilterAtom, 'all');
@@ -485,9 +508,11 @@ function resetWorkspace(
 }
 
 /**
- * Loads the built-in demo file (mock for "Open media…"/the drop zone until
- * the real file dialog arrives with step 4/5), resetting the whole
- * workspace — reached through {@link openMedia}, never called directly. The `streams`/`cuesByStream`/`duration` stay the FICTIONAL
+ * Loads the built-in demo file (mock for "Open media…"/the drop zone's
+ * click until the OS open dialog arrives with roadmap 5.9's `dialogs`
+ * namespace), resetting the whole workspace — reached through
+ * {@link openMedia}, never called directly. The
+ * `streams`/`cuesByStream`/`duration` stay the FICTIONAL
  * ~24-minute scenario (`MOCK_STREAMS`/`MOCK_CUES_BY_STREAM`/`MOCK_FILE`) —
  * a real 6-second clip (`tests/assets/sample-h264.mp4`) LOOPS underneath it
  * for genuine, visible playback instead of the placeholder glyph (see
@@ -519,42 +544,42 @@ async function loadDemoMedia(): Promise<void> {
 }
 
 /**
- * Loads a real, browser-dropped/picked video file — no ffprobe data exists
- * for it (streams/cues stay empty; the Streams/Subtitles panels simply show
- * nothing until the real probing pipeline lands with steps 4/5), but its
- * bytes back the Preview's actual `<video>` element via a revocable object
- * URL, so play/pause, seek, volume and frame-step can be exercised for real
- * ahead of the ffmpeg work. Its real duration arrives async from the
- * element's own `loadedmetadata` (see {@link reportVideoMetadata}). Reached
- * through {@link openMedia}, never called directly.
+ * Loads a real file by its OS path — a drop's (see {@link openDroppedFile}),
+ * later the OS open dialog's pick. Main validates and describes it
+ * (`media.open`: an existing, readable regular file; its `size`) and from
+ * then on streams it — and only it — through the `take-media://` scheme, so
+ * the `<video>` element's `src` is set only AFTER main confirmed (a request
+ * racing ahead of that would find nothing to serve). No ffprobe runs yet:
+ * streams/cues stay empty (the Streams/Subtitles panels simply show nothing
+ * until the probe lands with roadmap 5.6), while play/pause, seek, volume
+ * and frame-step already work on the real element; its real duration
+ * arrives async from the element's own `loadedmetadata` (see
+ * {@link reportVideoMetadata}). An EXPECTED failure (the file vanished, is
+ * a folder, is unreadable) leaves the workspace as it was and surfaces
+ * through {@link mediaOpenFailureAtom}. Reached through {@link openMedia},
+ * never called directly.
  *
- * @param file - The dropped/picked file (see `useFileDrop` in the
- *   workspace screen).
+ * @param path - The file's absolute OS path.
  */
-function loadRealMedia(file: File): void {
+async function loadMediaPath(path: string): Promise<void> {
+  const result = await openMediaFile(path);
+  if (!result.ok) {
+    store.set(mediaOpenFailureAtom, {
+      fileName: fileBaseName(path),
+      error: result.error,
+    });
+    return;
+  }
   resetWorkspace(
-    {
-      // A dropped `File` exposes no OS path to the renderer, so a synthetic
-      // one stands in until the preload's path lookup lands (roadmap 5.9) —
-      // unique per drop (not just the bare name) so two different drops of
-      // same-named files never collide as one "source" for job dedup/staged
-      // marks (`activeAddJobsAtom`/`activeRemoveJobsAtom` match on this path).
-      file: {
-        path: `${crypto.randomUUID()}/${file.name}`,
-        name: file.name,
-        size: file.size,
-      },
-      streams: [],
-      cuesByStream: new Map(),
-    },
-    URL.createObjectURL(file)
+    { file: result.file, streams: [], cuesByStream: new Map() },
+    mediaUrl(path)
   );
 }
 
 /**
  * Fills in the loaded file's real duration once the `<video>` element
  * reports it (`loadedmetadata`) — unknown up front for a
- * {@link loadRealMedia} file, since no ffprobe ran. No-op once no file is
+ * {@link loadMediaPath} file, since no ffprobe ran. No-op once no file is
  * loaded (a stale event from a since-closed/replaced file).
  *
  * @param duration - The video element's real duration.
@@ -593,20 +618,25 @@ export function syncVideoPosition(position: Milliseconds): void {
  * Carries out a media request — right away when nothing could be lost, or
  * once the user confirmed discarding the loaded file's changes (see
  * {@link requestMedia}). Every path goes through {@link resetWorkspace},
- * which unloads the current file (staged jobs discarded) first.
+ * which unloads the current file (staged jobs discarded) first. Closing,
+ * and loading the demo (which main never learns about), also tell main to
+ * forget the open file (`media.close`) so its URL stops resolving; opening
+ * a path replaces it on main's side instead ({@link loadMediaPath}).
  *
  * @param request - The request to perform.
  */
-function performMediaRequest(request: MediaRequest): void {
+async function performMediaRequest(request: MediaRequest): Promise<void> {
   if (request.type === 'close') {
     resetWorkspace(undefined);
+    await closeMediaFile();
     return;
   }
-  if (request.file) {
-    loadRealMedia(request.file);
-  } else {
-    void loadDemoMedia();
+  if (request.path === undefined) {
+    await closeMediaFile();
+    await loadDemoMedia();
+    return;
   }
+  await loadMediaPath(request.path);
 }
 
 /**
@@ -623,24 +653,52 @@ function requestMedia(request: MediaRequest): void {
     store.set(pendingMediaRequestAtom, request);
     return;
   }
-  performMediaRequest(request);
+  void performMediaRequest(request);
 }
 
 /**
- * Opens media — THE single entry point for the empty state's drop zone, a
- * drop onto the loaded workspace, the top bar's `Open media…`, and a future
- * `⌘/Ctrl+O` (an IPC-driven caller lands here too, confirmation included).
- * With a file already loaded the new one REPLACES it — its staged jobs are
- * discarded and the workspace resets — after the user confirms, if that
- * file has unsaved changes (see {@link requestMedia}); nothing happens on
- * cancel. Reopening the very same file works the same way, as a deliberate
- * "start over" for that file.
+ * Opens media by OS path — THE single entry point for the empty state's
+ * drop zone and a drop onto the loaded workspace (both via
+ * {@link openDroppedFile}, which resolves the path), the top bar's
+ * `Open media…`, and a future `⌘/Ctrl+O` (an IPC-driven caller lands here
+ * too, confirmation included). With a file already loaded the new one
+ * REPLACES it — its staged jobs are discarded and the workspace resets —
+ * after the user confirms, if that file has unsaved changes (see
+ * {@link requestMedia}); nothing happens on cancel. Reopening the very same
+ * file works the same way, as a deliberate "start over" for that file.
  *
- * @param file - The dropped/picked file, or `undefined` for the built-in
- *   demo file (`Open media…` until the OS open dialog arrives with step 5).
+ * @param path - The file's absolute OS path, or `undefined` for the
+ *   built-in demo file (`Open media…` until the OS open dialog arrives with
+ *   roadmap 5.9's `dialogs` namespace).
  */
-export function openMedia(file?: File): void {
-  requestMedia({ type: 'open', file });
+export function openMedia(path?: string): void {
+  requestMedia({ type: 'open', path });
+}
+
+/**
+ * Opens a dropped `File` — the browser hands the page a `File` with no OS
+ * path (Electron 32 removed `File.path`), so the preload resolves it
+ * (`getPathForFile`) and the open continues by path through
+ * {@link openMedia}, confirmation included. A `File` with no file on disk
+ * behind it (one built in memory by script) can't be opened at all: that
+ * surfaces as a `no-path` failure ({@link mediaOpenFailureAtom}) — there is
+ * nothing to confirm.
+ *
+ * @param file - The dropped file (see `useFileDrop` in the workspace screen).
+ */
+export function openDroppedFile(file: File): void {
+  const path = getPathForFile(file);
+  if (path === '') {
+    store.set(mediaOpenFailureAtom, {
+      fileName: file.name,
+      error: {
+        kind: 'no-path',
+        message: `${file.name} has no file on disk behind it`,
+      },
+    });
+    return;
+  }
+  openMedia(path);
 }
 
 /**
@@ -662,12 +720,17 @@ export function confirmMediaRequest(): void {
   const request = store.get(pendingMediaRequestAtom);
   if (!request) return;
   store.set(pendingMediaRequestAtom, undefined);
-  performMediaRequest(request);
+  void performMediaRequest(request);
 }
 
 /** Cancels the pending {@link MediaRequest}: nothing changes, the loaded file stays. */
 export function cancelMediaRequest(): void {
   store.set(pendingMediaRequestAtom, undefined);
+}
+
+/** Dismisses the "could not open" failure (see {@link mediaOpenFailureAtom}). */
+export function dismissMediaOpenFailure(): void {
+  store.set(mediaOpenFailureAtom, undefined);
 }
 
 /**
@@ -853,13 +916,18 @@ export type LoadedMediaState = {
   /** The loaded media; `undefined` shows the empty/drop state. */
   media: LoadedMedia | undefined;
   /**
-   * Opens a dropped/picked file, or the demo file without one — confirming
+   * Opens a file by OS path, or the demo file without one — confirming
    * first when the loaded file has unsaved changes (see {@link openMedia}).
    */
-  openMedia: (file?: File) => void;
+  openMedia: (path?: string) => void;
+  /**
+   * Opens a dropped `File`, resolving its OS path first (see
+   * {@link openDroppedFile}); then as {@link openMedia}.
+   */
+  openDroppedFile: (file: File) => void;
   /**
    * URL backing the real `<video>` element; `undefined` only for the empty
-   * state (see {@link videoObjectUrlAtom}).
+   * state (see {@link videoUrlAtom}).
    */
   videoUrl: string | undefined;
   /**
@@ -886,7 +954,8 @@ export function useLoadedMedia(): LoadedMediaState {
   return {
     media: useAtomValue(loadedMediaAtom),
     openMedia,
-    videoUrl: useAtomValue(videoObjectUrlAtom),
+    openDroppedFile,
+    videoUrl: useAtomValue(videoUrlAtom),
     isDemoVideo: useAtomValue(isDemoVideoAtom),
     closeFile,
   };
@@ -921,6 +990,28 @@ export function usePendingMediaRequest(): PendingMediaRequestState {
     hasUnsavedEdits: useAtomValue(hasAnyCueEditsAtom),
     confirm: confirmMediaRequest,
     cancel: cancelMediaRequest,
+  };
+}
+
+/** What {@link useMediaOpenFailure} returns — feeds the shell's `OpenMediaErrorDialog`. */
+export type MediaOpenFailureState = {
+  /** The failure to show; `undefined` = no dialog. */
+  failure: MediaOpenFailure | undefined;
+  /** Dismisses it (see {@link dismissMediaOpenFailure}). */
+  dismiss: () => void;
+};
+
+/**
+ * The last failed attempt to open media, for the ONE "could not open"
+ * dialog the app shell renders — whichever caller tried (a drop, a future
+ * shortcut), whichever screen is active.
+ *
+ * @returns The current {@link MediaOpenFailureState}.
+ */
+export function useMediaOpenFailure(): MediaOpenFailureState {
+  return {
+    failure: useAtomValue(mediaOpenFailureAtom),
+    dismiss: dismissMediaOpenFailure,
   };
 }
 
@@ -1034,7 +1125,7 @@ export type PlaybackState = {
  * consuming tree stays quiet during playback and the animating leaves
  * interpolate the clock per frame. For the demo file, "playing" is the
  * coarse ticker in {@link setPlaying}; for a real file (see
- * {@link loadRealMedia}), `WorkspacePreview`'s `<video>` element re-anchors
+ * {@link loadMediaPath}), `WorkspacePreview`'s `<video>` element re-anchors
  * the SAME clock from its own timing — this hook's surface doesn't change
  * either way.
  *

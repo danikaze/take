@@ -61,16 +61,17 @@ const LAYOUT_GRID_COLUMNS: Record<LayoutPreset, string> = {
  * zone itself, the loaded state keeps its panels rendered and accepts the
  * drop over the whole screen, showing a "Drop to open" overlay while a file
  * drag hovers it. One `useFileDrop` instance gates both; every accepted file
- * goes to `openMedia`, which asks before discarding unsaved changes (the
- * app shell renders that dialog — see `state/workspace.ts`).
+ * goes to `openDroppedFile` (its OS path resolved by the preload, then
+ * `openMedia`), which asks before discarding unsaved changes (the app shell
+ * renders that dialog — see `state/workspace.ts`).
  *
  * @returns The rendered Workspace screen.
  */
 export const WorkspaceScreen: FC = () => {
-  const { media, openMedia } = useLoadedMedia();
+  const { media, openMedia, openDroppedFile } = useLoadedMedia();
   const [preset, setPreset] = useLayoutPreset();
   const { dropHandlers, isDragOver, UnsupportedFileDialog } =
-    useFileDrop(openMedia);
+    useFileDrop(openDroppedFile);
 
   if (!media) {
     return (

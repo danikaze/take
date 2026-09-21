@@ -1,0 +1,17 @@
+import type { AppApi } from '@shared/api';
+
+import { bridge } from './bridge';
+
+/**
+ * Renderer-facing wrappers over the `media` API namespace (contract in
+ * `src/shared/api/media.ts`). Each is a one-line forward to the preload
+ * bridge; only `state/workspace.ts` calls them (state is the only caller of
+ * the API — see AGENTS.md "State management"). Named `…MediaFile` so they
+ * never shadow the workspace state's own `openMedia`/`closeFile` actions,
+ * which call them.
+ */
+
+export const openMediaFile: AppApi['media']['open'] = (path) =>
+  bridge().media.open(path);
+export const closeMediaFile: AppApi['media']['close'] = () =>
+  bridge().media.close();

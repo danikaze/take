@@ -1,8 +1,8 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { IpcRendererEvent } from 'electron';
 
 import { createApiBridge } from '@shared/api';
-import type { AppConstants } from '@shared/api';
+import type { AppConstants, AppFiles } from '@shared/api';
 
 import { BUILD_INFO } from './build-info';
 
@@ -48,3 +48,14 @@ contextBridge.exposeInMainWorld('appConstants', {
   chromeVersion: process.versions.chrome ?? 'unknown',
   nodeVersion: process.versions.node,
 } satisfies AppConstants);
+
+/**
+ * Exposes the preload-native file helpers as `window.appFiles` (contract:
+ * `AppFiles` in src/shared/api): `getPathForFile` resolves a dropped `File`'s
+ * OS path through `webUtils` — synchronous, no IPC, and impossible through
+ * the invoke bridge (a `File` can't travel to main). The renderer's `api`
+ * layer wraps it; the state layer is that wrapper's only caller.
+ */
+contextBridge.exposeInMainWorld('appFiles', {
+  getPathForFile: (file) => webUtils.getPathForFile(file),
+} satisfies AppFiles);

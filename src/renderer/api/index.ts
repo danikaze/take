@@ -11,10 +11,12 @@
  * `private/<namespace>.ts` per API namespace (mirroring
  * `src/shared/api/<namespace>.ts`), all re-exported flat from this index;
  * `private/events.ts` wraps the push-event subscription every namespace's
- * events arrive through.
+ * events arrive through, and `private/files.ts` the preload-native
+ * `window.appFiles` helpers (no IPC behind them).
  */
 export { getAppInfo, ping } from './private/app';
 export { onApiEvent } from './private/events';
+export { getPathForFile } from './private/files';
 export {
   cancelJob,
   createJob,
@@ -24,4 +26,5 @@ export {
   runAllJobs,
   runJob,
 } from './private/jobs';
+export { closeMediaFile, openMediaFile } from './private/media';
 export { getAllSettings, setSetting } from './private/settings';

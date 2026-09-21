@@ -26,13 +26,12 @@ import type {
  */
 export type FileDescriptor = {
   /**
-   * The path the file was opened from — absolute once it came through the
-   * main process (the OS picker, a probe) or the preload's path lookup for a
-   * dropped `File` (roadmap 5.9). Until that lookup lands, a dropped file
-   * carries a synthetic, per-drop-unique stand-in here (a synthetic `File`,
-   * like the e2e drop helper's, has no OS path at all) — unique so two drops
-   * of same-named files never collide as one "source" for job dedup/staged
-   * marks. Main treats it as untrusted input.
+   * The file's absolute OS path — its identity for main, which validated it
+   * when the file was opened (`media.open`, roadmap 5.9): a dropped `File`'s
+   * path comes from the preload's lookup (`getPathForFile`), a picked file's
+   * from the OS dialog. Only the demo fixtures carry a synthetic path
+   * (`/demo/sample.mkv`, nothing on disk). Main treats it as untrusted input
+   * whenever it comes back over IPC (a job's source).
    */
   path: string;
   /** File name without directories (e.g. `sample.mkv`) — the last segment of `path`. */
