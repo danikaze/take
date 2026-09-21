@@ -7,13 +7,13 @@ import type { AppInfo } from '@shared/api';
 const store = getDefaultStore();
 
 /**
- * The app's runtime-resolved information (`AppInfo` — today just the ffmpeg
- * version, unresolved until step 4), fetched from the main process on the
- * first read and cached (jotai never re-runs an async read atom). Static
- * build/environment facts are NOT here — they are preload-baked constants
- * (`useAppConstants()` in `renderer/shared/app-constants`). When step 4
- * makes the ffmpeg binary re-resolvable (custom path setting), this becomes
- * a re-fetched/pushed atom per the shapes in AGENTS.md "State management".
+ * The app's runtime information (`AppInfo` — today just `isPackaged`),
+ * fetched from the main process on the first read and cached (jotai never
+ * re-runs an async read atom — fine for facts fixed for the app's lifetime;
+ * anything that changes while the app runs lives in a pushed domain like
+ * `state/ffmpeg.ts` instead). Static build/environment facts are NOT here
+ * either — they are preload-baked constants (`useAppConstants()` in
+ * `renderer/shared/app-constants`).
  *
  * The first API-backed state domain: components go through {@link useAppInfo}
  * and never call the API wrappers themselves (see AGENTS.md "State
@@ -30,7 +30,7 @@ const unwrappedAppInfoAtom = unwrap(appInfoAtom);
  * A failed fetch throws on read — fail loudly, like the bridge's own guard.
  *
  * @returns The {@link AppInfo}, or `undefined` while it loads (consumers
- *   simply skip the unresolved rows — the About screen's ffmpeg line).
+ *   treat that as "not yet known" — the dev-only entries stay hidden).
  */
 export function useAppInfo(): AppInfo | undefined {
   return useAtomValue(unwrappedAppInfoAtom);

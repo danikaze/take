@@ -1,6 +1,7 @@
 import type { FC } from 'react';
 
 import { FileInfo } from '@renderer/components/ui/file-info';
+import { WarningIcon } from '@renderer/components/ui/icons';
 import type { FileDescriptor } from '@shared/media';
 
 /** Props for {@link AppStatusBar}. */
@@ -20,11 +21,23 @@ export type AppStatusBarProps = {
    * screen). Omitted renders the summary as plain, non-clickable text.
    */
   onJobsClick?: () => void;
+  /**
+   * A notice that REPLACES the jobs summary while the app can't do its work
+   * (`ffmpeg not available · set up` — the degraded state of roadmap 4.6).
+   * Omitted shows the jobs summary.
+   */
+  warning?: string;
+  /**
+   * Called when the warning is clicked (the shell opens Settings at the
+   * section that fixes it). Omitted renders the warning as plain text.
+   */
+  onWarningClick?: () => void;
 };
 
 /**
  * The thin status bar at the app's bottom edge: file summary on the left,
- * clickable background-jobs summary on the right.
+ * clickable background-jobs summary on the right — or, while something
+ * blocks the app's work, a clickable warning in its place.
  *
  * @param props - {@link AppStatusBarProps}.
  * @returns The rendered status bar.
@@ -33,12 +46,16 @@ export const AppStatusBar: FC<AppStatusBarProps> = ({
   file,
   jobsStatus,
   onJobsClick,
+  warning,
+  onWarningClick,
 }) => {
   return (
     <footer className="flex items-center gap-2 border-t border-line bg-panel px-3 py-1 font-mono text-[11px] text-ink-soft">
       {file ? <FileInfo file={file} /> : <span>no file loaded</span>}
       <span className="grow" />
-      {onJobsClick ? (
+      {warning !== undefined ? (
+        <WarningNotice text={warning} onClick={onWarningClick} />
+      ) : onJobsClick ? (
         <button
           type="button"
           title="Open the Jobs screen"
@@ -51,5 +68,39 @@ export const AppStatusBar: FC<AppStatusBarProps> = ({
         <span>{jobsStatus}</span>
       )}
     </footer>
+  );
+};
+
+/** Props for {@link WarningNotice}. */
+type WarningNoticeProps = {
+  /** The notice text. */
+  text: string;
+  /** Click handler; omitted renders plain text. */
+  onClick?: () => void;
+};
+
+/** The warning slot: a warning glyph and the text, clickable when handled. */
+const WarningNotice: FC<WarningNoticeProps> = ({ text, onClick }) => {
+  const content = (
+    <>
+      <WarningIcon size={13} />
+      {text}
+    </>
+  );
+  if (!onClick) {
+    return (
+      <span className="inline-flex items-center gap-1 text-warn">
+        {content}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex cursor-pointer items-center gap-1 text-warn hover:underline"
+    >
+      {content}
+    </button>
   );
 };

@@ -3,11 +3,12 @@
  * defaults, and runtime validation, plus the namespace's method signatures
  * and allowlist slice. Implementations live in `src/main/api/settings.ts`,
  * over an `electron-store` file in the app's user-data directory
- * (`settings.json`) — main-OWNED, so the main process can read what it will
- * need itself (the configured ffmpeg path with roadmap step 4,
- * `maxParallelJobs` for the queue runner with step 5). The renderer caches
- * the whole object in jotai (`src/renderer/state/settings.ts`) and writes
- * through here.
+ * (`settings.json`) — main-OWNED, so the main process can read what it
+ * needs itself (the configured binary paths, roadmap step 4;
+ * `maxParallelJobs` for the queue runner with step 5) through its internal
+ * `src/main/settings` module. The renderer caches the whole object in
+ * jotai (`src/renderer/state/settings.ts`) and writes through here — except
+ * the {@link MAIN_OWNED_SETTING_KEYS}, which only main writes.
  */
 import type { Seconds } from '@shared/types';
 import { isOneOf } from '@shared/utils/one-of';
@@ -90,6 +91,17 @@ export type AppSettings = {
    * `defaultLayout` is `last`.
    */
   lastLayout: LayoutPreset;
+  /**
+   * Absolute path of the `ffmpeg` binary main spawns; `''` = unset, so the
+   * first system install detection finds is used (roadmap 4.1/4.3). MAIN-
+   * OWNED (see {@link MAIN_OWNED_SETTING_KEYS}): written only by
+   * `ffmpeg.setPaths` after a successful probe — never through
+   * `settings.set` — and read by main directly. The renderer's view of the
+   * resolved binaries is `ffmpeg.getStatus()`, not this value.
+   */
+  ffmpegPath: string;
+  /** Absolute path of the `ffprobe` binary; same rules as {@link AppSettings.ffmpegPath}. */
+  ffprobePath: string;
 };
 
 /** A persisted setting's key. */
@@ -105,12 +117,46 @@ export const SETTING_DEFAULTS: AppSettings = {
   maxParallelJobs: 2,
   defaultLayout: 'streams',
   lastLayout: 'streams',
+  ffmpegPath: '',
+  ffprobePath: '',
 };
 
 /** Every setting key, in {@link SETTING_DEFAULTS} order. */
 export const SETTING_KEYS = Object.keys(
   SETTING_DEFAULTS
 ) as readonly SettingKey[];
+
+/**
+ * The keys only MAIN writes (see {@link MainOwnedSettingKey}): the binary
+ * paths, which must never reach the store unprobed. `settings.set` rejects
+ * them; the renderer's per-key setting views don't exist for them.
+ */
+export const MAIN_OWNED_SETTING_KEYS = [
+  'ffmpegPath',
+  'ffprobePath',
+] as const satisfies readonly SettingKey[];
+
+/**
+ * A setting key whose value main derives and stores itself — through the
+ * `ffmpeg` namespace's probe-validated `setPaths`, later the managed
+ * download — rather than the renderer choosing it.
+ */
+export type MainOwnedSettingKey = (typeof MAIN_OWNED_SETTING_KEYS)[number];
+
+/**
+ * A setting key the renderer may write through `settings.set` (and read
+ * through its per-key `useSetting` views): every key except the
+ * {@link MainOwnedSettingKey}s.
+ */
+export type RendererSettingKey = Exclude<SettingKey, MainOwnedSettingKey>;
+
+/**
+ * Whether a setting key is main-owned (see {@link MAIN_OWNED_SETTING_KEYS}).
+ *
+ * @param key - The candidate key.
+ * @returns `true` when `key` is a {@link MainOwnedSettingKey}.
+ */
+export const isMainOwnedSettingKey = isOneOf(MAIN_OWNED_SETTING_KEYS);
 
 /** Type guard for a finite number of at least `min`. */
 const isNumberAtLeast =
@@ -125,6 +171,13 @@ const isPositiveInteger = (value: unknown): value is number =>
 /** Type guard for a boolean. */
 const isBoolean = (value: unknown): value is boolean =>
   typeof value === 'boolean';
+
+/**
+ * Type guard for a string — a stored binary path. Any string is storable
+ * (`''` = unset); whether it is absolute, exists and IS the binary is the
+ * probe's business, not the store's (roadmap 4.3).
+ */
+const isString = (value: unknown): value is string => typeof value === 'string';
 
 /**
  * One runtime type guard per setting: what a stored or IPC-received value
@@ -143,6 +196,8 @@ const SETTING_VALIDATORS: {
   maxParallelJobs: isPositiveInteger,
   defaultLayout: isOneOf(DEFAULT_LAYOUTS),
   lastLayout: isOneOf(LAYOUT_PRESETS),
+  ffmpegPath: isString,
+  ffprobePath: isString,
 };
 
 /**
@@ -210,10 +265,15 @@ export type SettingsApiNamespace = {
    */
   getAll(): Promise<AppSettings>;
   /**
-   * Persists one setting. Rejects an unknown key or an invalid value (see
+   * Persists one setting. Rejects an unknown key, a main-owned key
+   * ({@link MAIN_OWNED_SETTING_KEYS} — the binary paths change only through
+   * `ffmpeg.setPaths`, which probes them first) or an invalid value (see
    * {@link isSettingValue}) — IPC arguments are untrusted.
    */
-  set<K extends SettingKey>(key: K, value: AppSettings[K]): Promise<void>;
+  set<K extends RendererSettingKey>(
+    key: K,
+    value: AppSettings[K]
+  ): Promise<void>;
 };
 
 /**

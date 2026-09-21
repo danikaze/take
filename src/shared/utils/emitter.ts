@@ -8,7 +8,8 @@ export type Unsubscribe = () => void;
  * A minimal typed in-process event emitter: one listener set per event name,
  * payloads typed by the `Events` map. Deliberately not Node's `EventEmitter`
  * (untyped, `error`-event semantics, and `once`/`prepend` surface nothing
- * here needs).
+ * here needs). Environment-agnostic, so main's stateful layers (the job
+ * manager, the binary resolver) share it from here.
  *
  * @typeParam Events - Event name → payload type.
  */

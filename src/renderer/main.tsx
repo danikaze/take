@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { loadFfmpegStatus } from '@renderer/state/ffmpeg';
 import { loadJobs } from '@renderer/state/jobs';
 import { loadSettings } from '@renderer/state/settings';
 
@@ -22,7 +23,13 @@ if (!rootElement) {
 // A `loadJobs` failure is logged rather than awaited into this `Promise.all`
 // unguarded: the jobs mirror starting late/empty shouldn't leave the whole
 // app on a blank screen when settings — which the first paint actually
-// depends on — loaded fine.
+// depends on — loaded fine. The ffmpeg mirror (see `state/ffmpeg.ts`) is
+// started here too but deliberately NOT awaited: its first answer waits for
+// main's launch resolution (binary probes, maybe a login-shell lookup),
+// and the status bar simply shows no warning until it lands.
+void loadFfmpegStatus().catch((error: unknown) => {
+  console.error('Failed to load the ffmpeg status', error);
+});
 await Promise.all([
   loadSettings(),
   loadJobs().catch((error: unknown) => {

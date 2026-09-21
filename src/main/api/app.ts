@@ -14,12 +14,9 @@ export const appHandlers: AppApi['app'] = {
   },
 
   async getInfo() {
-    return {
-      // Resolvable once ffmpeg binaries are bundled (step 4); consumers skip
-      // rendering it until then. Static identity/environment facts are NOT
-      // served here — the preload bakes them into `window.appConstants`.
-      ffmpegVersion: undefined,
-      isPackaged: app.isPackaged,
-    };
+    // Main-only facts. Static identity/environment facts are NOT served
+    // here — the preload bakes them into `window.appConstants` — and the
+    // resolved binaries have their own pushed namespace (`./ffmpeg`).
+    return { isPackaged: app.isPackaged };
   },
 };

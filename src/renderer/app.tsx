@@ -11,6 +11,7 @@ import { JobsScreen } from '@renderer/screens/jobs-screen';
 import { SettingsScreen } from '@renderer/screens/settings-screen';
 import { WorkspaceScreen } from '@renderer/screens/workspace-screen';
 import { useAppConstants } from '@renderer/shared/app-constants';
+import { useFfmpegAvailability, useFfmpegStatus } from '@renderer/state/ffmpeg';
 import { useJobsSummary } from '@renderer/state/jobs';
 import { useNavigation } from '@renderer/state/navigation';
 import type { ScreenName } from '@renderer/state/navigation';
@@ -21,7 +22,7 @@ import {
   usePendingMediaRequest,
 } from '@renderer/state/workspace';
 import { fileBaseName } from '@shared/utils/file-path';
-import { formatJobsStatus } from '@shared/utils/format';
+import { formatFfmpegWarning, formatJobsStatus } from '@shared/utils/format';
 
 /**
  * The active screen's view per screen name. Static JSX is fine while no
@@ -44,7 +45,9 @@ const SCREEN_VIEWS: Record<ScreenName, ReactNode> = {
  * closing media (top bar, drop, a future shortcut) funnels into the
  * workspace state's pending media request, and the shell renders it —
  * whichever screen is active. Same for the ONE "could not open" dialog, fed
- * by the state's last failed open (a vanished file, a folder, …).
+ * by the state's last failed open (a vanished file, a folder, …). While the
+ * ffmpeg/ffprobe binaries are unresolved (roadmap 4.6), the status bar
+ * swaps its jobs summary for a warning that opens Settings → Advanced.
  *
  * @returns The rendered app.
  */
@@ -55,7 +58,13 @@ const App: FC = () => {
   const pendingRequest = usePendingMediaRequest();
   const openFailure = useMediaOpenFailure();
   const { badgeCount, runningCount, pendingCount } = useJobsSummary();
+  const ffmpegAvailability = useFfmpegAvailability();
+  const ffmpegStatus = useFfmpegStatus();
   const { productName } = useAppConstants();
+  const ffmpegWarning =
+    ffmpegAvailability === 'missing' && ffmpegStatus
+      ? formatFfmpegWarning(ffmpegStatus)
+      : undefined;
 
   // The title's single source of truth is electron-builder.yml's productName
   // (see AGENTS.md "App identity & build info"), reaching the renderer as a
@@ -108,6 +117,10 @@ const App: FC = () => {
         file={media?.file}
         jobsStatus={formatJobsStatus(runningCount, pendingCount)}
         onJobsClick={() => navigate({ screen: 'jobs' })}
+        warning={ffmpegWarning}
+        onWarningClick={() =>
+          navigate({ screen: 'settings', section: 'advanced' })
+        }
       />
       {pendingRequest.request && media && (
         <DiscardChangesDialog

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  isMainOwnedSettingKey,
   isSettingKey,
   isSettingValue,
+  MAIN_OWNED_SETTING_KEYS,
   sanitizeSettings,
   SETTING_DEFAULTS,
   SETTING_KEYS,
@@ -14,10 +16,22 @@ describe('isSettingKey', () => {
   });
 
   it('rejects unknown keys, inherited names, and non-strings', () => {
-    expect(isSettingKey('ffmpegPath')).toBe(false);
+    expect(isSettingKey('ffmpegVersion')).toBe(false);
     expect(isSettingKey('toString')).toBe(false);
     expect(isSettingKey(42)).toBe(false);
     expect(isSettingKey(undefined)).toBe(false);
+  });
+});
+
+describe('isMainOwnedSettingKey', () => {
+  it('names exactly the binary-path keys, which only main writes', () => {
+    expect(MAIN_OWNED_SETTING_KEYS).toEqual(['ffmpegPath', 'ffprobePath']);
+    for (const key of MAIN_OWNED_SETTING_KEYS) {
+      expect(isSettingKey(key)).toBe(true);
+      expect(isMainOwnedSettingKey(key)).toBe(true);
+    }
+    expect(isMainOwnedSettingKey('theme')).toBe(false);
+    expect(isMainOwnedSettingKey(undefined)).toBe(false);
   });
 });
 
@@ -60,6 +74,14 @@ describe('isSettingValue', () => {
     expect(isSettingValue('warnOverlappingCues', 'true')).toBe(false);
     expect(isSettingValue('warnOverlappingCues', 0)).toBe(false);
   });
+
+  it('accepts any string as a binary path — the probe validates it, not the store', () => {
+    expect(isSettingValue('ffmpegPath', '')).toBe(true);
+    expect(isSettingValue('ffmpegPath', '/opt/homebrew/bin/ffmpeg')).toBe(true);
+    expect(isSettingValue('ffprobePath', 'relative/ffprobe')).toBe(true);
+    expect(isSettingValue('ffprobePath', undefined)).toBe(false);
+    expect(isSettingValue('ffprobePath', 42)).toBe(false);
+  });
 });
 
 describe('sanitizeSettings', () => {
@@ -76,12 +98,15 @@ describe('sanitizeSettings', () => {
       shortJumpSpan: 0,
       defaultLayout: 'last',
       lastLayout: 'nowhere',
+      ffmpegPath: '/opt/homebrew/bin/ffmpeg',
+      ffprobePath: null,
       legacy: true,
     });
     expect(result).toEqual({
       ...SETTING_DEFAULTS,
       theme: 'dark',
       defaultLayout: 'last',
+      ffmpegPath: '/opt/homebrew/bin/ffmpeg',
     });
     expect(result).not.toHaveProperty('legacy');
   });

@@ -1,10 +1,12 @@
 import { clsx } from 'clsx';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FC } from 'react';
 
 import { EmptyState } from '@renderer/components/ui/empty-state';
 import { Input } from '@renderer/components/ui/input';
+import { useNavigation } from '@renderer/state/navigation';
 
+import { ADVANCED_SECTION } from './settings-advanced';
 import { APPEARANCE_SECTION } from './settings-appearance';
 import { SettingsNav } from './settings-nav';
 import { PLAYBACK_SECTION } from './settings-playback';
@@ -24,10 +26,15 @@ const SECTIONS = [
   APPEARANCE_SECTION,
   PLAYBACK_SECTION,
   SUBTITLES_SECTION,
+  ADVANCED_SECTION,
 ] as const satisfies readonly SettingsSectionDef[];
 
 /** Id of one settings section. */
 type SectionId = (typeof SECTIONS)[number]['id'];
+
+/** Whether an untrusted id (the navigation's `section` parameter) names a section. */
+const isSectionId = (id: string): id is SectionId =>
+  SECTIONS.some((section) => section.id === id);
 
 /**
  * The Settings screen: the section index on the left (scroll-to shortcuts
@@ -37,11 +44,16 @@ type SectionId = (typeof SECTIONS)[number]['id'];
  * non-matching sections leave the index and the body, and a matching
  * section shows only its matching rows (all of them when its label is what
  * matched). Values read and persist through `useSetting` inside each
- * section component.
+ * section component. Opened with a `section` parameter (see
+ * `state/navigation.ts` — the status bar's ffmpeg warning lands on
+ * Advanced), the screen scrolls that section into view on arrival.
  *
  * @returns The rendered Settings screen.
  */
 export const SettingsScreen: FC = () => {
+  const { activeScreen } = useNavigation();
+  const requestedSection =
+    activeScreen.screen === 'settings' ? activeScreen.section : undefined;
   const [query, setQuery] = useState('');
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const sectionRefs = useRef<Partial<Record<SectionId, HTMLDivElement | null>>>(
@@ -80,6 +92,17 @@ export const SettingsScreen: FC = () => {
       block: 'start',
     });
   };
+
+  // Arriving with a section parameter: jump there once the sections have
+  // rendered (an unknown id is ignored; a filtered-out one has no element).
+  // Reads the ref directly — refs are stable, so the parameter is the only
+  // dependency.
+  useEffect(() => {
+    if (requestedSection === undefined || !isSectionId(requestedSection)) {
+      return;
+    }
+    sectionRefs.current[requestedSection]?.scrollIntoView({ block: 'start' });
+  }, [requestedSection]);
 
   return (
     <section className="flex h-full min-h-0 flex-col p-4">

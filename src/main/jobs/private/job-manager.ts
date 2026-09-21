@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 
 import { ACTIVE_JOB_STATUSES, isStructuralJob } from '@shared/jobs';
 import type { Job, JobInputs, JobOf, JobSpecs, JobType } from '@shared/jobs';
+import { createEmitter } from '@shared/utils/emitter';
+import type { Unsubscribe } from '@shared/utils/emitter';
 
-import { createEmitter } from './emitter';
-import type { Unsubscribe } from './emitter';
 import { defaultOutputPath } from './output-path';
 
 /**

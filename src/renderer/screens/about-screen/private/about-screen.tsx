@@ -5,43 +5,38 @@ import appIcon from '@renderer/assets/app-icon.svg';
 import { Card } from '@renderer/components/ui/card';
 import { useAppConstants } from '@renderer/shared/app-constants';
 import type { AppConstantsValue } from '@renderer/shared/app-constants';
-import { useAppInfo } from '@renderer/state/app-info';
-import type { AppInfo } from '@shared/api';
 import { ABOUT_LINKS } from '@shared/constants';
 import { formatIsoDate } from '@shared/utils/format';
 
 /**
- * The build-info block's rows, in display order. Rows whose value is absent
- * (`ffmpegVersion` until binaries are bundled in step 4 — and while
- * `getInfo()` is still loading) are skipped.
+ * The build-info block's rows, in display order: the runtimes THIS build
+ * ships. The resolved `ffmpeg`/`ffprobe` are deliberately NOT listed — they
+ * are not part of the build (resolved at runtime, per machine, changeable
+ * by the user; roadmap step 4), and Settings → Advanced shows them with
+ * their path and source.
  */
 function buildRows(
-  constants: AppConstantsValue,
-  info: AppInfo | undefined
-): { label: string; value?: string }[] {
+  constants: AppConstantsValue
+): { label: string; value: string }[] {
   return [
     { label: 'Electron', value: constants.electronVersion },
     { label: 'Chromium', value: constants.chromeVersion },
     { label: 'Node.js', value: constants.nodeVersion },
-    { label: 'ffmpeg (bundled)', value: info?.ffmpegVersion },
   ];
 }
 
 /**
  * The About screen: app identity, version + build-time commit info, links
  * (opened in the system browser — the main process deflects `target="_blank"`
- * to `shell.openExternal` — never in the app window), and the runtime
- * build-info block. Identity and environment render synchronously from the
- * preload-baked constants (`useAppConstants`); only the runtime-resolved
- * facts (the ffmpeg version) come from `appApi.app.getInfo()`. Values
- * without a final source yet (link URLs, the ffmpeg version) are rendered
- * disabled or not at all.
+ * to `shell.openExternal` — never in the app window), and the build-info
+ * block. Everything renders synchronously from the preload-baked constants
+ * (`useAppConstants`) — a purely static screen, no runtime state. Values
+ * without a final source yet (link URLs) are rendered disabled.
  *
  * @returns The rendered About screen.
  */
 export const AboutScreen: FC = () => {
   const constants = useAppConstants();
-  const info = useAppInfo();
 
   const commitDate = formatIsoDate(constants.commitDate);
   const copyrightYear = constants.commitDate
@@ -106,14 +101,12 @@ export const AboutScreen: FC = () => {
               'rounded-md border border-line-soft bg-app'
             )}
           >
-            {buildRows(constants, info)
-              .filter(({ value }) => value)
-              .map(({ label, value }) => (
-                <div key={label} className="flex justify-between gap-3 py-0.5">
-                  <dt className="text-ink-soft">{label}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))}
+            {buildRows(constants).map(({ label, value }) => (
+              <div key={label} className="flex justify-between gap-3 py-0.5">
+                <dt className="text-ink-soft">{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
           </dl>
 
           <p className="mt-3 text-[11px] text-ink-soft">

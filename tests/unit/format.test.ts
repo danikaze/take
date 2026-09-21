@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatBitrate,
   formatCueCount,
+  formatFfmpegWarning,
   formatFileSize,
   formatFrameRate,
   formatIsoDate,
@@ -197,5 +198,42 @@ describe('formatJobsStatus', () => {
   it('joins running and pending with · and drops the second unit', () => {
     expect(formatJobsStatus(2, 1)).toBe('2 jobs running · 1 pending');
     expect(formatJobsStatus(1, 4)).toBe('1 job running · 4 pending');
+  });
+});
+
+describe('formatFfmpegWarning', () => {
+  const resolved = {
+    source: 'detected',
+    path: '/x',
+    version: '9.0.1',
+  } as const;
+  const missing = { source: 'none' } as const;
+
+  it('returns undefined while every binary resolved', () => {
+    expect(
+      formatFfmpegWarning({ ffmpeg: resolved, ffprobe: resolved })
+    ).toBeUndefined();
+  });
+
+  it('names the unavailable binaries, ffmpeg first', () => {
+    expect(formatFfmpegWarning({ ffmpeg: resolved, ffprobe: missing })).toBe(
+      'ffprobe not available · set up'
+    );
+    expect(formatFfmpegWarning({ ffmpeg: missing, ffprobe: missing })).toBe(
+      'ffmpeg and ffprobe not available · set up'
+    );
+  });
+
+  it('counts a configured path that failed its probe as unavailable', () => {
+    expect(
+      formatFfmpegWarning({
+        ffmpeg: {
+          source: 'configured',
+          path: '/gone',
+          error: { kind: 'missing', message: 'ENOENT' },
+        },
+        ffprobe: resolved,
+      })
+    ).toBe('ffmpeg not available · set up');
   });
 });

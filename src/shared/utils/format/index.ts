@@ -1,5 +1,6 @@
 export { formatBitrate } from './private/format-bitrate';
 export { formatCueCount } from './private/format-cue-count';
+export { formatFfmpegWarning } from './private/format-ffmpeg-warning';
 export { formatFileSize } from './private/format-file-size';
 export { formatFrameRate } from './private/format-frame-rate';
 export { formatIsoDate } from './private/format-iso-date';

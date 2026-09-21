@@ -12,4 +12,4 @@ export type {
   JobManagerEvents,
   JobManagerOptions,
 } from './private/job-manager';
-export type { Unsubscribe } from './private/emitter';
+export type { Unsubscribe } from '@shared/utils/emitter';

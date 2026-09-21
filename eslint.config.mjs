@@ -35,14 +35,15 @@ const noStorybook = {
   message: 'Storybook imports belong only in *.stories.tsx files.',
 };
 
-// Main's electron-free layers (roadmap 5.1): the job manager and the ffmpeg
-// library hold the logic worth unit-testing, and vitest can only load them
-// while nothing in them imports Electron. The IPC adapters (src/main/api)
-// are the one place main touches `electron` on their behalf.
+// Main's electron-free layers (roadmap 5.1 and 4): the job manager, the
+// binary resolver and the ffmpeg library hold the logic worth unit-testing,
+// and vitest can only load them while nothing in them imports Electron. The
+// IPC adapters (src/main/api) are the one place main touches `electron` on
+// their behalf.
 const noElectron = {
   group: ['electron', 'electron/*', '@electron/*'],
   message:
-    'src/main/jobs and src/main/ffmpeg must stay electron-free (unit-testable); wire Electron in src/main/api instead.',
+    'src/main/jobs, src/main/binaries and src/main/ffmpeg must stay electron-free (unit-testable); wire Electron in src/main/api instead.',
 };
 
 // Keeps IDE auto-imports from dragging Playwright into app or unit-test code.
@@ -137,7 +138,7 @@ export default tseslint.config(
   },
   {
     // Main's electron-free layers — see noElectron.
-    files: ['src/main/jobs/**', 'src/main/ffmpeg/**'],
+    files: ['src/main/jobs/**', 'src/main/binaries/**', 'src/main/ffmpeg/**'],
     rules: restrictedImports(
       noHeadlessUi,
       noStorybook,

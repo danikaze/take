@@ -31,10 +31,19 @@ export type JobsActiveScreen = ActiveScreenBase & {
   screen: 'jobs';
 };
 
-/** {@link ActiveScreen} variant: the Settings screen. No parameters yet. */
+/**
+ * {@link ActiveScreen} variant: the Settings screen, optionally opened AT a
+ * section (the status bar's ffmpeg warning lands on "Advanced").
+ */
 export type SettingsActiveScreen = ActiveScreenBase & {
   /** Discriminant. */
   screen: 'settings';
+  /**
+   * Id of the section to scroll into view on arrival — one of the Settings
+   * screen's section ids (`advanced`, …); an unknown or filtered-out id is
+   * ignored. Absent = open the screen where it was.
+   */
+  section?: string;
 };
 
 /**

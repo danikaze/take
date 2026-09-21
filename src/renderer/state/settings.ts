@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 
 import { getAllSettings, setSetting } from '@renderer/api';
 import { SETTING_DEFAULTS } from '@shared/api';
-import type { AppSettings, SettingKey } from '@shared/api';
+import type { AppSettings, RendererSettingKey } from '@shared/api';
 
 /**
  * Settings state: a write-through cache of the main-owned settings store
@@ -15,7 +15,12 @@ import type { AppSettings, SettingKey } from '@shared/api';
  * the theme class included — already shows the stored values, with no
  * defaults-then-flip flash; every later write updates the cache
  * synchronously and persists in the background. Components only ever see
- * the cache: {@link useSetting} reads and writes like `useState`.
+ * the cache: {@link useSetting} reads and writes like `useState`. The
+ * MAIN-OWNED keys (the binary paths — `MAIN_OWNED_SETTING_KEYS`) have no
+ * per-key view here at all: they sit in the cached object, but only main
+ * writes them (through `ffmpeg.setPaths`) and the renderer's view of the
+ * binaries is `state/ffmpeg.ts`, so `RendererSettingKey` types every
+ * accessor below and a `useSetting('ffmpegPath')` fails to compile.
  */
 
 // The setting VALUE types are re-exported from their canonical home, the API
@@ -37,7 +42,7 @@ const store = getDefaultStore();
 const settingsAtom = atom<AppSettings>(SETTING_DEFAULTS);
 
 /** The atom behind one setting key, with its exact value type. */
-type SettingAtom<K extends SettingKey> = WritableAtom<
+type SettingAtom<K extends RendererSettingKey> = WritableAtom<
   AppSettings[K],
   [AppSettings[K]],
   void
@@ -50,7 +55,7 @@ type SettingAtom<K extends SettingKey> = WritableAtom<
  * the background — a failed write (disk trouble) is logged, and the
  * in-memory value stands for the rest of the session.
  */
-function settingAtom<K extends SettingKey>(key: K): SettingAtom<K> {
+function settingAtom<K extends RendererSettingKey>(key: K): SettingAtom<K> {
   return atom(
     (get) => get(settingsAtom)[key],
     (get, set, value: AppSettings[K]) => {
@@ -76,7 +81,7 @@ const settingAtoms = {
   maxParallelJobs: settingAtom('maxParallelJobs'),
   defaultLayout: settingAtom('defaultLayout'),
   lastLayout: settingAtom('lastLayout'),
-} satisfies Record<SettingKey, unknown>;
+} satisfies Record<RendererSettingKey, unknown>;
 
 /**
  * Fetches every persisted setting from the main process into the cache.
@@ -103,7 +108,7 @@ export async function loadSettings(): Promise<void> {
  * const [warnOverlaps, setWarnOverlaps] = useSetting('warnOverlappingCues');
  * ```
  */
-export function useSetting<K extends SettingKey>(
+export function useSetting<K extends RendererSettingKey>(
   key: K
 ): readonly [AppSettings[K], (value: AppSettings[K]) => void] {
   // The cast narrows the union of all setting atoms back to the one for K —
@@ -123,7 +128,9 @@ export function useSetting<K extends SettingKey>(
  * @param key - The setting to read.
  * @returns The setting's current value.
  */
-export function readSetting<K extends SettingKey>(key: K): AppSettings[K] {
+export function readSetting<K extends RendererSettingKey>(
+  key: K
+): AppSettings[K] {
   return store.get(settingsAtom)[key];
 }
 
@@ -136,7 +143,7 @@ export function readSetting<K extends SettingKey>(key: K): AppSettings[K] {
  * @param key - The setting to write.
  * @param value - Its new value.
  */
-export function writeSetting<K extends SettingKey>(
+export function writeSetting<K extends RendererSettingKey>(
   key: K,
   value: AppSettings[K]
 ): void {

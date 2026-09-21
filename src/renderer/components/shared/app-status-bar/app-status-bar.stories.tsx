@@ -36,3 +36,13 @@ export const NonClickableJobs: Story = {
     jobsStatus: 'no background jobs',
   },
 };
+
+export const FfmpegWarning: Story = {
+  args: {
+    file: { path: '/media/sample.mkv', name: 'sample.mkv', size: 373293056 },
+    jobsStatus: 'no background jobs',
+    onJobsClick: () => undefined,
+    warning: 'ffmpeg and ffprobe not available · set up',
+    onWarningClick: () => undefined,
+  },
+};

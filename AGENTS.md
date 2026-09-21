@@ -7,8 +7,9 @@ whenever specs, conventions, or architecture change** — it must always reflect
 ## What this project is
 
 A cross-platform Electron desktop app that manipulates media files (video/audio/subtitle
-streams) through `ffmpeg` and `ffprobe`, which will be bundled with the app and invoked from
-the main process.
+streams) through `ffmpeg` and `ffprobe`, which the app RESOLVES at runtime — a system
+install, an app-managed download, or a user-picked binary; never bundled, see roadmap
+step 4 — and invokes from the main process.
 
 The app is called **Take** — a film take, and 竹 (_take_, bamboo): a segmented stalk, the
 way a timeline is cut into cues. Its icon is a clapperboard whose clapstick is a bamboo
@@ -89,9 +90,10 @@ subtitle synchronization (global delay, per-line time/duration edits).
      now smoke-tests the shell + navigation and drives the IPC round-trip
      directly through `window.appApi` (no UI calls the API until step 5).
    - 3.6 ✅ About screen: identity + version + commit/build info (since the
-     `appConstants` split: synchronously from `useAppConstants()`, with only
-     the runtime-resolved ffmpeg row on `appApi.app.getInfo()` — see "App
-     identity & build info" below), links
+     `appConstants` split: entirely synchronous from `useAppConstants()` —
+     the ffmpeg row it carried until step 4 was DROPPED once the binaries
+     became runtime-resolved, owner decision 2026-09; see "App identity &
+     build info" below), links
      from `ABOUT_LINKS` (`@shared/constants`; URLs still `undefined` →
      rendered disabled), Copy info / Check for updates deferred. Along the
      way: the API gained **namespaces** (`app.getInfo`) and `src/main/api/`
@@ -112,7 +114,8 @@ subtitle synchronization (global delay, per-line time/duration edits).
      `prefers-color-scheme` listener), jump spans, overlapping-cue warning,
      timeline layout (see 3.3's timeline notes), max parallel jobs (row
      REMOVED in 5.3 together with its Advanced section — the queue is serial;
-     the key stays), and the
+     the key stays; the section RETURNED with step 4's resolver core, holding
+     the ffmpeg/ffprobe status), and the
      Workspace's default layout (3.17) — all through `useSetting` (persisted
      on disk via `electron-store` since 3.17, see "State management").
      Wireframe rows without a real feature behind them
@@ -495,14 +498,48 @@ subtitle synchronization (global delay, per-line time/duration edits).
    "bundle via extraResources" idea: binaries are RESOLVED at runtime, never
    shipped in the installers, so the app never distributes ffmpeg — GPL
    conveyance stays with the builder/user, and GPL full-codec builds are fine
-   since we spawn a separate process, never link):
-   - 4.1 **Three-way source setting** (Settings → Advanced — a section to
-     RE-CREATE then: its only row, "Max parallel jobs", went in 5.3 — + the
-     first-run dialog): (a) the system-installed ffmpeg — auto-detected best-effort:
-     known locations plus a login-shell `command -v` probe (a GUI app's own
-     PATH is launchd's minimal one on macOS); the option renders disabled
-     when nothing is found — (b) an app-managed download (the DEFAULT
-     offer), or (c) a user-picked binary via the OS file picker.
+   since we spawn a separate process, never link). **Decisions taken 2026-09
+   (do not reopen):** (1) resolved at runtime, never shipped; (2) three
+   sources, all kept — (a) a system install, auto-detected, (b) the
+   app-managed download, the DEFAULT OFFER for end users, (c) a user-picked
+   binary — and the stored setting is a PATH per binary, never a version:
+   main probes `<path> -version` at launch and before each use, that probe
+   IS the validation, and the Settings UI DERIVES the active mode from the
+   path (inside the managed folder → managed; equal to a detection
+   candidate → system; else custom); a rotted path fails its probe and lands
+   in 4.6's degraded flow — it never silently falls back to detection; (3)
+   `ffmpeg` and `ffprobe` are ONE set from day one (the media probe needs
+   ffprobe); (4) the managed download uses a COMMITTED manifest (version,
+   URL, sha256 per platform+arch), pinned, refreshed by a maintenance
+   script, the hash verified against the manifest shipped INSIDE the app —
+   never against a checksum fetched from the same host; (5) implementation
+   order: the resolver core (✅ landed 2026-09 — 4.1 a, 4.3, 4.5 and 4.6's
+   first slices below), then the custom-path picker through the existing
+   `dialogs` namespace, then the managed download + transparency dialog +
+   progress events, last, before the first release.
+   - 4.1 **Three-way source setting** (Settings → Advanced + the first-run
+     dialog): (a) ✅ the system-installed ffmpeg — auto-detected best-effort
+     by `detectSystem` (`src/main/binaries`): the platform's known install
+     directories (macOS `/opt/homebrew/bin`, `/usr/local/bin`,
+     `/opt/local/bin`; Linux `/usr/bin`, `/usr/local/bin`, `/snap/bin`;
+     Windows the winget/scoop/Chocolatey shim folders plus `where.exe` —
+     Windows GUI apps DO see the user PATH), then, for a binary still not
+     found on macOS/Linux, the LOGIN shell's own `command -v` (`$SHELL -lc`,
+     5 s timeout: a GUI app inherits launchd's minimal PATH, and `-l`
+     sources `.zprofile`/`.bash_profile`, where Homebrew's `shellenv` lives;
+     `.zshrc`-only PATH additions are deliberately missed — interactive
+     files may prompt or hang without a TTY — the picker covers those).
+     Every candidate is PROBED, so a result is a binary that runs and
+     identifies itself as the one asked for (a directory's `ffprobe` never
+     passes as `ffmpeg`); candidates come back WITH their versions, best
+     location first, and a found path is kept as found
+     (`/opt/homebrew/bin/ffmpeg`, a symlink — never its Cellar realpath,
+     which changes on every brew upgrade). While no path is configured the
+     first candidate is used (`source: 'detected'`) — owner-confirmed, so
+     development needs zero setup. (b) the app-managed download (the
+     DEFAULT offer) and (c) a user-picked binary via the OS file picker
+     follow in order (5); the Advanced section shows each binary's status
+     today (4.6) and grows the choice then.
    - 4.2 **Managed download** goes to `app.getPath('userData')/bin/…`
      (per platform+arch) — NEVER the install dir (signed/read-only). Full
      transparency before fetching: the dialog first resolves and shows the
@@ -513,31 +550,75 @@ subtitle synchronization (global delay, per-line time/duration edits).
      offline failures handled. Builder + pinned-vs-latest policy: still to
      decide when implementing (leaning pinned releases of a known builder,
      e.g. BtbN/gyan/martin-riedl).
-   - 4.3 **The stored setting is ONLY a path per binary — never a version.**
+   - 4.3 ✅ **The stored setting is ONLY a path per binary — never a version.**
      Main derives version/license by PROBING the configured binary
      (`spawn <path> -version`, args array, never a shell string) and that
      probe IS the validation: it proves the path exists, executes, and is
      actually ffmpeg (also for user-picked files). Re-probed at every launch
      and before each job — paths rot (deleted file, brew upgrade). No
      configured path (or a failed probe) → version `undefined`.
-   - 4.4 **Scope: `ffmpeg` first.** The resolution treats the binaries as a
-     SET so `ffprobe` can join later without rework — structured stream
-     probing without it means parsing `ffmpeg -i` stderr (no JSON output),
-     so expect ffprobe to become required when the real media API lands
-     (step 5).
-   - 4.5 **`ffmpeg` API namespace** — its own typed async IPC methods, a
-     wrapper "library" over the binary: resolution status/version, system
-     detection, download (with progress events), set-source.
-     `AppInfo.ffmpegVersion` derives from the same resolution.
-   - 4.6 **First-run / degraded flow**: on start the renderer checks the
-     resolved ffmpeg version over IPC; `undefined` → the setup dialog shows,
-     EVERY launch (configuring ffmpeg is core — deliberately no "don't show
-     again"), dismissible into degraded mode: panels needing probe data
-     (streams, subtitles, timeline) render their skeleton (header) with an
-     explanatory message + "Set up ffmpeg" action instead of content; the
-     status bar swaps the jobs summary for a clickable warning reopening the
-     dialog; the jobs runner hard-guards (staging is naturally impossible
-     without probed streams).
+     LANDED as `ffmpegPath`/`ffprobePath` (`AppSettings`, `''` = unset), the
+     first MAIN-OWNED keys (`MAIN_OWNED_SETTING_KEYS`, `@shared/api`): only
+     `ffmpeg.setPaths` writes them, after probing — `settings.set` rejects
+     them at runtime AND its type excludes them, and the renderer's
+     `useSetting`/`readSetting`/`writeSetting` are typed over
+     `RendererSettingKey`, so a `useSetting('ffmpegPath')` fails to compile
+     (the renderer's view of the binaries is `ffmpeg.getStatus()`, never the
+     cached path). The probe is layer A's `probeBinaryVersion`; the resolver
+     (`createBinaryResolver`, `src/main/binaries`) re-probes on every
+     `resolve()`. Main reads the keys directly through its own
+     `src/main/settings` module (the store split out of `api/settings.ts`,
+     as 5.1 B asked).
+   - 4.4 **Scope: ONE set from day one** (REVISED 2026-09 from "`ffmpeg`
+     first" — decision (3) above: `BINARY_NAMES = ['ffmpeg', 'ffprobe']`,
+     and every type, setting, status entry and detection result is per
+     binary; structured stream probing needs ffprobe as soon as the real
+     media API lands, so there was nothing to gain by staging it).
+   - 4.5 ✅ (first slice) **`ffmpeg` API namespace** (`src/shared/api/ffmpeg.ts`,
+     `src/main/api/ffmpeg.ts`): `getStatus()` — the per-binary snapshot
+     `{ source: 'configured' | 'detected' | 'none', path?, version?, error? }`
+     (`FfmpegStatus`), awaiting the launch resolution so it is never a
+     placeholder; `detectSystem()` — re-detects AND re-resolves (so "Detect
+     again" is the one refresh action), returning the candidates;
+     `setPaths(paths)` — probe-validated with a RESULT UNION
+     (`SetPathsResult`, 5.6's rule): every non-empty path is probed first
+     (`BinaryError.kind` ∈ `missing` | `not-executable` | `not-ffmpeg` |
+     `wrong-binary` — the other binary of the pair — | `timeout`), NOTHING
+     is stored unless all pass, `''` returns a binary to auto-detection, a
+     non-absolute path throws (contract violation). The push event
+     `ffmpeg.statusChanged` — the first outside `jobs` — carries the FULL
+     snapshot. The resolver is created in `registerAppApi()` so resolution
+     starts before the first IPC call. `AppInfo.ffmpegVersion` — the field
+     the original design derived from this resolution — was REMOVED instead
+     (owner decision 2026-09): the About screen's build block lists what
+     THIS build ships, a runtime-resolved, user-changeable binary isn't
+     that, and a fetch-once `getInfo` field would have gone stale the moment
+     the user configured a path; Settings → Advanced is the binaries' one
+     home, and `AppInfo` keeps only `isPackaged`.
+     Download + progress events come with order (5). `setPaths`' only
+     caller until the picker lands is the e2e (`tests/e2e/ffmpeg.spec.ts`)
+     — an accepted, short-lived exception to "no dead methods".
+   - 4.6 ⏳ **First-run / degraded flow** — FIRST SLICE ✅ (the status-bar
+     warning + the Advanced section): `state/ffmpeg.ts` mirrors the
+     snapshot (the push shape: `loadFfmpegStatus()` subscribes, then
+     hydrates; started from `main.tsx` but deliberately NOT awaited by the
+     render gate — its first answer waits for main's launch resolution,
+     and a slow login shell must not delay the first paint; the atom is
+     `undefined` until then, so no false warning flashes). While any binary
+     lacks a version the status bar swaps the jobs summary for a clickable
+     `ffmpeg not available · set up` warning (`formatFfmpegWarning`,
+     `@shared/utils/format`; `AppStatusBar`'s `warning`/`onWarningClick`
+     props) that opens Settings AT the re-created Advanced section
+     (`SettingsActiveScreen` gained an optional `section` parameter — the
+     first navigation parameter; the screen scrolls to it on arrival). The
+     section shows each binary's version, source tag and path, or its
+     probe error, plus a "Detect again" row. STILL TO COME, with the
+     download (order (5)): the setup dialog on EVERY launch (configuring
+     ffmpeg is core — deliberately no "don't show again"), dismissible into
+     degraded mode where panels needing probe data (streams, subtitles,
+     timeline) render their skeleton (header) with an explanatory message +
+     "Set up ffmpeg" action instead of content, and the jobs runner
+     hard-guards (staging is naturally impossible without probed streams).
    - 4.7 ✅ **Prerequisite already landed (3.17): settings live on disk** in
      main's `electron-store` file, so the configured ffmpeg path becomes just
      another `AppSettings` key that main reads directly — no renderer round
@@ -546,21 +627,39 @@ subtitle synchronization (global delay, per-line time/duration edits).
    namespaces (design DECIDED 2026-09; implement in the order of 5.11).** Main OWNS
    the jobs; the renderer mirrors them. The mock domains graduate to real backing
    with their hook surfaces unchanged (see "State management").
-   - 5.1 **Three layers in main, dependency direction strictly `api/` → `jobs/` →
-     `ffmpeg/`.**
+   - 5.1 **Four layers in main, dependency direction strictly `api/` → `jobs/` →
+     `binaries/` → `ffmpeg/`** (`binaries/` joined with step 4's resolver
+     core — see its own bullet below A).
      - **A. `src/main/ffmpeg/` — the typed ffmpeg/ffprobe library.** `index.ts`
        exports ONE function per feature the app needs (never a general ffmpeg
        surface), each with CONCRETE input/result types — no generics here,
        nothing in this layer is parameterized by "which operation". Queries:
        `probeMedia`, `readSubtitleStream`, `probeBinaryVersion` —
-       `(binaries, input, { signal }) → Promise<Result>`. Operations:
+       `(binaries, input, { signal }) → Promise<Result>` (✅ `probeBinaryVersion(path, { signal })`
+       landed with step 4's resolver core: runs `-version`, reads the
+       `ffmpeg version X`/`ffprobe version X` banner off stdout AND stderr
+       (older builds printed it there) — `parseVersionBanner` is pure — and
+       returns a `BinaryVersionResult` union: the binary's NAME and version,
+       or a `BinaryError` mapped from the runner's kinds (`binary-missing` →
+       `missing`, `spawn` → `not-executable`, `exit`/no banner →
+       `not-ffmpeg`, `timeout` → `timeout`); a cancellation rethrows; 5 s
+       `PROBE_TIMEOUT`). Operations:
        `extractStream`, `remux` —
        `(binaries, input, { signal, onProgress, onLog }) → Promise<Result>`.
-       `private/` holds the UNTYPED runner (`spawn-binary.ts`:
-       `(binary, args, { signal, stdin, onStdout, onStderr })` — `spawn` with an
-       args ARRAY, never `exec`/a shell string (file names with spaces/`$`,
-       `maxBuffer`, and no streaming); `windowsHide: true`; stdin piped for the
-       graceful `q`, so NO `-nostdin`), the pure parsers (`parse-progress.ts` for
+       `private/` holds the UNTYPED runner (`spawn-binary.ts` ✅:
+       `spawnBinary(binary, args, { signal, timeout, onStdout, onStderr })` —
+       `spawn` with an args ARRAY, never `exec`/a shell string (file names
+       with spaces/`$`, `maxBuffer`, and no streaming); `windowsHide: true`;
+       stdin piped for the graceful `q`, so NO `-nostdin` (the `q` itself
+       arrives with the operations); resolves on exit 0 and otherwise
+       rejects an `FfmpegError`; lines through `readline` over utf8-decoded
+       streams — multibyte-safe across chunks, splitting on a bare `\r` too,
+       which `-stats` uses to redraw — with the stderr tail bounded to
+       `STDERR_TAIL_LINES`; the `close` promise is hand-rolled because
+       `events.once(child, 'close')` would reject on the spawn `error` event
+       it needs to classify. Exported from `index.ts` ONLY so
+       `tests/unit/ffmpeg` can drive it with a fake binary — the layer's one
+       non-feature export, nothing outside the folder calls it), the pure parsers (`parse-progress.ts` for
        `-progress pipe:1 -nostats` key=value blocks — `out_time_us`, `total_size`,
        `speed`, `progress=continue|end`; percent = `out_time` over the source
        duration — and `parse-probe.ts` for
@@ -569,10 +668,11 @@ subtitle synchronization (global delay, per-line time/duration edits).
        (`build-extract-args.ts`,
        `build-remux-args.ts` — add + remove compile into ONE `-map` list),
        `format-command.ts` (args → the display string the cards show, NEVER
-       executed) and `ffmpeg-error.ts` (the typed error the runner throws:
+       executed) and `ffmpeg-error.ts` ✅ (the typed error the runner throws:
        `kind` ∈ `binary-missing` — spawn `ENOENT` arrives as the child's `error`
-       EVENT, not an exit code — | `spawn` | `exit` (non-zero code + stderr tail)
-       | `cancelled`). RULES: no `electron` import, no ids, no settings reads, no
+       EVENT, not an exit code — | `spawn` (`EACCES`: a non-executable file or
+       a directory) | `exit` (non-zero code + stderr tail) | `cancelled` |
+       `timeout`). RULES: no `electron` import, no ids, no settings reads, no
        knowledge of jobs; the binary paths ALWAYS arrive as a parameter
        (`{ ffmpeg, ffprobe }`), so every function is stateless. stderr is decoded
        through a `StringDecoder`/`readline` (chunks split lines AND multibyte
@@ -583,7 +683,34 @@ subtitle synchronization (global delay, per-line time/duration edits).
        under vitest: the parsers/builders against committed fixture output
        (`tests/fixtures/` — ffprobe JSON of the `tests/assets` files, captured
        `-progress` blocks), the runner against `process.execPath -e "…"` as a
-       fake binary that prints, sleeps and exits with a chosen code.
+       fake binary that prints, sleeps and exits with a chosen code (✅
+       `tests/unit/ffmpeg/`: the runner's every outcome — exit codes and the
+       tail, ENOENT/EACCES, timeout, abort, a multibyte character split
+       across two writes, a bare `\r` — and the probe against
+       `process.execPath` (`node -version` is a bad option: exit 9 →
+       `not-ffmpeg`) plus `#!/bin/sh` fakes from
+       `tests/unit/helpers/fake-binary.ts`, skipped on Windows).
+     - **`src/main/binaries/` — the binary resolver (stateful, `electron`-free;
+       landed 2026-09 with step 4's resolver core).** `createBinaryResolver({
+readPaths, writePaths, probe?, detect? })` → `current()` (awaits the
+       in-flight resolution, so the answer is never the placeholder),
+       `resolve()` (a pass is QUEUED after any in-flight one, so a call made
+       right after a settings write always sees the write), `detect()` (one
+       detection pass, then a resolve WITH it — never two detections),
+       `setPaths()` (probe first, write only when every path passed, then
+       resolve) and `on('changed')`, which fires only when the snapshot
+       actually differs. Plus `detectSystem` with its pure
+       `systemBinaryDirectories(platform, env)`/`parseShellLookup` (see
+       roadmap 4.1 a). Settings access is INJECTED by `src/main/api/ffmpeg.ts`
+       (main's `src/main/settings` module) — and so will the managed folder
+       be — which is what keeps it `electron`-free; B will ask it for the
+       paths right before each run (4.3's re-probe-before-each-job). Unit
+       tests: `tests/unit/binaries/` — table-driven fake probes and
+       detection for the resolver (configured / rotted / wrong-binary /
+       auto / none / no-write-on-failure / the mid-flight queue), and
+       `detectSystem` against a temp dir of fake binaries with an injected
+       probe (directory order, dedupe, non-executables skipped, the other
+       binary's banner dropped).
      - **B. `src/main/jobs/` — the job service (stateful, `electron`-free).** Owns
        the job list + state machine (`pending → queued → running → done|failed`;
        cancel → `pending`), id generation (`crypto.randomUUID()` — ids must stay
@@ -591,15 +718,17 @@ subtitle synchronization (global delay, per-line time/duration edits).
        counter; no nanoid needed), the registry of RUNS (one `AbortController`
        each — `cancel(id)` is `controller.abort()`; cancelling an id that just
        finished is a no-op), admission against `maxParallelJobs` (read from
-       main's store directly — split the store out of `api/settings.ts` into a
-       main-internal module for that), promotion of queued jobs, the compile
+       main's store directly — `src/main/settings`, split out of
+       `api/settings.ts` with step 4's resolver core), promotion of queued jobs, the compile
        step (5.4), the fan-out of a run's progress onto its jobs' snapshots
        (coalesced to a few updates/second; a BOUNDED log tail per job — a
        two-hour remux prints thousands of lines), the planning check (5.5), the
        quit drain (5.8), later the `session.json` persistence. Asks the binary
        resolver for the paths right before each run (4.3's
        re-probe-before-each-job, for free). Notifies through a tiny in-process
-       emitter — `changed(job)` / `removed(id)`. Separate from A because A is
+       emitter — `changed(job)` / `removed(id)` (`createEmitter`,
+       `@shared/utils/emitter` — hoisted out of `jobs/private` when the
+       binary resolver needed the same thing). Separate from A because A is
        stateless functions over a binary and B is stateful bookkeeping;
        separate from C because `api/*.ts` import `electron` (vitest can't load
        them) and THIS is where the logic worth testing lives (admission,
@@ -955,12 +1084,14 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
        module through `app.evaluate` (the handler looks the function up at
        call time); the flows cover a pick over unsaved work (asks, naming
        the pick), a cancelled pick (nothing changes) and a clean replace.
-   - 5.10 **Binary path before step 4 exists.** Layer A needs a binary path from
+   - 5.10 ✅ **Binary path before step 4 exists.** Layer A needs a binary path from
      day one; 4.1/4.2's detection and download come later. The bridge is
      landing the SHAPE of 4.3 first — per-binary path settings that main reads
      and probes (`probeBinaryVersion`), no picker/download UI yet — so
-     development points at the local install. The two steps then meet without
-     rework.
+     development points at the local install. LANDED inside step 4's
+     resolver core (4.1 a + 4.3 + 4.5 + 4.6's first slice, 2026-09): the two
+     steps met as planned, and with system detection as the fallback,
+     development needs no configuration at all.
    - 5.11 **Order of implementation (revised 2026-09 — the job manager first,
      then the mirror, so main controls the jobs before any process exists):**
      (1) ✅ the shared types (5.7); (2) ✅ layer B in its first shape (see B
@@ -975,12 +1106,22 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
      protocol replacing the blob URL and the `fs.stat`-only `media` query
      (`open`/`close`) — landed together, since the protocol may serve only
      what `media.open` accepted — then `dialogs.openMedia` with the demo's
-     dev-only entry; (5) the 4.3 path
-     settings (5.10); (6) layer A with its
+     dev-only entry; (5) ✅ the 4.3 path
+     settings (5.10) — landed as step 4's resolver core, with
+     `probeBinaryVersion` and the spawn runner as layer A's first pieces; (6) the rest of layer A with its
      unit tests + `tests/fixtures`, wired into B (progress, completion, the
      planning check, the drain); (7) e2e against real jobs on the
      `tests/assets` fixtures, skipping the ffmpeg-dependent specs when no
      binary is configured on the machine (ffmpeg is not an app dependency).
+     Already in that spirit: `tests/e2e/ffmpeg.spec.ts` asserts only what
+     holds on ANY machine — it branches on the status main actually
+     resolved (jobs summary vs. the 4.6 warning; `system install` vs. `not
+found` rows) and drives `setPaths` with paths that are missing/not
+     executable everywhere — and skips its persistence test when nothing
+     was detected. Heads-up: the shell specs' jobs-summary assertions
+     (`no background jobs`, `1 job pending` in `app.spec.ts`) presuppose a
+     resolvable ffmpeg, because without one the status bar shows the
+     warning instead; they join this skip rule when the real-jobs specs do.
 6. ⏳ Implement real actions. The "Save into the edited stream" job (see "Known
    TODOs") lands here as a structural job of its source's run; it produces a NEW
    file until the deferred replace-the-source improvement exists.
@@ -1089,22 +1230,30 @@ branch.
 src/
   main/       Electron main process (Node). index.ts = entry; api/ = the API
               implementations, one file per namespace (api/app.ts,
-              api/settings.ts — the electron-store-backed settings, api/jobs.ts
+              api/settings.ts — the thin adapter over settings/, api/jobs.ts
               — the job manager's adapter + its seed gate, api/media.ts — the
               open file: `open`/`close` over `fs.stat` plus the `take-media://`
               protocol handler streaming ONLY that file, with byte ranges,
-              api/dialogs.ts — the native OS dialogs, `openMedia` today)
-              assembled + registered by
+              api/dialogs.ts — the native OS dialogs, `openMedia` today,
+              api/ffmpeg.ts — the binary resolver's adapter, wiring it to
+              settings/ and to the `ffmpeg.statusChanged` event and kicking
+              off the launch resolution) assembled + registered by
               api/index.ts — thin IPC adapters only — plus api/events.ts, the
-              outbound emitApiEvent every namespace pushes through. Step 5 adds two
-              `electron`-free folders beneath them (roadmap 5.1): ffmpeg/ = the
-              typed ffmpeg/ffprobe library (one exported function per app
-              feature; private/ = the untyped spawn runner, parsers, arg
-              builders), jobs/ = the job service (landed first — roadmap
-              5.1 B: job list, transitions, the 5.4 grouping, serial queue;
-              the runs registry, planning check and quit drain come with
-              layer A). Both are eslint-enforced electron-free. Dependency
-              direction is strictly api/ → jobs/ → ffmpeg/.
+              outbound emitApiEvent every namespace pushes through.
+              settings/ = main's OWN access to the electron-store settings
+              file (readSettings/readSetting/writeSetting, validated; the
+              adapter and the resolver read through it). Beneath them, three
+              `electron`-free folders (eslint-enforced; roadmap 5.1 and 4):
+              ffmpeg/ = the typed ffmpeg/ffprobe library (one exported
+              function per app feature — `probeBinaryVersion` today;
+              private/ = the untyped spawn runner, the error type, parsers,
+              arg builders), binaries/ = the binary resolver (which
+              ffmpeg/ffprobe to spawn: configured path or system detection,
+              probed; settings access injected), jobs/ = the job service
+              (roadmap 5.1 B: job list, transitions, the 5.4 grouping, serial
+              queue; the runs registry, planning check and quit drain come
+              with the rest of layer A). Dependency direction is strictly
+              api/ → jobs/ → binaries/ → ffmpeg/.
   preload/    Preload script — bridges the allowlisted API via contextBridge
               (window.appApi) and exposes the static app constants
               (window.appConstants — contract in shared/api/app-constants.ts,
@@ -1120,7 +1269,8 @@ src/
                   identity & build info")
     api/          Typed wrappers the state layer calls (nothing else touches IPC)
                   — one private/<namespace>.ts per API namespace (mirroring
-                  shared/api/) plus private/bridge.ts, private/events.ts (the
+                  shared/api/ — app, settings, jobs, media, dialogs, ffmpeg)
+                  plus private/bridge.ts, private/events.ts (the
                   generic onApiEvent subscription) and private/files.ts (the
                   preload-native window.appFiles), re-exported flat by index.ts
     components/   ui/ · shared/ — see "UI architecture" below
@@ -1148,7 +1298,9 @@ src/
                   (FileDescriptor, Job, …) live in src/shared/media and
                   src/shared/jobs since 5.7 — both processes need them.
     state/        jotai atoms + the custom hooks wrapping them (one file per
-                  domain + private/ for fixtures (mock-media), the IPC mirror
+                  domain — workspace, subtitle-editing, jobs, settings,
+                  navigation, app-info, ffmpeg (the binary-resolution mirror)
+                  — + private/ for fixtures (mock-media), the IPC mirror
                   (jobs-sync), shared atoms and helpers) — see "State management"
   shared/     Code shared by both sides. api/ = THE API contract: one
               `<namespace>.ts` per namespace (its types, method allowlist slice and — from
@@ -1168,7 +1320,9 @@ src/
               renderer; utils/one-of = the string-literal type guard behind
               every allowlist check; utils/video-file = the accepted video
               extensions and their MIME types; utils/byte-range = the HTTP
-              `Range` parser behind the media protocol). media/ and jobs/ =
+              `Range` parser behind the media protocol; utils/emitter = the
+              tiny typed in-process emitter main's stateful layers notify
+              through). media/ and jobs/ =
               the domain DATA types
               (FileDescriptor, StreamDescriptor, SubtitleCue; Job, JobOf<T>,
               JobInputs/JobSpecs/JobResults, JobProgress, JobError,
@@ -1177,15 +1331,22 @@ src/
 tests/
   unit/       vitest — pure logic (bridge mapping, settings guards, formatters,
               file-path helpers, the media URL and byte-range parsers; jobs/ =
-              the job manager; later the ffmpeg
-              parsers/arg builders against tests/fixtures and the spawn runner
-              against `process.execPath -e` as a fake binary)
+              the job manager; ffmpeg/ = the spawn runner against
+              `process.execPath -e` as a fake binary + the version probe;
+              binaries/ = the resolver and system detection over fakes;
+              helpers/ = shared test seams, e.g. fake-binary.ts, which writes
+              `#!/bin/sh` stand-ins for ffmpeg (POSIX-only, those tests skip
+              on Windows); later the ffmpeg parsers/arg builders against
+              tests/fixtures)
   fixtures/   Captured tool output committed for the unit tests (arrives with
-              layer A): ffprobe JSON of the tests/assets files, `-progress` blocks
+              the rest of layer A): ffprobe JSON of the tests/assets files,
+              `-progress` blocks
   e2e/        Playwright Electron — drives the built app in out/; every launch
               gets an isolated user-data dir (launch.ts) since settings persist
               on disk; drops carry real-path Files (drop.ts) and the native OS
-              dialogs are stubbed in main (dialogs.ts)
+              dialogs are stubbed in main (dialogs.ts); ffmpeg.spec.ts covers
+              the binary resolution on ANY machine (it branches on what main
+              resolved and skips its persistence test when nothing was found)
   assets/     Real (tiny, synthetic) media fixtures committed to the repo —
               shared by the e2e suite AND `PanelVideo`'s `WithVideoElement`
               Storybook story (served at the Storybook root by `staticDirs`,
@@ -1296,10 +1457,13 @@ itself once the extension's service worker registers.
   electron/chrome/node versions), composed by the PRELOAD into
   `window.appConstants` (contract: `AppConstants` in
   `src/shared/api/app-constants.ts` — NOT an IPC namespace, no channel).
-  Anything the main process must DO WORK to produce — even once (probe a
-  binary, check for updates) — is **runtime-resolved** and stays on the async
-  `appApi.app.getInfo()` (`AppInfo`, today just `ffmpegVersion`), fetched
-  lazily and cached by `state/app-info.ts`.
+  Anything only main knows or must DO WORK to produce (`app.isPackaged`;
+  later an update check) is **runtime-resolved** and stays on the async
+  `appApi.app.getInfo()` (`AppInfo`, today just `isPackaged`), fetched
+  lazily and cached ONCE by `state/app-info.ts` — so only facts fixed for
+  the app's lifetime belong there; anything that CHANGES while the app runs
+  gets its own pushed namespace (the resolved binaries: `ffmpeg.getStatus()`
+  - `ffmpeg.statusChanged`, mirrored by `state/ffmpeg.ts`).
 - **The app title's single source of truth is `productName` in
   `electron-builder.yml`** (`Take`). Nothing else hardcodes
   it — the placeholder identity in `DEFAULT_APP_CONSTANTS` is deliberately
@@ -1315,9 +1479,10 @@ itself once the extension's service worker registers.
   own values, with deterministic macOS-flavored placeholders where no provider
   or preload runs. `index.html` ships an empty `<title>`; `app.tsx` fills
   `document.title` and the top bar from `useAppConstants()` on first render,
-  and the About screen renders the same object (plus the ffmpeg row from
-  `useAppInfo()`). The one unavoidable duplicate is the e2e spec's literal
-  assertion — update it when renaming the app.
+  and the About screen renders the same object — nothing else; it is a
+  purely static screen since its ffmpeg row went (below). The one
+  unavoidable duplicate is the e2e spec's literal assertion — update it when
+  renaming the app.
 - **App icon — ONE master artwork, three cuts.** `src/renderer/assets/app-icon.svg`
   (the full-colour tile: ink rounded square, white slate with two caption
   lines, bamboo-green clapstick with pale node rings) is THE source:
@@ -1354,11 +1519,16 @@ itself once the extension's service worker registers.
 - Git info is best-effort: built from a checkout without git (source tarball),
   both fields are `undefined` and the About screen hides the commit fragments.
   In dev they're frozen at dev-server start.
-- `AppInfo.ffmpegVersion` is `undefined` until step 4 lands: it reports the
-  RESOLVED binary — the system install, the app-managed download, or a
-  user-picked path (the three-way source setting, see roadmap step 4) — always
-  derived by probing the configured path, never persisted. The About screen's
-  build block skips valueless rows, so filling it later needs no UI change.
+- **The About screen shows NO ffmpeg row** (owner decision 2026-09, a
+  deviation from the wireframe's `ffmpeg (bundled) 7.0.1` line, which
+  predates the runtime-resolution design): the build block lists the
+  runtimes THIS build ships (Electron, Chromium, Node), and the resolved
+  `ffmpeg`/`ffprobe` are not that — resolved at runtime, per machine,
+  changeable under the app by a brew upgrade, the managed download or a
+  hand-picked path. Their version, path and source live in Settings →
+  Advanced (`ffmpeg.getStatus()`, pushed live), the one place a bug
+  report's "Copy info" will read them from too. `AppInfo` therefore carries
+  no `ffmpegVersion` and holds `isPackaged` only.
 - About links live in `ABOUT_LINKS` (`src/shared/constants.ts`); an entry with
   `url: undefined` renders disabled. Real links must stay `target="_blank"`
   anchors: the main process' `setWindowOpenHandler` deflects them to
@@ -1403,7 +1573,8 @@ src/renderer/
              "Project structure"). e.g. panel-video, panel-subtitle,
              panel-streams, stream-list-item, timeline, cue-table, job-card (+ per-type
              cards, see factory below), settings-group, app-top-bar, app-nav-bar,
-             app-status-bar, discard-changes-dialog, open-media-error-dialog
+             app-status-bar (jobs summary, or the degraded-state warning that
+             replaces it — roadmap 4.6), discard-changes-dialog, open-media-error-dialog
              (the two dialogs the app shell drives from the workspace state)
  screens/    One component per screen: workspace-screen, jobs-screen, settings-screen,
              about-screen (in the nav rail's bottom info slot, per the wireframe).
@@ -1448,14 +1619,16 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
 - Atoms live in `src/renderer/state/`, one file per domain — `workspace.ts`
   (loaded media, streams panel, layout preset, playback), `subtitle-editing.ts`
   (cue edits, selection/search, timeline window), `jobs.ts`, `settings.ts`,
-  `navigation.ts`, `app-info.ts` — plus `state/private/` for fixtures
+  `navigation.ts`, `app-info.ts`, `ffmpeg.ts` (the binary-resolution mirror,
+  roadmap 4) — plus `state/private/` for fixtures
   (`mock-media`), the IPC jobs mirror (`jobs-sync`), the staged-row
   synthesizer (`staged-stream`), and atoms two domains share. Components never
   import atoms directly: each domain exposes custom hooks (`useLoadedMedia()`,
   `usePendingMediaRequest()`, `useStreamsPanel()`, `usePlayback()`, `useLayoutPreset()`,
   `useSubtitleEditing()`, `useTimeline()`, `useSubtitleOverlayText()`,
   `useJobIds()`, `useJob(id)`, `useJobsSummary()`, `useJobActions()`,
-  `useSetting(key)`, `useThemeClass()`, `useNavigation()`, `useAppInfo()`).
+  `useSetting(key)`, `useThemeClass()`, `useNavigation()`, `useAppInfo()`,
+  `useFfmpegStatus()`, `useFfmpegAvailability()`, `useFfmpegActions()`).
 - **State is the only caller of `renderer/api`** (enforced by the boundaries
   config). Components consume API data through state hooks; a state domain
   makes the call inside an atom. `app-info.ts` is the first API-backed domain
@@ -1472,7 +1645,14 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   opened by OS path through `media.open` — an action-triggered call whose
   RESULT (the described file, or an expected failure) comes back as data,
   the result-union shape of 5.6 — and streamed through `take-media://`,
-  while streams/cues stay the demo's until the probe lands.
+  while streams/cues stay the demo's until the probe lands. The `ffmpeg`
+  domain (roadmap 4) is the push shape again — `loadFfmpegStatus()`
+  subscribes to `ffmpeg.statusChanged`, then hydrates from `getStatus()`;
+  both carry full snapshots and IPC to one renderer is ordered, so each
+  simply replaces the atom — with one twist: `main.tsx` starts it but does
+  NOT await it, because its first answer waits for main's launch resolution
+  (binary probes, maybe a login-shell lookup) and the first paint must not;
+  the atom is `undefined` until then and the shell shows no warning yet.
 - Only `screens/` (and their `private/` children) may use those hooks; `shared/` and `ui/`
   are props-only (see layers above).
 - **Minimal writable state; everything else derives.** Source-of-truth atoms
@@ -1538,7 +1718,11 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   `main.tsx` AWAITS before the first render so the stored values are in place
   for the first paint. `useThemeClass()` (called once by the shell) toggles
   the `dark` class on the document root from the cached theme — the same
-  mechanism as Storybook's theme toolbar. `theme: 'system'` follows the OS
+  mechanism as Storybook's theme toolbar. The MAIN-OWNED keys (the binary
+  paths, roadmap 4.3) have no per-key view: every accessor is typed over
+  `RendererSettingKey`, and `settings.set` rejects them — main writes them
+  through `ffmpeg.setPaths`, and main reads its own store through
+  `src/main/settings`. `theme: 'system'` follows the OS
   via a `prefers-color-scheme` media-query listener (Chromium tracks the OS
   theme live). Remembered UI state that must survive a restart (`lastLayout`)
   is just another key of the same object — no second store.
@@ -1555,9 +1739,11 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   menu items, IPC) exactly like the job atoms. `state/navigation.ts` holds the
   `ActiveScreen` state: a base `{ screen: ScreenName }` that each screen's variant
   extends with its own parameters (the desktop analogue of `searchParams`), forming a
-  discriminated union over `screen`. All variants are currently just the base; extend
-  the variant when a screen needs parameters (e.g. `highlightJobId` for Jobs). Screens
-  and the shell consume it via `useNavigation()` only.
+  discriminated union over `screen`. `SettingsActiveScreen` carries the first
+  parameter — an optional `section` id the screen scrolls to on arrival (the
+  status bar's ffmpeg warning lands on `advanced`); the other variants are just
+  the base, extended when a screen needs parameters (e.g. `highlightJobId` for
+  Jobs). Screens and the shell consume it via `useNavigation()` only.
 - The boundaries rule blocks `shared/` → `state/` even for type-only imports (verified),
   so a `shared` component that needs a state-layer type declares its own structurally
   identical copy with a cross-reference comment (e.g. `AppNavBarScreen` mirrors
@@ -1642,10 +1828,12 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
     `@playwright/*`/`playwright` outside `tests/e2e/` (specs AND their helpers,
     e.g. `launch.ts`/`drop.ts`) and `playwright.config.ts` — both guard against
     IDE auto-import accidents;
-  - `electron`/`@electron/*` inside `src/main/jobs/**` and `src/main/ffmpeg/**` —
-    main's electron-free layers (roadmap 5.1) hold the logic worth unit-testing,
-    and vitest can only load them while nothing in them imports Electron; wire
-    Electron in `src/main/api` instead.
+  - `electron`/`@electron/*` inside `src/main/jobs/**`, `src/main/binaries/**`
+    and `src/main/ffmpeg/**` — main's electron-free layers (roadmap 5.1 and 4)
+    hold the logic worth unit-testing, and vitest can only load them while
+    nothing in them imports Electron; wire Electron in `src/main/api` instead
+    (`src/main/settings` imports `electron-store`, which needs Electron at
+    runtime, so it stays outside these layers and is INJECTED into them).
 
   Flat-config note: rule entries REPLACE (never merge) for a matching file, so the
   config builds each scope's full pattern list via the `restrictedImports()` helper —
@@ -1779,10 +1967,13 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   run with On start = empty workspace offers a dialog on launch — _"The app was not closed
   properly, do you want to restore the last session?"_ — so `session.json` also protects
   against crashes, not just deliberate restores.
-- ffmpeg binary sourcing for the managed download (which builder, pinned
-  releases vs latest) — decided WITHIN step 4's design (see roadmap): GPL
-  full-codec builds are acceptable (spawned, never linked; never
-  redistributed by us), so the remaining choice is the builder + pin policy.
+- ffmpeg binary sourcing for the managed download — the MECHANISM is decided
+  (roadmap step 4, decision (4): a committed, pinned manifest with URL +
+  sha256 per platform+arch, refreshed by a maintenance script, verified
+  against the in-app copy) and GPL full-codec builds are acceptable
+  (spawned, never linked; never redistributed by us); the remaining choice
+  is WHICH builder to pin (BtbN / gyan / martin-riedl, …), made when the
+  download lands (order (5)).
 - CI workflow (lint + typecheck + test on push) — once a remote exists.
 - Runtime validation of IPC payloads (e.g. zod) — before real file operations. (The
   `settings` and `jobs` namespaces already validate their own by hand —

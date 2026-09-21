@@ -17,6 +17,11 @@
 export { getAppInfo, ping } from './private/app';
 export { showOpenMediaDialog } from './private/dialogs';
 export { onApiEvent } from './private/events';
+export {
+  detectSystemBinaries,
+  getFfmpegStatus,
+  setBinaryPaths,
+} from './private/ffmpeg';
 export { getPathForFile } from './private/files';
 export {
   cancelJob,

@@ -5,25 +5,17 @@
  */
 
 /**
- * Runtime-resolved information about the running application — facts the
- * main process must DO WORK to produce (probe a binary, later check for
- * updates), so they arrive lazily and may change while the app runs.
- * Everything knowable statically at app start (build identity, environment
- * versions, platform) is a preload-baked constant instead — `AppConstants`
- * (`window.appConstants`), see `./app-constants`.
- *
- * `undefined` fields have no resolvable value yet; consumers skip rendering
- * them.
+ * Runtime information about the running application that only the main
+ * process knows or must DO WORK to produce (`app.isPackaged`; later an
+ * update check), fetched lazily and cached once. Everything knowable
+ * statically at app start (build identity, environment versions, platform)
+ * is a preload-baked constant instead — `AppConstants`
+ * (`window.appConstants`), see `./app-constants` — and anything that CHANGES
+ * while the app runs gets its own pushed namespace, never a field here: the
+ * resolved ffmpeg/ffprobe binaries are `ffmpeg.getStatus()` +
+ * `ffmpeg.statusChanged` (`./ffmpeg`).
  */
 export type AppInfo = {
-  /**
-   * Version of the RESOLVED ffmpeg binary — probed from the path the
-   * three-way source setting points at (system install / app-managed
-   * download / user-picked file), never persisted — `undefined` until a
-   * binary is configured and its probe succeeds (step 4 in AGENTS.md
-   * "Roadmap").
-   */
-  ffmpegVersion: string | undefined;
   /**
    * Whether this is a packaged (electron-builder/asar) install —
    * `app.isPackaged`, main-process-only, hence here rather than
