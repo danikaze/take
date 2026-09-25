@@ -7,7 +7,7 @@
  * ffprobe query filling in the open file's streams (roadmap 5.6; the cue
  * reads follow). Implementations live in `src/main/api/media.ts`.
  */
-import type { FileDescriptor, MediaInfo } from '@shared/media';
+import type { FileDescriptor, MediaInfo, SubtitleCue } from '@shared/media';
 
 /**
  * Why a media file could not be opened (see {@link MediaOpenError}). Main
@@ -51,21 +51,22 @@ export type MediaOpenResult =
     };
 
 /**
- * Why `media.probe` could not describe the file (see {@link MediaProbeError}):
- * `cancelled` — the file was closed or replaced before or while the probe
- * ran (the renderer ignores this one); `binary-unavailable` — no `ffprobe`
- * resolves (Settings → Advanced); `not-found` — the file vanished since it
- * was opened; `unreadable` — ffprobe rejected it (corrupt, or not media);
- * `timeout` — ffprobe never answered.
+ * Why a media QUERY (`media.probe`, `media.readSubtitles`) could not answer
+ * (see {@link MediaQueryError}): `cancelled` — the file was closed or
+ * replaced before or while the query ran (the renderer ignores this one);
+ * `binary-unavailable` — no `ffprobe`/`ffmpeg` resolves (Settings →
+ * Advanced); `not-found` — the file vanished since it was opened;
+ * `unreadable` — ffprobe/ffmpeg rejected it (corrupt, not media, a stream
+ * that can't be converted to text); `timeout` — it never answered.
  */
-export type MediaProbeErrorKind =
+export type MediaQueryErrorKind =
   'cancelled' | 'binary-unavailable' | 'not-found' | 'unreadable' | 'timeout';
 
-/** An EXPECTED `media.probe` failure, as data (see {@link MediaOpenError} for why). */
-export type MediaProbeError = {
-  /** The classified cause — the Streams panel picks its copy from it. */
-  kind: MediaProbeErrorKind;
-  /** The underlying detail (ffprobe's stderr tail, …), for logs. */
+/** An EXPECTED query failure, as data (see {@link MediaOpenError} for why). */
+export type MediaQueryError = {
+  /** The classified cause — the panels pick their copy from it. */
+  kind: MediaQueryErrorKind;
+  /** The underlying detail (the tool's stderr tail, …), for logs. */
   message: string;
 };
 
@@ -81,7 +82,22 @@ export type MediaProbeResult =
       /** Discriminant. */
       ok: false;
       /** Why the file could not be probed. */
-      error: MediaProbeError;
+      error: MediaQueryError;
+    };
+
+/** Result of `media.readSubtitles` (see {@link MediaApiNamespace}). */
+export type MediaSubtitlesResult =
+  | {
+      /** Discriminant. */
+      ok: true;
+      /** The stream's cues, in file order, text RAW (inline tags kept). */
+      cues: readonly SubtitleCue[];
+    }
+  | {
+      /** Discriminant. */
+      ok: false;
+      /** Why the stream could not be read. */
+      error: MediaQueryError;
     };
 
 /** Methods of the `media` namespace: the open file, as main knows it. */
@@ -110,6 +126,19 @@ export type MediaApiNamespace = {
    * ({@link MediaProbeResult}); a non-absolute path throws.
    */
   probe(path: string): Promise<MediaProbeResult>;
+  /**
+   * Reads one TEXT subtitle stream of the OPEN file as cues (roadmap 5.6):
+   * `ffmpeg -map 0:N -f srt` converts it to SRT, whose inline tags stay in
+   * the cue text (displayed formatted, edited raw). A query with the same
+   * lifetime rules as `probe`: aborted by `open`/`close`, `cancelled` for
+   * a path that is no longer the open file. The renderer asks only for
+   * streams `subtitleCodecKind` calls text; a bitmap stream answers
+   * `unreadable`. A non-absolute path or a non-integer index throws.
+   */
+  readSubtitles(
+    path: string,
+    streamIndex: number
+  ): Promise<MediaSubtitlesResult>;
 };
 
 /**
@@ -121,6 +150,7 @@ export const MEDIA_METHOD_NAMES = [
   'open',
   'close',
   'probe',
+  'readSubtitles',
 ] as const satisfies readonly (keyof MediaApiNamespace & string)[];
 
 /**

@@ -341,8 +341,8 @@
         "format_long_name": "Matroska / WebM",
         "start_time": "0.000000",
         "duration": "6.023000",
-        "size": "82122",
-        "bit_rate": "109077",
+        "size": "82129",
+        "bit_rate": "109087",
         "probe_score": 100,
         "tags": {
             "COMPATIBLE_BRANDS": "isomiso2avc1mp41",

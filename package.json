@@ -28,7 +28,7 @@
     "build:win": "npm run build && electron-builder --win",
     "build:linux": "npm run build && electron-builder --linux",
     "icon:render": "electron scripts/render-app-icon.mjs",
-    "fixtures:probe": "node scripts/capture-probe-fixtures.mjs",
+    "fixtures:capture": "node scripts/capture-fixtures.mjs",
     "assets:multitrack": "sh scripts/generate-multitrack-asset.sh",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",

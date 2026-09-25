@@ -4,25 +4,9 @@ import type { Milliseconds } from '@shared/types';
 
 import { isFfmpegError } from './ffmpeg-error';
 import { parseProbeOutput } from './parse-probe';
+import { classifyQueryFailure } from './query-error';
+import type { QueryError } from './query-error';
 import { spawnBinary } from './spawn-binary';
-
-/**
- * Why {@link probeMedia} could not describe a file: the ffprobe binary is
- * gone or not runnable (`binary-missing`, `not-executable`), ffprobe
- * rejected the file or printed nothing parsable (`failed` — corrupt, not
- * media, or vanished; the message carries its stderr tail), or it never
- * answered (`timeout`). A cancellation is NOT a failure kind: it rethrows.
- */
-export type ProbeMediaErrorKind =
-  'binary-missing' | 'not-executable' | 'failed' | 'timeout';
-
-/** An expected {@link probeMedia} failure, as data. */
-export type ProbeMediaError = {
-  /** The classified cause. */
-  kind: ProbeMediaErrorKind;
-  /** The detail (the runner's message, ffprobe's stderr tail), for logs. */
-  message: string;
-};
 
 /** Result of {@link probeMedia}. */
 export type ProbeMediaResult =
@@ -35,8 +19,8 @@ export type ProbeMediaResult =
   | {
       /** Discriminant. */
       ok: false;
-      /** Why the file could not be probed. */
-      error: ProbeMediaError;
+      /** Why the file could not be probed (see {@link QueryError}). */
+      error: QueryError;
     };
 
 /** Options of {@link probeMedia}. */
@@ -56,8 +40,9 @@ export const PROBE_MEDIA_TIMEOUT: Milliseconds = 30_000;
  * Describes a media file with ffprobe (roadmap 5.6): `-show_format
  * -show_streams` as JSON, mapped by `parseProbeOutput` onto the app's
  * {@link MediaInfo}. Stateless — the ffprobe path arrives as a parameter —
- * and expected failures come back as data; only an abort (the caller closed
- * or replaced the file) throws, as the runner's `cancelled` error.
+ * and expected failures come back as data (see {@link QueryError}); only an
+ * abort (the caller closed or replaced the file) throws, as the runner's
+ * `cancelled` error.
  *
  * @param binaries - The resolved ffprobe path.
  * @param path - Absolute path of the file to describe.
@@ -100,36 +85,7 @@ export async function probeMedia(
     if (!isFfmpegError(error) || error.kind === 'cancelled') {
       throw error;
     }
-    switch (error.kind) {
-      case 'binary-missing':
-        return {
-          ok: false,
-          error: { kind: 'binary-missing', message: error.message },
-        };
-      case 'spawn':
-        return {
-          ok: false,
-          error: { kind: 'not-executable', message: error.message },
-        };
-      case 'timeout':
-        return {
-          ok: false,
-          error: { kind: 'timeout', message: error.message },
-        };
-      case 'exit':
-        return {
-          ok: false,
-          error: {
-            kind: 'failed',
-            message:
-              error.stderrTail === ''
-                ? error.message
-                : `${error.message}: ${error.stderrTail}`,
-          },
-        };
-      default:
-        return error.kind satisfies never;
-    }
+    return { ok: false, error: classifyQueryFailure(error) };
   }
 
   let output: unknown;

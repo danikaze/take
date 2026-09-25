@@ -2,11 +2,12 @@
 # Regenerates tests/assets/sample-multitrack.mkv — the probe test asset
 # (AGENTS.md roadmap 3.11/5.6): the h264 clip of sample-h264.mp4 with two
 # synthesized audio tracks (eng, default; jpn), three SRT subtitle tracks
-# (eng, default; jpn; a forced eng) and a PNG cover attachment (which
+# (eng, default — its last cue italic, to exercise the inline tags; jpn; a
+# forced eng) and a PNG cover attachment (which
 # Matroska exposes as an `attached_pic` video stream). Needs a local ffmpeg
 # (a dev tool, never an app dependency):
 #
-#   npm run assets:multitrack && npm run fixtures:probe
+#   npm run assets:multitrack && npm run fixtures:capture
 set -eu
 cd "$(dirname "$0")/.."
 FFMPEG="${FFMPEG:-ffmpeg}"
@@ -24,7 +25,7 @@ Quiet. Someone's coming.
 
 3
 00:00:04,500 --> 00:00:05,800
-Run!
+<i>Run!</i>
 SRT
 cat > "$work/jpn.srt" <<'SRT'
 1

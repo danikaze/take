@@ -1,6 +1,7 @@
 import { clsx } from 'clsx';
 import type { FC } from 'react';
 
+import { SubtitleText } from '@renderer/components/ui/subtitle-text';
 import type { SubtitleCue } from '@shared/media';
 import { formatSecondsBrief, formatTimecode } from '@shared/utils/format';
 
@@ -93,7 +94,7 @@ export const CueTable: FC<CueTableProps> = ({
                   {formatSecondsBrief((cue.end - cue.start) / 1000)}
                 </td>
                 <td className="border-b border-line-soft px-2 py-1 text-ink">
-                  {cue.text}
+                  <SubtitleText text={cue.text} />
                 </td>
               </tr>
             );

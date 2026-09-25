@@ -79,6 +79,23 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
     window.getByRole('banner').getByText(/^mkv · 0:06 · /)
   ).toBeVisible();
 
+  // The cue reads followed the probe: the English track shows its count,
+  // and selecting it targets the editor at its cues — displayed formatted
+  // (the italic cue renders as <em>) while the editor strip shows the raw
+  // tags for editing.
+  await expect(streamRow(window, 3).getByText('3 cues')).toBeVisible();
+  await streamRow(window, 3).click();
+  const subtitles = window
+    .locator('section', {
+      has: window.getByRole('heading', { name: 'Subtitles' }),
+    })
+    .last();
+  await expect(subtitles.getByText('Where are we?')).toBeVisible();
+  await expect(subtitles.locator('em', { hasText: 'Run!' })).toBeVisible();
+  await expect(subtitles.getByText('<i>Run!</i>')).toHaveCount(0);
+  await subtitles.getByRole('cell', { name: 'Run!' }).click();
+  await expect(subtitles.locator('textarea')).toHaveValue('<i>Run!</i>');
+
   // A second drop replaces the first: the rows are the new file's only.
   await dropAsset(
     window.getByRole('heading', { name: 'Streams' }),

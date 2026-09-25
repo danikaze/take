@@ -210,7 +210,7 @@ subtitle synchronization (global delay, per-line time/duration edits).
      it back to an attachment. Reproducible: `npm run assets:multitrack`
      (`scripts/generate-multitrack-asset.sh`, local ffmpeg). Every asset's
      ffprobe JSON is captured into `tests/fixtures/ffprobe/` by
-     `npm run fixtures:probe`, next to handcrafted cases. Reused by `tests/e2e/video-playback.spec.ts`
+     `npm run fixtures:capture`, next to handcrafted cases. Reused by `tests/e2e/video-playback.spec.ts`
      (one full transport-control run on the h264 fixture, plus one
      decode-only smoke test per fixture — dropping each and polling the
      element's `duration`/`videoWidth`, since a codec it can't decode simply
@@ -1025,8 +1025,49 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
      the multitrack asset's rows (skipped without ffprobe), the
      ffprobe-unavailable skeleton (any machine), the disabled Extract on the
      demo's PGS row (any machine). Two older assertions that a real file
-     lists NO streams went with this. The cue reads (`readSubtitles`) are
-     the next slice; cues stay empty for real files until then.
+     lists NO streams went with this. **SECOND SLICE ✅ — `media.readSubtitles(path, streamIndex)` (landed
+     2026-09-25).** Layer A's `readSubtitleStream({ ffmpeg }, path, index,
+{ signal })` runs `ffmpeg -v error -i <path> -map 0:<index> -f srt
+pipe:1` — ffmpeg converts whatever TEXT codec the track has (`subrip`,
+     `ass`, `mov_text`, …) to SRT on stdout — and the pure `parseSrt` maps
+     it to `SubtitleCue[]` (tolerant of a BOM, CRLF, missing numbers,
+     position hints, `.` fractions; a block without a timing line is
+     skipped). Same query rules as the probe: the file's `AbortController`
+     cancels it, `cancelled` for a path no longer open, the result union
+     reuses `MediaQueryError` (`MediaProbeError` was renamed to it — one
+     error type for every media query; layer A's counterpart is
+     `QueryError` + `classifyQueryFailure`, shared by both queries). A
+     bitmap stream makes ffmpeg exit non-zero → `unreadable`; the renderer
+     never asks for one (`isEditableSubtitle` gates). 10-minute
+     `READ_SUBTITLES_TIMEOUT`: each read demuxes the WHOLE container, and
+     the file's controller is the real cancel. **Eager but SERIAL:** right
+     after the probe applies, `readSubtitleStreams` (`state/workspace.ts`)
+     reads every text stream one after another — parallel passes over one
+     big file would thrash the disk; after the first pass the OS page cache
+     serves the rest — filling `cuesByStream`, the row's `cueCount` and
+     `LoadedMedia.subtitleReads` (per-stream loading / ready / failed) under
+     the same generation check. Selecting a text stream enters the editor
+     even while its read runs; `PanelSubtitle` shows "Reading cues…" or the
+     failure copy in place of the table (`loading`/`readError` props,
+     `useSubtitleEditing().readState`). **Inline tags: displayed formatted,
+     edited raw (owner decision).** Cue text keeps the SRT tags ffmpeg
+     emits (`<i>`, `<b>`, `<u>`, `<font color>` — and the `{\…}` blocks an
+     ASS conversion leaves); `parseSubtitleMarkup`/`stripSubtitleMarkup`
+     (`@shared/utils/subtitle-markup`, unit-tested) turn text into styled
+     runs, and `ui/subtitle-text` renders them (`<em>`, `<strong>`, `<u>`,
+     a colored span; unknown tags and override blocks dropped) everywhere
+     text is DISPLAYED — the cue table, the timeline blocks, the preview
+     overlay — while the editor strip's textarea shows the raw text so the
+     tags can be edited, and search matches the stripped text. Fixtures:
+     `tests/fixtures/srt/<asset>.<index>.srt`, what ffmpeg wrote for each
+     text track, captured by the same `npm run fixtures:capture` (the
+     script grew from `capture-probe-fixtures.mjs` into
+     `capture-fixtures.mjs`); the multitrack asset's last English cue is
+     `<i>Run!</i>` so the tag path is exercised end to end — the e2e expects
+     `3 cues` on the row, the italic cue rendered as `<em>` in the table
+     and the raw `<i>Run!</i>` in the textarea. Next: the `+ Add` file's
+     own read (`fs.readFile` + `parseSrt`, encoding detection) with the
+     real picker, and the Subtitles/Timeline skeletons of 4.6.
    - 5.7 ✅ **Types graduated to `src/shared` — as TOPIC folders, not into the
      API contract files.** `renderer/shared/media` → `src/shared/media/`
      (`FileDescriptor`, `StreamDescriptor` + variants, `SubtitleCue`, …) and
@@ -1257,7 +1298,7 @@ is actually validated against.
 | `npm run build`                                   | typecheck + `electron-vite build` → `out/`                                     |
 | `npm run build:mac` / `build:win` / `build:linux` | build + package distributables → `dist/`                                       |
 | `npm run icon:render`                             | Re-render `resources/icon.png` from `app-icon.svg` (runs inside Electron)      |
-| `npm run fixtures:probe`                          | Re-capture `tests/fixtures/ffprobe/*.json` from `tests/assets` (local ffprobe) |
+| `npm run fixtures:capture`                        | Re-capture `tests/fixtures/ffprobe/*.json` from `tests/assets` (local ffprobe) |
 | `npm run assets:multitrack`                       | Regenerate `tests/assets/sample-multitrack.mkv` (local ffmpeg)                 |
 
 Packaging note: each platform build should run on its native OS (or CI matrix). Cross-building
@@ -1403,7 +1444,9 @@ src/
               the domain DATA types (media/ also holds `MediaInfo` — what
               the probe returns — and the subtitle codec table,
               `subtitleCodecKind`/`isEditableSubtitle`: the ONE editability
-              rule for the renderer's affordances and main's cue reads)
+              rule for the renderer's affordances and main's cue reads;
+              utils/subtitle-markup = the SRT inline-tag parser behind
+              ui/subtitle-text and the cue search)
               (FileDescriptor, StreamDescriptor, SubtitleCue; Job, JobOf<T>,
               JobInputs/JobSpecs/JobResults, JobProgress, JobError,
               STRUCTURAL_JOB_TYPES) as topic folders, deliberately OUTSIDE
@@ -1418,11 +1461,13 @@ tests/
               `#!/bin/sh` stand-ins for ffmpeg (POSIX-only, those tests skip
               on Windows); later the ffmpeg parsers/arg builders against
               tests/fixtures)
-  fixtures/   Captured tool output committed for the unit tests: ffprobe/ =
-              the ffprobe JSON of every tests/assets media file, captured
-              byte-identical by `npm run fixtures:probe` (prettier-ignored)
+  fixtures/   Captured tool output committed for the unit tests, written
+              byte-identical by `npm run fixtures:capture` (prettier-ignored):
+              ffprobe/ = the ffprobe JSON of every tests/assets media file,
               plus handcrafted cases (bitmap subtitles, a font, a data
-              stream); `-progress` blocks arrive with the operations
+              stream); srt/ = the SRT ffmpeg writes for each text subtitle
+              track of those assets; `-progress` blocks arrive with the
+              operations
   e2e/        Playwright Electron — drives the built app in out/; every launch
               gets an isolated user-data dir (launch.ts) since settings persist
               on disk; drops carry real-path Files (drop.ts) and the native OS
@@ -1438,7 +1483,7 @@ resources/    Runtime assets the main process imports (`?asset`) — today only
               icon.png, the rendered OS icon (see "App identity & build info")
 scripts/      Maintenance scripts behind npm scripts — render-app-icon.mjs
               (`npm run icon:render`, runs inside Electron),
-              capture-probe-fixtures.mjs (`npm run fixtures:probe`) and
+              capture-probe-fixtures.mjs (`npm run fixtures:capture`) and
               generate-multitrack-asset.sh (`npm run assets:multitrack`) —
               the last two need a LOCAL ffprobe/ffmpeg (dev tools, never app
               dependencies)
@@ -1646,7 +1691,9 @@ src/renderer/
              badge, stepper, filter-chip, volume-bar, time-bar, empty-state, spinner,
              file-info (file name + details formatted from a structured FileDescriptor
              — THE way files are labeled anywhere in the app; extend the descriptor,
-             never pass preformatted detail strings)
+             never pass preformatted detail strings), subtitle-text (cue text with
+             its SRT inline tags rendered as styling — THE way cue text is displayed;
+             the editor's textarea shows it raw)
     icons/   One component per icon, named SEMANTICALLY by role, never by glyph:
              WorkspaceIcon, JobsIcon (not StopwatchIcon), SettingsIcon, VideoStreamIcon,
              AudioStreamIcon, SubtitleStreamIcon, AddIcon, ExtractIcon, RemoveIcon,

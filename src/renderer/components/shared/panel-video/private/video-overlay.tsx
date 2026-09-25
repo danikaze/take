@@ -1,6 +1,7 @@
 import clsx from 'clsx';
 import type { FC } from 'react';
 
+import { SubtitleText } from '@renderer/components/ui/subtitle-text';
 import { usePlaybackPosition } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import type { SubtitleCue } from '@shared/media';
@@ -41,10 +42,10 @@ export const VideoOverlay: FC<VideoOverlayProps> = ({
     <span
       className={clsx(
         'absolute bottom-4 left-1/2 max-w-[85%] -translate-x-1/2 rounded',
-        'bg-ink/80 px-2 py-0.5 text-center text-sm text-panel'
+        'bg-ink/80 px-2 py-0.5 text-center text-sm whitespace-pre-line text-panel'
       )}
     >
-      {text}
+      <SubtitleText text={text} />
     </span>
   );
 };

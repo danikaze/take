@@ -6,6 +6,7 @@ import {
   getPathForFile,
   openMediaFile,
   probeMediaFile,
+  readMediaSubtitles,
   showOpenMediaDialog,
 } from '@renderer/api';
 import { playbackPositionAt } from '@renderer/shared/playback';
@@ -14,8 +15,9 @@ import { mediaUrl, SETTING_DEFAULTS } from '@shared/api';
 import type {
   LayoutPreset,
   MediaOpenError,
-  MediaProbeError,
   MediaProbeResult,
+  MediaQueryError,
+  MediaSubtitlesResult,
 } from '@shared/api';
 import { ACTIVE_JOB_STATUSES, isStructuralJob } from '@shared/jobs';
 import type { AddStreamJob, Job, RemoveStreamJob } from '@shared/jobs';
@@ -78,7 +80,29 @@ export type MediaProbeState =
       /** Discriminant. */
       status: 'failed';
       /** Why the probe failed (never `cancelled` — a cancelled probe leaves no trace). */
-      error: MediaProbeError;
+      error: MediaQueryError;
+    };
+
+/**
+ * Where one text subtitle stream's cue read stands (see
+ * {@link LoadedMedia.subtitleReads}): running (the Subtitles panel shows
+ * its loading state for that stream), done (its cues are in
+ * `cuesByStream`), or failed with the reason the panel shows.
+ */
+export type SubtitleReadState =
+  | {
+      /** Discriminant. */
+      status: 'loading';
+    }
+  | {
+      /** Discriminant. */
+      status: 'ready';
+    }
+  | {
+      /** Discriminant. */
+      status: 'failed';
+      /** Why the read failed (never `cancelled` — a cancelled read leaves no trace). */
+      error: MediaQueryError;
     };
 
 /**
@@ -96,10 +120,23 @@ export type LoadedMedia = {
   file: FileDescriptor;
   /** Its streams, in container order — empty until the probe answers. */
   streams: readonly StreamDescriptor[];
-  /** Parsed cues per subtitle-stream index. */
+  /**
+   * Parsed cues per subtitle-stream index — text RAW, inline tags kept
+   * (displayed formatted through `ui/subtitle-text`, edited as is). A
+   * text stream's entry appears when its read answers (see
+   * {@link subtitleReads}); bitmap streams never get one.
+   */
   cuesByStream: ReadonlyMap<number, readonly SubtitleCue[]>;
   /** Where the probe stands (see {@link MediaProbeState}). */
   probe: MediaProbeState;
+  /**
+   * Per text subtitle stream, where its cue read stands (see
+   * {@link SubtitleReadState}) — every text stream gets an entry the moment
+   * the probe answers, and the reads run one after another (each walks the
+   * whole container; the first pulls it through the OS cache for the
+   * rest). Empty for the demo, whose cues are fixtures.
+   */
+  subtitleReads: ReadonlyMap<number, SubtitleReadState>;
   /**
    * The duration PLAYBACK runs on — the `<video>` element's own, once its
    * `loadedmetadata` reported it ({@link reportVideoMetadata}). Playback
@@ -646,6 +683,7 @@ async function loadDemoMedia(): Promise<void> {
       streams: MOCK_STREAMS,
       cuesByStream: MOCK_CUES_BY_STREAM,
       probe: { status: 'ready' },
+      subtitleReads: new Map(),
     },
     videoUrl,
     true
@@ -693,6 +731,7 @@ async function loadMediaPath(path: string): Promise<void> {
       streams: [],
       cuesByStream: new Map(),
       probe: { status: 'loading' },
+      subtitleReads: new Map(),
     },
     mediaUrl(path)
   );
@@ -700,6 +739,8 @@ async function loadMediaPath(path: string): Promise<void> {
   const probed = await probeMediaFile(path);
   if (generation !== loadGeneration) return;
   applyProbe(probed);
+  if (!probed.ok) return;
+  await readSubtitleStreams(path, probed.info.streams, generation);
 }
 
 /**
@@ -728,8 +769,74 @@ function applyProbe(result: MediaProbeResult): void {
     file: { ...media.file, ...file },
     streams,
     probe: { status: 'ready' },
+    subtitleReads: new Map(
+      streams
+        .filter(isEditableSubtitle)
+        .map((stream) => [stream.index, { status: 'loading' as const }])
+    ),
   });
   store.set(selectedAudioIndexAtom, defaultAudioIndex(streams));
+}
+
+/**
+ * Reads every text subtitle stream's cues (`media.readSubtitles`, roadmap
+ * 5.6) ONE AFTER ANOTHER — each read makes ffmpeg walk the whole container,
+ * and serial passes let the OS page cache serve the second one on; five
+ * parallel passes would thrash the disk — filling `cuesByStream`, the
+ * stream's `cueCount` and its {@link SubtitleReadState} as each answers.
+ * Stops silently once the load is superseded (the generation moved on:
+ * main already aborted the read in flight).
+ *
+ * @param path - The loaded file's path.
+ * @param streams - Its probed streams.
+ * @param generation - The load's {@link loadGeneration}, to notice supersession.
+ */
+async function readSubtitleStreams(
+  path: string,
+  streams: readonly StreamDescriptor[],
+  generation: number
+): Promise<void> {
+  for (const stream of streams.filter(isEditableSubtitle)) {
+    const result = await readMediaSubtitles(path, stream.index);
+    if (generation !== loadGeneration) return;
+    applySubtitleRead(stream.index, result);
+  }
+}
+
+/**
+ * Records one stream's cue read: its cues, the row's cue count and the
+ * `ready` state — or the failure for the Subtitles panel. `cancelled`
+ * leaves no trace (the file is already gone from the workspace).
+ *
+ * @param streamIndex - The stream's container index.
+ * @param result - The answer of `media.readSubtitles` for the LOADED file.
+ */
+function applySubtitleRead(
+  streamIndex: number,
+  result: MediaSubtitlesResult
+): void {
+  const media = store.get(loadedMediaAtom);
+  if (!media) return;
+  const subtitleReads = new Map(media.subtitleReads);
+  if (!result.ok) {
+    if (result.error.kind === 'cancelled') return;
+    subtitleReads.set(streamIndex, { status: 'failed', error: result.error });
+    store.set(loadedMediaAtom, { ...media, subtitleReads });
+    return;
+  }
+  subtitleReads.set(streamIndex, { status: 'ready' });
+  const cuesByStream = new Map(media.cuesByStream);
+  cuesByStream.set(streamIndex, result.cues);
+  store.set(loadedMediaAtom, {
+    ...media,
+    streams: media.streams.map((stream) =>
+      stream.index === streamIndex && stream.type === 'subtitle'
+        ? { ...stream, cueCount: result.cues.length }
+        : stream
+    ),
+    cuesByStream,
+    subtitleReads,
+  });
 }
 
 /**
@@ -932,8 +1039,10 @@ export function dismissMediaOpenFailure(): void {
  * (so navigating the timeline shows the cue under the playhead — the
  * overlay select can still be pointed elsewhere afterwards), and — from the
  * streams-only layout — switches to the layout that shows the editor
- * (wireframe behavior). A bitmap subtitle stream has nothing to edit: it
- * selects like any other row, and that is all.
+ * (wireframe behavior) — a text stream whose cues are still being read
+ * enters the editor too, which shows its loading state until they land. A
+ * bitmap subtitle stream has nothing to edit: it selects like any other
+ * row, and that is all.
  *
  * @param index - The stream's container index.
  */
@@ -941,14 +1050,7 @@ export function selectStream(index: number): void {
   store.set(selectedStreamIndexAtom, index);
   const media = store.get(loadedMediaAtom);
   const stream = media?.streams.find((entry) => entry.index === index);
-  if (
-    !media ||
-    !stream ||
-    !isEditableSubtitle(stream) ||
-    !media.cuesByStream.has(index)
-  ) {
-    return;
-  }
+  if (!media || !stream || !isEditableSubtitle(stream)) return;
   store.set(editedSubtitleIndexAtom, index);
   store.set(overlaySubtitleIndexAtom, index);
   if (store.get(layoutPresetAtom) === 'streams') {

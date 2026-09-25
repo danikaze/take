@@ -4,10 +4,13 @@ import { CueTable } from '@renderer/components/shared/cue-table';
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
 import { Input } from '@renderer/components/ui/input';
+import { Spinner } from '@renderer/components/ui/spinner';
 import { Tooltip } from '@renderer/components/ui/tooltip';
+import type { MediaQueryErrorKind } from '@shared/api';
 import type { SubtitleCue, SubtitleStreamDescriptor } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 import { formatCodec } from '@shared/utils/format';
+import { stripSubtitleMarkup } from '@shared/utils/subtitle-markup';
 
 import { SubtitleDetails } from './subtitle-details';
 
@@ -18,8 +21,12 @@ const OFFSET_STEP: Milliseconds = 100;
 export type PanelSubtitleProps = {
   /** The subtitle stream being edited, summarized next to the title. */
   stream?: SubtitleStreamDescriptor;
-  /** The stream's cues, in file order. */
+  /** The stream's cues, in file order (text raw — the table renders it formatted). */
   cues: readonly SubtitleCue[];
+  /** The stream's cues are still being read: the body shows a loading state instead of the table. */
+  loading?: boolean;
+  /** The cue read failed: the body shows the reason instead of the table. */
+  readError?: MediaQueryErrorKind;
   /** Index (into `cues`) of the selected cue, if any. */
   selectedIndex?: number;
   /** Text filter applied to the cue list (kept by the caller). */
@@ -40,11 +47,24 @@ export type PanelSubtitleProps = {
   onSaveAsStream?: () => void;
 };
 
+/** The failure copy per query error kind. */
+const READ_FAILURE_COPY: Record<MediaQueryErrorKind, string> = {
+  'binary-unavailable': "ffmpeg is not available, so the cues can't be read.",
+  'not-found': 'The file could not be found anymore.',
+  'unreadable': 'The cues of this stream could not be read.',
+  'timeout': 'Reading this stream took too long.',
+  'cancelled': 'Reading this stream was cancelled.',
+};
+
 /**
  * The Subtitles panel of the Workspace screen: searchable cue table (the
  * scrolling part), global offset nudges, export/save actions, and the
  * always-visible editor strip pinned below the table — the selected cue's
  * text, start, end, and duration, all editable (see `SubtitleDetails`).
+ * While the stream's cues are still being read the table gives way to a
+ * loading state, and to the reason when the read failed. Search matches
+ * the cue text with its inline tags stripped, so `i` doesn't hit every
+ * `<i>`.
  *
  * @param props - {@link PanelSubtitleProps}.
  * @returns The rendered panel.
@@ -52,6 +72,8 @@ export type PanelSubtitleProps = {
 export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   stream,
   cues,
+  loading,
+  readError,
   selectedIndex,
   search = '',
   warnOverlaps,
@@ -65,7 +87,10 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   const query = search.trim().toLowerCase();
   const visibleItems = cues
     .map((cue, index) => ({ index, cue }))
-    .filter(({ cue }) => !query || cue.text.toLowerCase().includes(query));
+    .filter(
+      ({ cue }) =>
+        !query || stripSubtitleMarkup(cue.text).toLowerCase().includes(query)
+    );
 
   const selectedCue =
     selectedIndex !== undefined ? cues[selectedIndex] : undefined;
@@ -115,12 +140,23 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
         </>
       }
     >
-      <CueTable
-        items={visibleItems}
-        warnOverlaps={warnOverlaps}
-        selectedIndex={selectedIndex}
-        onSelectCue={(index) => onSelectCue?.(index)}
-      />
+      {loading ? (
+        <p className="flex items-center gap-2 px-3 py-4 text-xs text-ink-soft">
+          <Spinner size={14} />
+          Reading cues…
+        </p>
+      ) : readError ? (
+        <p className="px-3 py-4 text-xs text-ink-soft">
+          {READ_FAILURE_COPY[readError]}
+        </p>
+      ) : (
+        <CueTable
+          items={visibleItems}
+          warnOverlaps={warnOverlaps}
+          selectedIndex={selectedIndex}
+          onSelectCue={(index) => onSelectCue?.(index)}
+        />
+      )}
       <SubtitleDetails
         key={selectedIndex}
         cue={selectedCue}

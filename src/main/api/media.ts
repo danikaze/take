@@ -5,15 +5,17 @@ import { Readable } from 'node:stream';
 
 import { protocol } from 'electron';
 
-import { isFfmpegError, probeMedia } from '@main/ffmpeg';
-import type { ProbeMediaError } from '@main/ffmpeg';
+import { isFfmpegError, probeMedia, readSubtitleStream } from '@main/ffmpeg';
+import type { QueryError } from '@main/ffmpeg';
+import type { BinaryName } from '@shared/api';
 import { MEDIA_URL_SCHEME, mediaUrlPath } from '@shared/api';
 import type {
   AppApi,
   MediaOpenErrorKind,
   MediaOpenResult,
-  MediaProbeError,
   MediaProbeResult,
+  MediaQueryError,
+  MediaSubtitlesResult,
 } from '@shared/api';
 import { parseByteRange } from '@shared/utils/byte-range';
 import { fileBaseName } from '@shared/utils/file-path';
@@ -119,57 +121,111 @@ export const mediaHandlers: AppApi['media'] = {
 
   async probe(path) {
     assertMediaPath(path);
-    if (path !== openPath || !openQueries) {
-      return cancelledProbe(path);
-    }
-    const { signal } = openQueries;
-    const { ffprobe } = await getBinaryResolver().current();
-    if (ffprobe.path === undefined) {
-      return {
-        ok: false,
-        error: {
-          kind: 'binary-unavailable',
-          message: 'No ffprobe binary resolves (Settings → Advanced)',
-        },
-      };
-    }
+    const query = openQuery(path);
+    if (!query) return cancelledQuery(path);
+    const ffprobe = await resolvedBinary('ffprobe');
+    if (ffprobe === undefined) return binaryUnavailable('ffprobe');
     try {
-      const result = await probeMedia({ ffprobe: ffprobe.path }, path, {
-        signal,
-      });
+      const result = await probeMedia({ ffprobe }, path, query);
       if (result.ok) return { ok: true, info: result.value };
       return {
         ok: false,
-        error: await classifyProbeFailure(path, result.error),
+        error: await classifyQueryFailure(path, result.error),
       };
     } catch (error) {
       if (isFfmpegError(error) && error.kind === 'cancelled') {
-        return cancelledProbe(path);
+        return cancelledQuery(path);
+      }
+      throw error;
+    }
+  },
+
+  async readSubtitles(path, streamIndex) {
+    assertMediaPath(path);
+    assertStreamIndex(streamIndex);
+    const query = openQuery(path);
+    if (!query) return cancelledQuery(path);
+    const ffmpeg = await resolvedBinary('ffmpeg');
+    if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
+    try {
+      const result = await readSubtitleStream(
+        { ffmpeg },
+        path,
+        streamIndex,
+        query
+      );
+      if (result.ok) return { ok: true, cues: result.value };
+      return {
+        ok: false,
+        error: await classifyQueryFailure(path, result.error),
+      };
+    } catch (error) {
+      if (isFfmpegError(error) && error.kind === 'cancelled') {
+        return cancelledQuery(path);
       }
       throw error;
     }
   },
 };
 
-/** The `cancelled` probe result: the file was closed or replaced. */
-function cancelledProbe(path: string): MediaProbeResult {
+/** IPC arguments are untrusted: a stream index is a non-negative integer. */
+function assertStreamIndex(index: unknown): asserts index is number {
+  if (!Number.isInteger(index) || (index as number) < 0) {
+    throw new Error(`Invalid stream index: ${JSON.stringify(index)}`);
+  }
+}
+
+/**
+ * The cancellation scope of a query about `path`: the open file's signal —
+ * or `undefined` when `path` isn't the open file (any more), which the
+ * query answers as `cancelled`.
+ */
+function openQuery(path: string): { signal: AbortSignal } | undefined {
+  if (path !== openPath || !openQueries) return undefined;
+  return { signal: openQueries.signal };
+}
+
+/** The resolved path of a binary, or `undefined` while none resolves. */
+async function resolvedBinary(name: BinaryName): Promise<string | undefined> {
+  const status = await getBinaryResolver().current();
+  return status[name].path !== undefined && status[name].version !== undefined
+    ? status[name].path
+    : undefined;
+}
+
+/** The `cancelled` query result: the file was closed or replaced. */
+function cancelledQuery(path: string): { ok: false; error: MediaQueryError } {
   return {
     ok: false,
     error: { kind: 'cancelled', message: `${path} is no longer the open file` },
   };
 }
 
+/** The `binary-unavailable` query result. */
+function binaryUnavailable(name: BinaryName): {
+  ok: false;
+  error: MediaQueryError;
+} {
+  return {
+    ok: false,
+    error: {
+      kind: 'binary-unavailable',
+      message: `No ${name} binary resolves (Settings → Advanced)`,
+    },
+  };
+}
+
 /**
- * Maps a layer A probe failure onto the contract's kinds. A `failed` run is
- * `not-found` when the file itself is gone (ffprobe's own message says so
+ * Maps a layer A query failure onto the contract's kinds. A `failed` run is
+ * `not-found` when the file itself is gone (the tool's own message says so
  * too, but `stat` is authoritative), else `unreadable`; a missing or
- * non-runnable ffprobe is `binary-unavailable` (the configured path rotted
+ * non-runnable binary is `binary-unavailable` (the configured path rotted
  * since the resolver probed it).
  */
-async function classifyProbeFailure(
+async function classifyQueryFailure(
   path: string,
-  error: ProbeMediaError
-): Promise<MediaProbeError> {
+  error: QueryError
+): Promise<MediaQueryError> {
   switch (error.kind) {
     case 'binary-missing':
     case 'not-executable':
@@ -190,6 +246,10 @@ async function classifyProbeFailure(
       return error.kind satisfies never;
   }
 }
+
+// `MediaProbeResult`/`MediaSubtitlesResult` type the handlers above through
+// `AppApi['media']`; named here so the helpers' return types read the same.
+export type { MediaProbeResult, MediaSubtitlesResult };
 
 /**
  * Registers `take-media://` as a privileged scheme — MUST run before

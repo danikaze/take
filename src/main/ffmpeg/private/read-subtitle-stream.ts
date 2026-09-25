@@ -1,0 +1,95 @@
+import type { BinaryPaths } from '@shared/api';
+import type { SubtitleCue } from '@shared/media';
+import type { Milliseconds } from '@shared/types';
+
+import { isFfmpegError } from './ffmpeg-error';
+import { parseSrt } from './parse-srt';
+import { classifyQueryFailure } from './query-error';
+import type { QueryError } from './query-error';
+import { spawnBinary } from './spawn-binary';
+
+/** Result of {@link readSubtitleStream}. */
+export type ReadSubtitlesResult =
+  | {
+      /** Discriminant. */
+      ok: true;
+      /** The stream's cues, in file order. */
+      value: SubtitleCue[];
+    }
+  | {
+      /** Discriminant. */
+      ok: false;
+      /** Why the stream could not be read. */
+      error: QueryError;
+    };
+
+/** Options of {@link readSubtitleStream}. */
+export type ReadSubtitleStreamOptions = {
+  /** Aborting kills ffmpeg and rethrows the runner's `cancelled` error. */
+  signal?: AbortSignal;
+};
+
+/**
+ * Time budget of a subtitle read. ffmpeg demuxes the WHOLE container to
+ * collect one stream's packets, so a long file on a slow disk takes a
+ * while; the file's own controller cancels a read that no longer matters,
+ * and this only catches a run that never ends.
+ */
+export const READ_SUBTITLES_TIMEOUT: Milliseconds = 10 * 60_000;
+
+/**
+ * Reads one TEXT subtitle stream as cues (roadmap 5.6): `ffmpeg -map 0:N
+ * -f srt pipe:1` converts whatever text codec the stream has (`subrip`,
+ * `ass`, `mov_text`, …) into SRT on stdout, parsed by `parseSrt`. Cue text
+ * keeps the inline tags the conversion emits (`<i>`, `<b>`, …). A bitmap
+ * stream makes ffmpeg exit non-zero — callers gate on `subtitleCodecKind`
+ * and never ask. Stateless; expected failures are data; an abort rethrows.
+ *
+ * @param binaries - The resolved ffmpeg path.
+ * @param path - Absolute path of the media file.
+ * @param streamIndex - The stream's container index.
+ * @param options - Cancellation.
+ * @returns The cues, or the classified failure.
+ * @example
+ * ```ts
+ * const result = await readSubtitleStream({ ffmpeg }, '/media/sample.mkv', 3, { signal });
+ * if (result.ok) console.log(result.value.length, 'cues');
+ * ```
+ */
+export async function readSubtitleStream(
+  binaries: Pick<BinaryPaths, 'ffmpeg'>,
+  path: string,
+  streamIndex: number,
+  { signal }: ReadSubtitleStreamOptions = {}
+): Promise<ReadSubtitlesResult> {
+  const stdout: string[] = [];
+  try {
+    await spawnBinary(
+      binaries.ffmpeg,
+      [
+        '-v',
+        'error',
+        '-i',
+        path,
+        '-map',
+        `0:${streamIndex}`,
+        '-f',
+        'srt',
+        'pipe:1',
+      ],
+      {
+        signal,
+        timeout: READ_SUBTITLES_TIMEOUT,
+        onStdout: (line) => {
+          stdout.push(line);
+        },
+      }
+    );
+  } catch (error) {
+    if (!isFfmpegError(error) || error.kind === 'cancelled') {
+      throw error;
+    }
+    return { ok: false, error: classifyQueryFailure(error) };
+  }
+  return { ok: true, value: parseSrt(stdout.join('\n')) };
+}

@@ -17,3 +17,7 @@ export const closeMediaFile: AppApi['media']['close'] = () =>
   bridge().media.close();
 export const probeMediaFile: AppApi['media']['probe'] = (path) =>
   bridge().media.probe(path);
+export const readMediaSubtitles: AppApi['media']['readSubtitles'] = (
+  path,
+  streamIndex
+) => bridge().media.readSubtitles(path, streamIndex);

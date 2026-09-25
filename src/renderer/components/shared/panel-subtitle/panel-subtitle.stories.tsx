@@ -92,3 +92,13 @@ export const NothingSelected: Story = {
     </div>
   ),
 };
+
+/** The stream's cues are still being read (right after a real file opens). */
+export const ReadingCues: Story = {
+  args: { stream: STREAM, cues: [], loading: true },
+};
+
+/** The cue read failed. */
+export const ReadFailed: Story = {
+  args: { stream: STREAM, cues: [], readError: 'unreadable' },
+};

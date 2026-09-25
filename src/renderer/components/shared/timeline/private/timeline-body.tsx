@@ -2,6 +2,7 @@ import { clsx } from 'clsx';
 import { useEffect, useRef, useState } from 'react';
 import type { FC, PointerEvent } from 'react';
 
+import { SubtitleText } from '@renderer/components/ui/subtitle-text';
 import { usePlaybackPosition } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import type { SubtitleCue } from '@shared/media';
@@ -418,7 +419,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
               {/* min-w-0 lets the flex item shrink so long text WRAPS
                   (pre-line: the cue's own line breaks render too) instead
                   of overflowing on one line */}
-              <span className="min-w-0">{cue.text}</span>
+              <SubtitleText text={cue.text} className="min-w-0" />
               {onChangeCue && (
                 <>
                   <span

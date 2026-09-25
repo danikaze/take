@@ -32,5 +32,10 @@ export {
   runAllJobs,
   runJob,
 } from './private/jobs';
-export { closeMediaFile, openMediaFile, probeMediaFile } from './private/media';
+export {
+  closeMediaFile,
+  openMediaFile,
+  probeMediaFile,
+  readMediaSubtitles,
+} from './private/media';
 export { getAllSettings, setSetting } from './private/settings';

@@ -14,7 +14,7 @@ import {
 } from '@renderer/components/ui/icons';
 import { Spinner } from '@renderer/components/ui/spinner';
 import { Tooltip } from '@renderer/components/ui/tooltip';
-import type { MediaProbeErrorKind } from '@shared/api';
+import type { MediaQueryErrorKind } from '@shared/api';
 import type { StreamDescriptor, StreamStagedState } from '@shared/media';
 
 /**
@@ -47,7 +47,7 @@ export type PanelStreamsProps = {
    * `binary-unavailable` it also offers the "Set up ffmpeg" action when
    * `onSetUpFfmpeg` is given.
    */
-  probeError?: MediaProbeErrorKind;
+  probeError?: MediaQueryErrorKind;
   /** Called by the "Set up ffmpeg" action (opens Settings → Advanced); omitted = no button. */
   onSetUpFfmpeg?: () => void;
   /** Index of the selected stream (highlighted row), if any. */
@@ -98,7 +98,7 @@ const TYPE_FILTERS = [
 /** Props for {@link ProbeFailure}. */
 type ProbeFailureProps = {
   /** Why the probe failed. */
-  kind: MediaProbeErrorKind;
+  kind: MediaQueryErrorKind;
   /** The "Set up ffmpeg" action, for `binary-unavailable`. */
   onSetUpFfmpeg?: () => void;
 };
@@ -131,7 +131,7 @@ const ProbeFailure: FC<ProbeFailureProps> = ({ kind, onSetUpFfmpeg }) => {
 };
 
 /** The failure copy per probe error kind (`binary-unavailable` renders its own). */
-const PROBE_FAILURE_COPY: Record<MediaProbeErrorKind, string> = {
+const PROBE_FAILURE_COPY: Record<MediaQueryErrorKind, string> = {
   'binary-unavailable': '',
   'not-found': 'The file could not be found anymore.',
   'unreadable': 'This file could not be analyzed.',

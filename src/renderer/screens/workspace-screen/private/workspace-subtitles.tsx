@@ -6,8 +6,8 @@ import { useSubtitleEditing } from '@renderer/state/subtitle-editing';
 
 /**
  * The Subtitles panel, wired: `PanelSubtitle` fed by the subtitle-editing
- * state (edited stream + cues, search, selection) and the "warn on
- * overlapping cues" setting. Cue edits — text and per-cue times, from the
+ * state (edited stream + cues, the cue read's state — loading/failed —,
+ * search, selection) and the "warn on overlapping cues" setting. Cue edits — text and per-cue times, from the
  * panel's details strip — land in the edit overlay through `changeCue`.
  *
  * @returns The wired Subtitles panel.
@@ -20,6 +20,12 @@ export const WorkspaceSubtitles: FC = () => {
     <PanelSubtitle
       stream={editing.stream}
       cues={editing.cues}
+      loading={editing.readState?.status === 'loading'}
+      readError={
+        editing.readState?.status === 'failed'
+          ? editing.readState.error.kind
+          : undefined
+      }
       selectedIndex={editing.selectedIndex}
       search={editing.search}
       warnOverlaps={warnOverlaps}

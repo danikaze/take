@@ -1,0 +1,53 @@
+import type { FC, ReactNode } from 'react';
+
+import { parseSubtitleMarkup } from '@shared/utils/subtitle-markup';
+import type { SubtitleTextRun } from '@shared/utils/subtitle-markup';
+
+/** Props for {@link SubtitleText}. */
+export type SubtitleTextProps = {
+  /** The cue's RAW text, tags included. */
+  text: string;
+  /** Extra classes for the wrapping span. */
+  className?: string;
+};
+
+/** One run, wrapped in the elements its styles call for. */
+function renderRun(run: SubtitleTextRun, key: number): ReactNode {
+  let node: ReactNode = run.text;
+  if (run.italic) {
+    node = <em>{node}</em>;
+  }
+  if (run.bold) {
+    node = <strong>{node}</strong>;
+  }
+  if (run.underline) {
+    node = <u>{node}</u>;
+  }
+  if (run.color !== undefined) {
+    node = <span style={{ color: run.color }}>{node}</span>;
+  }
+  return <span key={key}>{node}</span>;
+}
+
+/**
+ * Cue text as the viewer sees it: SRT's inline tags (`<i>`, `<b>`, `<u>`,
+ * `<font color>`) rendered as styling, unknown tags and ASS override
+ * blocks dropped — see `parseSubtitleMarkup`. THE way cue text is
+ * displayed (timeline blocks, cue table, preview overlay); the editor's
+ * textarea deliberately shows the raw text instead, so the tags can be
+ * edited.
+ *
+ * @param props - {@link SubtitleTextProps}.
+ * @returns The rendered span.
+ * @example
+ * ```tsx
+ * <SubtitleText text="Run <i>now</i>!" />
+ * ```
+ */
+export const SubtitleText: FC<SubtitleTextProps> = ({ text, className }) => {
+  return (
+    <span className={className}>
+      {parseSubtitleMarkup(text).map((run, index) => renderRun(run, index))}
+    </span>
+  );
+};

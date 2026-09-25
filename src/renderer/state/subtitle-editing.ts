@@ -28,6 +28,7 @@ import {
   playbackClockAtom,
   seek,
 } from './workspace';
+import type { SubtitleReadState } from './workspace';
 
 /**
  * Subtitle-editing state: which stream the editor targets, the cue-edit
@@ -69,6 +70,18 @@ const editedStreamAtom = atom<SubtitleStreamDescriptor | undefined>((get) => {
     (entry) => entry.index === index
   );
   return stream?.type === 'subtitle' ? stream : undefined;
+});
+
+/**
+ * Where the edited stream's cue read stands (see `SubtitleReadState` in
+ * `workspace.ts`) — `undefined` with no target, and for the demo, whose
+ * cues are fixtures rather than read.
+ */
+const editedReadStateAtom = atom<SubtitleReadState | undefined>((get) => {
+  const index = get(editedSubtitleIndexAtom);
+  return index === undefined
+    ? undefined
+    : get(loadedMediaAtom)?.subtitleReads.get(index);
 });
 
 /** The edited stream's cues, as edited (empty with no target). */
@@ -240,6 +253,12 @@ export type SubtitleEditing = {
   stream: SubtitleStreamDescriptor | undefined;
   /** Its cues, as edited (overlay applied), in file order. */
   cues: readonly SubtitleCue[];
+  /**
+   * Where the stream's cue read stands — `loading` while ffmpeg still
+   * reads it, `failed` with the reason; `undefined` when nothing is being
+   * read (no target, or the demo's fixture cues).
+   */
+  readState: SubtitleReadState | undefined;
   /** The cue table's text filter. */
   search: string;
   /** Sets the text filter. */
@@ -271,6 +290,7 @@ export function useSubtitleEditing(): SubtitleEditing {
   return {
     stream: useAtomValue(editedStreamAtom),
     cues: useAtomValue(editedCuesAtom),
+    readState: useAtomValue(editedReadStateAtom),
     search,
     setSearch,
     selectedIndex: useAtomValue(clampedSelectedCueAtom),
