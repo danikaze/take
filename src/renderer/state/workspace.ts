@@ -5,14 +5,21 @@ import {
   closeMediaFile,
   getPathForFile,
   openMediaFile,
+  probeMediaFile,
   showOpenMediaDialog,
 } from '@renderer/api';
 import { playbackPositionAt } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import { mediaUrl, SETTING_DEFAULTS } from '@shared/api';
-import type { LayoutPreset, MediaOpenError } from '@shared/api';
+import type {
+  LayoutPreset,
+  MediaOpenError,
+  MediaProbeError,
+  MediaProbeResult,
+} from '@shared/api';
 import { ACTIVE_JOB_STATUSES, isStructuralJob } from '@shared/jobs';
 import type { AddStreamJob, Job, RemoveStreamJob } from '@shared/jobs';
+import { isEditableSubtitle, subtitleCodecKind } from '@shared/media';
 import type {
   FileDescriptor,
   StreamDescriptor,
@@ -53,17 +60,57 @@ import { readSetting, writeSetting } from './settings';
  */
 
 /**
- * The loaded media file with everything "ffprobe" reported about it. The
- * pristine snapshot: only loading/closing a file writes it; edits live as
- * overlays (cue edits) or pending jobs (stream changes) until applied.
+ * Where the loaded file's probe stands (see {@link LoadedMedia}): running
+ * (the Streams panel shows its loading state), done, or failed with the
+ * reason the panel shows — `binary-unavailable` also offers the way to
+ * Settings → Advanced (roadmap 4.6's panel skeleton).
+ */
+export type MediaProbeState =
+  | {
+      /** Discriminant. */
+      status: 'loading';
+    }
+  | {
+      /** Discriminant. */
+      status: 'ready';
+    }
+  | {
+      /** Discriminant. */
+      status: 'failed';
+      /** Why the probe failed (never `cancelled` — a cancelled probe leaves no trace). */
+      error: MediaProbeError;
+    };
+
+/**
+ * The loaded media file with everything ffprobe reported about it. The
+ * pristine snapshot: only loading/closing a file writes it — plus the probe
+ * filling the streams in (`media.probe`, roadmap 5.6) and the `<video>`
+ * element reporting its duration; edits live as overlays (cue edits) or
+ * pending jobs (stream changes) until applied.
  */
 export type LoadedMedia = {
-  /** The file itself. */
+  /**
+   * The file itself: `path`/`name`/`size` from `media.open` at once, the
+   * container and duration from the probe once it answers.
+   */
   file: FileDescriptor;
-  /** Its streams, in container order. */
+  /** Its streams, in container order — empty until the probe answers. */
   streams: readonly StreamDescriptor[];
   /** Parsed cues per subtitle-stream index. */
   cuesByStream: ReadonlyMap<number, readonly SubtitleCue[]>;
+  /** Where the probe stands (see {@link MediaProbeState}). */
+  probe: MediaProbeState;
+  /**
+   * The duration PLAYBACK runs on — the `<video>` element's own, once its
+   * `loadedmetadata` reported it ({@link reportVideoMetadata}). Playback
+   * (seek bar, timeline extent, the end-of-media timer) must follow what
+   * Chromium will actually do; `file.duration` is ffprobe's, the
+   * DESCRIPTIVE one (file chip, job progress), and stands in until this
+   * arrives. The two agree almost always; when they differ, each is right
+   * for its own purpose. Absent for the demo file, which runs on its
+   * fictional `file.duration` on purpose (see {@link isDemoVideoAtom}).
+   */
+  playbackDuration?: Milliseconds;
 };
 
 /**
@@ -106,14 +153,22 @@ export type MediaRequest =
     };
 
 /**
- * One row of the Streams panel: a stream plus its staged-change mark.
- * Mirrors `panel-streams`' `PanelStreamsItem` (see {@link StreamFilter}).
+ * One row of the Streams panel: a stream plus its staged-change mark and,
+ * for a stream the app can't extract yet, the reason. Mirrors
+ * `panel-streams`' `PanelStreamsItem` (see {@link StreamFilter}).
  */
 export type WorkspaceStreamItem = {
   /** The stream to list. */
   stream: StreamDescriptor;
   /** Staged (not yet applied) change on this stream, if any. */
   staged?: StreamStagedState;
+  /**
+   * Why the row's extract action is disabled: a subtitle stream that isn't
+   * text (bitmap or unknown codec — `subtitleCodecKind`), which the extract
+   * action can't write until it learns those formats. Mirrors
+   * `stream-list-item`'s `ExtractBlockedReason`.
+   */
+  extractBlocked?: 'not-text-subtitle';
 };
 
 /** Volume percentage a fresh session starts with. */
@@ -306,6 +361,11 @@ const stagedRemovalsAtom = atom<ReadonlyMap<number, string>>((get) => {
   );
 });
 
+/** The loaded file's probe state — `ready` with nothing loaded (see {@link MediaProbeState}). */
+const probeStateAtom = atom<MediaProbeState>(
+  (get) => get(loadedMediaAtom)?.probe ?? { status: 'ready' }
+);
+
 /**
  * The Streams panel's rows: the pristine streams marked with their staged
  * removals, followed by the staged additions — all derived from the loaded
@@ -320,6 +380,10 @@ const workspaceStreamItemsAtom = atom<readonly WorkspaceStreamItem[]>((get) => {
     ...media.streams.map((stream): WorkspaceStreamItem => ({
       stream,
       staged: removals.has(stream.index) ? 'removed' : undefined,
+      extractBlocked:
+        stream.type === 'subtitle' && subtitleCodecKind(stream.codec) !== 'text'
+          ? 'not-text-subtitle'
+          : undefined,
     })),
     ...get(stagedAdditionsAtom).map(({ stream }): WorkspaceStreamItem => ({
       stream,
@@ -348,9 +412,38 @@ const store = getDefaultStore();
 /** One-shot timer pausing playback when the clock reaches the media's end. */
 let playbackEndTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** Duration of the loaded media (0 with no file). */
+/**
+ * Bumped by every {@link resetWorkspace} — a load, a close, the demo. A
+ * load captures it after ITS reset and drops a probe answer that arrives
+ * once it changed: the file was replaced or closed meanwhile (or the same
+ * file was reopened as a deliberate "start over"). Path equality would not
+ * do — the same path can be loaded twice.
+ */
+let loadGeneration = 0;
+
+/**
+ * Bumped whenever main is told to FORGET the open file (a close, the demo
+ * — see {@link performMediaRequest}). A load captures it before `media.open`
+ * and gives up if it changed by the time the open answers: main has already
+ * forgotten the file the open just accepted, so loading it would leave the
+ * two sides disagreeing. A later `open` is deliberately NOT counted — two
+ * opens in flight both proceed, and the later reply wins on both sides.
+ */
+let closeGeneration = 0;
+
+/**
+ * The duration playback runs on: the `<video>` element's once reported,
+ * else ffprobe's (or the demo's fictional one) — see
+ * {@link LoadedMedia.playbackDuration}. 0 with no file.
+ */
+const playbackDurationAtom = atom<Milliseconds>((get) => {
+  const media = get(loadedMediaAtom);
+  return media?.playbackDuration ?? media?.file.duration ?? 0;
+});
+
+/** Duration of the loaded media, for playback (see {@link playbackDurationAtom}). */
 function mediaDuration(): Milliseconds {
-  return store.get(loadedMediaAtom)?.file.duration ?? 0;
+  return store.get(playbackDurationAtom);
 }
 
 /** One frame of the loaded video, for the frame-step transport buttons. */
@@ -496,6 +589,7 @@ function resetWorkspace(
   videoUrl?: string,
   isDemo = false
 ): void {
+  loadGeneration += 1;
   discardStagedJobs();
   setPlaying(false);
   store.set(videoUrlAtom, videoUrl);
@@ -505,14 +599,20 @@ function resetWorkspace(
   store.set(layoutPresetAtom, defaultLayoutPreset());
   store.set(selectedStreamIndexAtom, undefined);
   store.set(playbackClockAtom, { position: 0 });
-  store.set(
-    selectedAudioIndexAtom,
-    media?.streams.find(
-      (stream) => stream.type === 'audio' && stream.flags?.includes('default')
-    )?.index ?? media?.streams.find((stream) => stream.type === 'audio')?.index
-  );
+  store.set(selectedAudioIndexAtom, defaultAudioIndex(media?.streams ?? []));
   store.set(overlaySubtitleIndexAtom, undefined);
   store.set(resetSubtitleEditingAtom);
+}
+
+/** The audio track to play by default: the `default`-flagged one, else the first. */
+function defaultAudioIndex(
+  streams: readonly StreamDescriptor[]
+): number | undefined {
+  return (
+    streams.find(
+      (stream) => stream.type === 'audio' && stream.flags?.includes('default')
+    )?.index ?? streams.find((stream) => stream.type === 'audio')?.index
+  );
 }
 
 /**
@@ -545,6 +645,7 @@ async function loadDemoMedia(): Promise<void> {
       file: MOCK_FILE,
       streams: MOCK_STREAMS,
       cuesByStream: MOCK_CUES_BY_STREAM,
+      probe: { status: 'ready' },
     },
     videoUrl,
     true
@@ -552,50 +653,98 @@ async function loadDemoMedia(): Promise<void> {
 }
 
 /**
- * Loads a real file by its OS path — a drop's (see {@link openDroppedFile}),
- * later the OS open dialog's pick. Main validates and describes it
- * (`media.open`: an existing, readable regular file; its `size`) and from
- * then on streams it — and only it — through the `take-media://` scheme, so
- * the `<video>` element's `src` is set only AFTER main confirmed (a request
- * racing ahead of that would find nothing to serve). No ffprobe runs yet:
- * streams/cues stay empty (the Streams/Subtitles panels simply show nothing
- * until the probe lands with roadmap 5.6), while play/pause, seek, volume
- * and frame-step already work on the real element; its real duration
- * arrives async from the element's own `loadedmetadata` (see
- * {@link reportVideoMetadata}). An EXPECTED failure (the file vanished, is
- * a folder, is unreadable) leaves the workspace as it was and surfaces
- * through {@link mediaOpenFailureAtom}. Reached through {@link openMedia},
- * never called directly.
+ * Loads a real file by its OS path — a drop's (see {@link openDroppedFile})
+ * or the OS open dialog's pick — in two awaited steps that never block the
+ * user. First `media.open`: main validates and describes it (an existing,
+ * readable regular file; its `size`) and from then on streams it — and
+ * only it — through the `take-media://` scheme, so the `<video>` element's
+ * `src` is set only AFTER main confirmed (a request racing ahead of that
+ * would find nothing to serve); the file chip shows and playback works from
+ * here. Then `media.probe` (roadmap 5.6): ffprobe lists the streams while
+ * the Streams panel shows its loading state, and {@link applyProbe} fills
+ * them in — or the panel's failure copy. Cues still stay empty (the cue
+ * reads follow). Cancellation needs no call of its own: main aborts a
+ * running probe when another file is opened or this one closed, and the
+ * two generation checks below drop whatever such a superseded load still
+ * hears back (see {@link loadGeneration}/{@link closeGeneration}). An
+ * EXPECTED open failure (the file vanished, is a folder, is unreadable)
+ * leaves the workspace as it was and surfaces through
+ * {@link mediaOpenFailureAtom}. Reached through {@link openMedia}, never
+ * called directly.
  *
  * @param path - The file's absolute OS path.
  */
 async function loadMediaPath(path: string): Promise<void> {
-  const result = await openMediaFile(path);
-  if (!result.ok) {
+  const closesBefore = closeGeneration;
+  const opened = await openMediaFile(path);
+  // Closed (or switched to the demo) while the open was in flight: main has
+  // already forgotten the file it just accepted, so stop here.
+  if (closeGeneration !== closesBefore) return;
+  if (!opened.ok) {
     store.set(mediaOpenFailureAtom, {
       fileName: fileBaseName(path),
-      error: result.error,
+      error: opened.error,
     });
     return;
   }
   resetWorkspace(
-    { file: result.file, streams: [], cuesByStream: new Map() },
+    {
+      file: opened.file,
+      streams: [],
+      cuesByStream: new Map(),
+      probe: { status: 'loading' },
+    },
     mediaUrl(path)
   );
+  const generation = loadGeneration;
+  const probed = await probeMediaFile(path);
+  if (generation !== loadGeneration) return;
+  applyProbe(probed);
 }
 
 /**
- * Fills in the loaded file's real duration once the `<video>` element
- * reports it (`loadedmetadata`) — unknown up front for a
- * {@link loadMediaPath} file, since no ffprobe ran. No-op once no file is
- * loaded (a stale event from a since-closed/replaced file).
+ * Fills the loaded file in with what the probe reported — its streams, the
+ * container and duration on the descriptor, the default audio track — or
+ * records the failure for the Streams panel. A `cancelled` answer is the
+ * one failure that leaves no trace: the file is gone from the workspace
+ * already (the generation check normally drops it before it gets here).
+ *
+ * @param result - The answer of `media.probe` for the LOADED file.
+ */
+function applyProbe(result: MediaProbeResult): void {
+  const media = store.get(loadedMediaAtom);
+  if (!media) return;
+  if (!result.ok) {
+    if (result.error.kind === 'cancelled') return;
+    store.set(loadedMediaAtom, {
+      ...media,
+      probe: { status: 'failed', error: result.error },
+    });
+    return;
+  }
+  const { file, streams } = result.info;
+  store.set(loadedMediaAtom, {
+    ...media,
+    file: { ...media.file, ...file },
+    streams,
+    probe: { status: 'ready' },
+  });
+  store.set(selectedAudioIndexAtom, defaultAudioIndex(streams));
+}
+
+/**
+ * Records the `<video>` element's own duration once it reports it
+ * (`loadedmetadata`) as the one PLAYBACK runs on — see
+ * {@link LoadedMedia.playbackDuration} for why it wins over ffprobe's there.
+ * No-op once no file is loaded (a stale event from a since-closed/replaced
+ * file).
  *
  * @param duration - The video element's real duration.
  */
 export function reportVideoMetadata(duration: Milliseconds): void {
   const media = store.get(loadedMediaAtom);
   if (!media) return;
-  store.set(loadedMediaAtom, { ...media, file: { ...media.file, duration } });
+  store.set(loadedMediaAtom, { ...media, playbackDuration: duration });
 }
 
 /**
@@ -635,11 +784,13 @@ export function syncVideoPosition(position: Milliseconds): void {
  */
 async function performMediaRequest(request: MediaRequest): Promise<void> {
   if (request.type === 'close') {
+    closeGeneration += 1;
     resetWorkspace(undefined);
     await closeMediaFile();
     return;
   }
   if (request.type === 'open-demo') {
+    closeGeneration += 1;
     await closeMediaFile();
     await loadDemoMedia();
     return;
@@ -776,12 +927,13 @@ export function dismissMediaOpenFailure(): void {
 }
 
 /**
- * Selects a stream row. Selecting a subtitle stream with parsed cues also
- * targets the editor at it, enables it as the preview's overlay track (so
- * navigating the timeline shows the cue under the playhead — the overlay
- * select can still be pointed elsewhere afterwards), and — from the
+ * Selects a stream row. Selecting a TEXT subtitle stream with parsed cues
+ * also targets the editor at it, enables it as the preview's overlay track
+ * (so navigating the timeline shows the cue under the playhead — the
+ * overlay select can still be pointed elsewhere afterwards), and — from the
  * streams-only layout — switches to the layout that shows the editor
- * (wireframe behavior).
+ * (wireframe behavior). A bitmap subtitle stream has nothing to edit: it
+ * selects like any other row, and that is all.
  *
  * @param index - The stream's container index.
  */
@@ -789,7 +941,14 @@ export function selectStream(index: number): void {
   store.set(selectedStreamIndexAtom, index);
   const media = store.get(loadedMediaAtom);
   const stream = media?.streams.find((entry) => entry.index === index);
-  if (stream?.type !== 'subtitle' || !media?.cuesByStream.has(index)) return;
+  if (
+    !media ||
+    !stream ||
+    !isEditableSubtitle(stream) ||
+    !media.cuesByStream.has(index)
+  ) {
+    return;
+  }
   store.set(editedSubtitleIndexAtom, index);
   store.set(overlaySubtitleIndexAtom, index);
   if (store.get(layoutPresetAtom) === 'streams') {
@@ -858,6 +1017,9 @@ export async function stageAddStream(): Promise<void> {
 
 /**
  * Stages extracting a stream into its own file (pending extract-stream job).
+ * A no-op for a stream the extract action can't write yet (see
+ * {@link WorkspaceStreamItem.extractBlocked}) — the row's button is disabled
+ * for it too; this is defense in depth.
  *
  * @param index - The stream's container index.
  */
@@ -865,6 +1027,12 @@ export function extractStream(index: number): void {
   const media = store.get(loadedMediaAtom);
   const stream = media?.streams.find((entry) => entry.index === index);
   if (!media || !stream || stream.readonly) return;
+  if (
+    stream.type === 'subtitle' &&
+    subtitleCodecKind(stream.codec) !== 'text'
+  ) {
+    return;
+  }
   void stageJob('extract-stream', { source: media.file, stream });
 }
 
@@ -1064,6 +1232,12 @@ export function useMediaOpenFailure(): MediaOpenFailureState {
 export type StreamsPanelState = {
   /** The panel's rows: streams with their staged marks, additions last. */
   items: readonly WorkspaceStreamItem[];
+  /**
+   * Where the loaded file's probe stands — loading (spinner), ready, or
+   * failed with the reason to show (see {@link MediaProbeState}). `ready`
+   * with nothing loaded.
+   */
+  probe: MediaProbeState;
   /** Active type filter. */
   filter: StreamFilter;
   /** Sets the type filter. */
@@ -1092,6 +1266,7 @@ export function useStreamsPanel(): StreamsPanelState {
   const [filter, setFilter] = useAtom(streamFilterAtom);
   return {
     items: useAtomValue(workspaceStreamItemsAtom),
+    probe: useAtomValue(probeStateAtom),
     filter,
     setFilter,
     selectedIndex: useAtomValue(selectedStreamIndexAtom),
@@ -1125,7 +1300,10 @@ export type PlaybackState = {
    * carries the playing flag (`startedAt !== undefined`).
    */
   clock: PlaybackClock;
-  /** Total media duration (0 with no file). */
+  /**
+   * The duration playback runs on (0 with no file): the `<video>` element's
+   * once reported, else ffprobe's — see {@link LoadedMedia.playbackDuration}.
+   */
   duration: Milliseconds;
   /** Volume percentage, 0–100. */
   volume: number;
@@ -1153,8 +1331,8 @@ export type PlaybackState = {
   selectSubtitle: (index: number | undefined) => void;
   /**
    * Reports the real `<video>` element's duration once known (see
-   * {@link reportVideoMetadata}) — a no-op for the demo file, which already
-   * carries its (mock) duration.
+   * {@link reportVideoMetadata}) — `WorkspacePreview` skips it for the demo
+   * file, which runs on its fictional duration on purpose.
    */
   reportVideoMetadata: (duration: Milliseconds) => void;
   /**
@@ -1179,7 +1357,7 @@ export type PlaybackState = {
 export function usePlayback(): PlaybackState {
   return {
     clock: useAtomValue(playbackClockAtom),
-    duration: useAtomValue(loadedMediaAtom)?.file.duration ?? 0,
+    duration: useAtomValue(playbackDurationAtom),
     volume: useAtomValue(volumeAtom),
     selectedAudioIndex: useAtomValue(selectedAudioIndexAtom),
     selectedSubtitleIndex: useAtomValue(overlaySubtitleIndexAtom),

@@ -15,3 +15,5 @@ export const openMediaFile: AppApi['media']['open'] = (path) =>
   bridge().media.open(path);
 export const closeMediaFile: AppApi['media']['close'] = () =>
   bridge().media.close();
+export const probeMediaFile: AppApi['media']['probe'] = (path) =>
+  bridge().media.probe(path);

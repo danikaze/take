@@ -21,6 +21,7 @@ import type {
   SubtitleStreamDescriptor,
 } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
+import { formatCodec } from '@shared/utils/format';
 
 import { TransportSeekBar } from './transport-seek-bar';
 import { TransportTimecode } from './transport-timecode';
@@ -83,12 +84,12 @@ function audioTrackLabel(stream: AudioStreamDescriptor): string {
   const detail = [stream.language, stream.channelLayout]
     .filter((part) => part !== undefined)
     .join(' ');
-  return `#${stream.index} ${stream.codec}${detail ? ` · ${detail}` : ''}`;
+  return `#${stream.index} ${formatCodec(stream.codec)}${detail ? ` · ${detail}` : ''}`;
 }
 
 /** The Subtitle-track select label for one stream (`#4 srt · eng`). */
 function subtitleTrackLabel(stream: SubtitleStreamDescriptor): string {
-  return `#${stream.index} ${stream.codec}${
+  return `#${stream.index} ${formatCodec(stream.codec)}${
     stream.language ? ` · ${stream.language}` : ''
   }`;
 }

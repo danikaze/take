@@ -46,14 +46,16 @@ export const MOCK_ENG_AUDIO_STREAM: StreamDescriptor = {
 export const MOCK_ENG_SUBTITLE_STREAM: StreamDescriptor = {
   index: 4,
   type: 'subtitle',
-  codec: 'srt',
+  codec: 'subrip',
   language: 'eng',
   title: 'English',
   cueCount: 10,
 };
 
 /**
- * The demo file's streams, as "ffprobe" reports them. The video entry's
+ * The demo file's streams, as ffprobe would report them (codec names are
+ * ffprobe's `codec_name`s — `subrip`, not `srt`; the rows display them
+ * through `formatCodec`). The video entry's
  * `width`/`height`/`frameRate` deliberately match `tests/assets/sample-h264.mp4`
  * — the REAL clip that loops under this fictional stream list (see
  * `loadDemoMedia`) — so frame-stepping the demo moves by an actual frame of
@@ -85,7 +87,7 @@ export const MOCK_STREAMS: readonly StreamDescriptor[] = [
   {
     index: 3,
     type: 'subtitle',
-    codec: 'srt',
+    codec: 'subrip',
     language: 'jpn',
     title: 'Japanese',
     cueCount: 10,
@@ -93,7 +95,18 @@ export const MOCK_STREAMS: readonly StreamDescriptor[] = [
   },
   MOCK_ENG_SUBTITLE_STREAM,
   {
+    // A BITMAP subtitle stream (Blu-ray PGS): nothing to edit, and not
+    // extractable until the extract action learns image formats — the row
+    // shows its disabled extract button (see `ExtractBlockedReason`).
     index: 5,
+    type: 'subtitle',
+    codec: 'hdmv_pgs_subtitle',
+    language: 'eng',
+    title: 'English (signs)',
+    flags: ['forced'],
+  },
+  {
+    index: 6,
     type: 'attachment',
     codec: 'ttf',
     fileName: 'OpenSans-Bold.ttf',

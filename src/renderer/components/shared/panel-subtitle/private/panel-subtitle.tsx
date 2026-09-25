@@ -7,6 +7,7 @@ import { Input } from '@renderer/components/ui/input';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import type { SubtitleCue, SubtitleStreamDescriptor } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
+import { formatCodec } from '@shared/utils/format';
 
 import { SubtitleDetails } from './subtitle-details';
 
@@ -74,7 +75,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
       title="Subtitles"
       subtitle={
         stream &&
-        `— stream #${stream.index} · ${stream.codec}${
+        `— stream #${stream.index} · ${formatCodec(stream.codec)}${
           stream.language ? ` · ${stream.language}` : ''
         }`
       }

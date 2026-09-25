@@ -160,3 +160,65 @@ export const Empty: Story = {
     </div>
   ),
 };
+
+/** A bitmap subtitle stream: its extract action is disabled, with the reason as tooltip. */
+export const WithBitmapSubtitle: Story = {
+  args: {
+    items: [
+      ...SAMPLE_ITEMS.slice(0, 5),
+      {
+        stream: {
+          index: 6,
+          type: 'subtitle',
+          codec: 'hdmv_pgs_subtitle',
+          language: 'eng',
+          title: 'English (signs)',
+          flags: ['forced'],
+        },
+        extractBlocked: 'not-text-subtitle',
+      },
+    ],
+    selectedIndex: 6,
+    onExtractStream: () => undefined,
+    onRemoveStream: () => undefined,
+  },
+  render: (args) => (
+    <div className="h-96 max-w-2xl">
+      <PanelStreams {...args} />
+    </div>
+  ),
+};
+
+/** While ffprobe runs (right after a file opens). */
+export const Loading: Story = {
+  args: { items: [], loading: true },
+  render: (args) => (
+    <div className="max-w-2xl">
+      <PanelStreams {...args} />
+    </div>
+  ),
+};
+
+/** No ffprobe resolves: the panel skeleton offers the way to Settings. */
+export const FfprobeUnavailable: Story = {
+  args: {
+    items: [],
+    probeError: 'binary-unavailable',
+    onSetUpFfmpeg: () => undefined,
+  },
+  render: (args) => (
+    <div className="max-w-2xl">
+      <PanelStreams {...args} />
+    </div>
+  ),
+};
+
+/** ffprobe rejected the file. */
+export const Unreadable: Story = {
+  args: { items: [], probeError: 'unreadable' },
+  render: (args) => (
+    <div className="max-w-2xl">
+      <PanelStreams {...args} />
+    </div>
+  ),
+};

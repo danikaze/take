@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   formatBitrate,
+  formatCodec,
   formatCueCount,
   formatFfmpegWarning,
   formatFileSize,
@@ -235,5 +236,20 @@ describe('formatFfmpegWarning', () => {
         ffprobe: resolved,
       })
     ).toBe('ffmpeg not available · set up');
+  });
+});
+
+describe('formatCodec', () => {
+  it('shows the common name for the codecs ffprobe names unusually', () => {
+    expect(formatCodec('subrip')).toBe('srt');
+    expect(formatCodec('hdmv_pgs_subtitle')).toBe('pgs');
+    expect(formatCodec('dvd_subtitle')).toBe('vobsub');
+    expect(formatCodec('mov_text')).toBe('tx3g');
+  });
+
+  it('passes every other codec name through', () => {
+    expect(formatCodec('h264')).toBe('h264');
+    expect(formatCodec('ass')).toBe('ass');
+    expect(formatCodec('aac')).toBe('aac');
   });
 });

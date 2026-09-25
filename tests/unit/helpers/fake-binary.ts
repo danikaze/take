@@ -39,6 +39,32 @@ export async function createFakeBinary(
   return filePath;
 }
 
+/**
+ * Writes an executable shell script at `<directory>/<fileName>` that ignores
+ * its arguments and prints the CONTENT of `printedFile` — a stand-in for
+ * `ffprobe … -show_streams` replaying a captured fixture. POSIX only.
+ *
+ * @param directory - Where to write it (see {@link createBinaryDirectory}).
+ * @param fileName - The executable's name.
+ * @param printedFile - Absolute path of the file whose content it prints.
+ * @param exitCode - Its exit code. Defaults to `0`.
+ * @returns The script's absolute path.
+ */
+export async function createFakeBinaryPrintingFile(
+  directory: string,
+  fileName: string,
+  printedFile: string,
+  exitCode = 0
+): Promise<string> {
+  const filePath = path.join(directory, fileName);
+  await writeFile(
+    filePath,
+    `#!/bin/sh\ncat ${shellQuote(printedFile)}\nexit ${exitCode}\n`
+  );
+  await chmod(filePath, 0o755);
+  return filePath;
+}
+
 /** Single-quotes a string for `sh`. */
 function shellQuote(text: string): string {
   return `'${text.replaceAll("'", `'\\''`)}'`;

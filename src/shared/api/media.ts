@@ -3,11 +3,11 @@
  * process's knowledge of THE open media file — `open(path)` validates a path
  * and makes main remember it as the open file, `close()` forgets it — plus
  * the `take-media://` URL scheme through which the Preview's `<video>`
- * element streams that one file (roadmap 5.9). Implementations live in
- * `src/main/api/media.ts`; the probe queries (streams, cues) join this
- * namespace with the ffmpeg library (roadmap 5.6).
+ * element streams that one file (roadmap 5.9) — and `probe(path)`, the
+ * ffprobe query filling in the open file's streams (roadmap 5.6; the cue
+ * reads follow). Implementations live in `src/main/api/media.ts`.
  */
-import type { FileDescriptor } from '@shared/media';
+import type { FileDescriptor, MediaInfo } from '@shared/media';
 
 /**
  * Why a media file could not be opened (see {@link MediaOpenError}). Main
@@ -50,6 +50,40 @@ export type MediaOpenResult =
       error: MediaOpenError;
     };
 
+/**
+ * Why `media.probe` could not describe the file (see {@link MediaProbeError}):
+ * `cancelled` — the file was closed or replaced before or while the probe
+ * ran (the renderer ignores this one); `binary-unavailable` — no `ffprobe`
+ * resolves (Settings → Advanced); `not-found` — the file vanished since it
+ * was opened; `unreadable` — ffprobe rejected it (corrupt, or not media);
+ * `timeout` — ffprobe never answered.
+ */
+export type MediaProbeErrorKind =
+  'cancelled' | 'binary-unavailable' | 'not-found' | 'unreadable' | 'timeout';
+
+/** An EXPECTED `media.probe` failure, as data (see {@link MediaOpenError} for why). */
+export type MediaProbeError = {
+  /** The classified cause — the Streams panel picks its copy from it. */
+  kind: MediaProbeErrorKind;
+  /** The underlying detail (ffprobe's stderr tail, …), for logs. */
+  message: string;
+};
+
+/** Result of `media.probe` (see {@link MediaApiNamespace}). */
+export type MediaProbeResult =
+  | {
+      /** Discriminant. */
+      ok: true;
+      /** The file and its streams, as ffprobe reports them. */
+      info: MediaInfo;
+    }
+  | {
+      /** Discriminant. */
+      ok: false;
+      /** Why the file could not be probed. */
+      error: MediaProbeError;
+    };
+
 /** Methods of the `media` namespace: the open file, as main knows it. */
 export type MediaApiNamespace = {
   /**
@@ -61,8 +95,21 @@ export type MediaApiNamespace = {
    * non-absolute path is a contract violation and throws.
    */
   open(path: string): Promise<MediaOpenResult>;
-  /** Forgets the open file: its `take-media://` URL stops resolving. */
+  /**
+   * Forgets the open file: its `take-media://` URL stops resolving, and
+   * every outstanding query about it (a running probe) is aborted.
+   */
   close(): Promise<void>;
+  /**
+   * Describes the OPEN file with ffprobe — container, duration, and every
+   * stream with its typed details (roadmap 5.6). A query, not a job: the
+   * renderer awaits it right after `open` and fills the Streams panel in.
+   * Its lifetime is the file's: `open` of another path or `close` aborts a
+   * running probe, which then answers `cancelled` — as does a probe for a
+   * path that is no longer the open file. Expected failures are data
+   * ({@link MediaProbeResult}); a non-absolute path throws.
+   */
+  probe(path: string): Promise<MediaProbeResult>;
 };
 
 /**
@@ -73,6 +120,7 @@ export type MediaApiNamespace = {
 export const MEDIA_METHOD_NAMES = [
   'open',
   'close',
+  'probe',
 ] as const satisfies readonly (keyof MediaApiNamespace & string)[];
 
 /**

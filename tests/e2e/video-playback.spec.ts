@@ -20,6 +20,9 @@ const VIDEO_FIXTURES = [
   'sample-h265.mp4',
   'sample-vp9.webm',
   'sample-av1.webm',
+  // Two audio + three subtitle tracks and cover art (roadmap 5.6's probe
+  // asset): the element must still play its h264/aac and ignore the rest.
+  'sample-multitrack.mkv',
 ] as const;
 
 /** The fixture the full transport-control test exercises. */
@@ -80,8 +83,8 @@ test.describe('real <video> playback (no ffmpeg/ffprobe involved)', () => {
     const video = window.locator('video');
     await expect(video).toBeAttached();
     await expect(video).toHaveAttribute('src', /^take-media:\/\/file\//);
-    // The Streams panel has nothing to show: no ffprobe ran for a real file.
-    await expect(window.getByText('No streams match')).toBeVisible();
+    // The element plays whether or not ffprobe resolves on this machine (the
+    // Streams panel's rows are `media-probe.spec.ts`'s business).
 
     // Real duration, reported by the element itself (`loadedmetadata`),
     // fills the timecode/seek-bar bound — not a stale/mock value.

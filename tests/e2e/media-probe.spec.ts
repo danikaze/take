@@ -1,0 +1,165 @@
+import { _electron as electron, expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+import { isFfmpegReady } from '@shared/api';
+import type { AppApi, FfmpegStatus } from '@shared/api';
+
+import { dropAsset } from './drop';
+import { createUserDataDir, launchArgs } from './launch';
+
+/** The empty state's drop zone (see `video-playback.spec.ts`). */
+const dropZone = (window: Page) =>
+  window.getByText('Drop a video here to start working');
+
+/**
+ * The Streams panel's card: the INNERMOST section holding its heading (the
+ * workspace screen is a section around the panels too).
+ */
+const streamsPanel = (window: Page) =>
+  window
+    .locator('section', {
+      has: window.getByRole('heading', { name: 'Streams' }),
+    })
+    .last();
+
+/**
+ * One panel row, found by its `#index` label (the label's parent is the
+ * row; clicking it selects the row, which reveals its actions).
+ */
+const streamRow = (window: Page, index: number) =>
+  window.getByText(`#${index}`, { exact: true }).locator('..');
+
+/** Main's binary resolution, through the bridge. */
+function readFfmpegStatus(window: Page): Promise<FfmpegStatus> {
+  return window.evaluate(() => {
+    const { appApi } = globalThis as unknown as { appApi: AppApi };
+    return appApi.ffmpeg.getStatus();
+  });
+}
+
+/**
+ * The media probe (roadmap 5.6): a dropped file's real streams, listed by
+ * ffprobe through `media.probe` after `media.open`. Needs an ffprobe on the
+ * machine, so it skips where none resolves; the multitrack asset carries two
+ * audio tracks, three SRT tracks (one forced) and cover art, which arrive as
+ * typed rows: codec (displayed through `formatCodec`), language, title, the
+ * flag tags, and the attachment's file name.
+ */
+test("lists a dropped file's streams as ffprobe reports them", async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  const window = await app.firstWindow();
+  await window.setViewportSize({ width: 1280, height: 800 });
+  test.skip(
+    !isFfmpegReady(await readFfmpegStatus(window)),
+    'no ffmpeg/ffprobe install detected on this machine'
+  );
+
+  await dropAsset(dropZone(window), 'sample-multitrack.mkv');
+  const panel = streamsPanel(window);
+  await expect(panel).toBeVisible();
+
+  // The rows, once the probe answered: the raw `subrip` displays as `srt`.
+  await expect(panel.getByText('h264', { exact: true })).toBeVisible();
+  await expect(panel.getByText('aac', { exact: true })).toHaveCount(2);
+  await expect(panel.getByText('srt', { exact: true })).toHaveCount(3);
+  await expect(panel.getByText('jpn', { exact: true })).toHaveCount(2);
+  await expect(panel.getByText('English (forced)')).toBeVisible();
+  await expect(panel.getByText('forced', { exact: true })).toBeVisible();
+  await expect(panel.getByText('default', { exact: true })).toHaveCount(3);
+  await expect(panel.getByText('cover.png')).toBeVisible();
+  await expect(panel.getByText('read-only', { exact: true })).toBeVisible();
+  // Nothing was left in the loading state, and no failure copy shows.
+  await expect(panel.getByText('Analyzing streams…')).toHaveCount(0);
+
+  // The file chip gained the container and duration ffprobe reported (the
+  // details line joins them: `mkv · 0:06 · 80 KB`).
+  await expect(
+    window.getByRole('banner').getByText(/^mkv · 0:06 · /)
+  ).toBeVisible();
+
+  // A second drop replaces the first: the rows are the new file's only.
+  await dropAsset(
+    window.getByRole('heading', { name: 'Streams' }),
+    'sample-h264.mp4'
+  );
+  await expect(panel.getByText('h264', { exact: true })).toBeVisible();
+  await expect(panel.getByText('aac', { exact: true })).toHaveCount(1);
+  await expect(panel.getByText('srt', { exact: true })).toHaveCount(0);
+
+  await app.close();
+});
+
+/**
+ * The degraded flow's panel skeleton (roadmap 4.6): with no usable ffprobe
+ * the Streams panel says so and offers "Set up ffmpeg", which lands on
+ * Settings → Advanced. Deterministic on ANY machine: the user-data dir is
+ * seeded with binary paths that exist nowhere, so main resolves them as
+ * configured-but-missing.
+ */
+test('offers the way to Settings when no ffprobe is available', async () => {
+  const app = await electron.launch({
+    args: launchArgs(
+      await createUserDataDir({
+        ffmpegPath: '/nonexistent/take-e2e/ffmpeg',
+        ffprobePath: '/nonexistent/take-e2e/ffprobe',
+      })
+    ),
+  });
+  const window = await app.firstWindow();
+  await window.setViewportSize({ width: 1280, height: 800 });
+
+  // The status bar already warns; the panel is what this test is about.
+  await expect(
+    window.getByRole('button', { name: /not available · set up/ })
+  ).toBeVisible();
+
+  await dropAsset(dropZone(window), 'sample-h264.mp4');
+  const panel = streamsPanel(window);
+  await expect(panel.getByText(/is not available/)).toBeVisible();
+  await panel.getByRole('button', { name: 'Set up ffmpeg' }).click();
+  await expect(window.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  await expect(
+    window.getByRole('heading', { name: 'Advanced' })
+  ).toBeInViewport();
+  await expect(window.getByText('file not found', { exact: true })).toHaveCount(
+    2
+  );
+
+  await app.close();
+});
+
+/**
+ * A bitmap subtitle stream can't be extracted yet: its row keeps the
+ * extract action visible but DISABLED, and the tooltip says why (the demo
+ * file carries a PGS stream for exactly this — dev-only, on any machine).
+ */
+test('disables Extract for a bitmap subtitle stream, with the reason as tooltip', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  const window = await app.firstWindow();
+  await window.setViewportSize({ width: 1280, height: 800 });
+
+  await window.getByRole('button', { name: 'Load demo file' }).click();
+  await expect(streamsPanel(window)).toBeVisible();
+  // The demo's PGS stream is row #5; `hdmv_pgs_subtitle` displays as `pgs`.
+  const bitmapRow = streamRow(window, 5);
+  await expect(bitmapRow.getByText('pgs', { exact: true })).toBeVisible();
+  await bitmapRow.click();
+  const extract = bitmapRow.getByRole('button', { name: 'Extract to file' });
+  await expect(extract).toBeDisabled();
+  await extract.hover();
+  await expect(window.getByRole('tooltip')).toHaveText(
+    "Bitmap subtitles can't be extracted yet"
+  );
+  // A text subtitle's extract action stays enabled.
+  const textRow = streamRow(window, 4);
+  await textRow.click();
+  await expect(
+    textRow.getByRole('button', { name: 'Extract to file' })
+  ).toBeEnabled();
+
+  await app.close();
+});

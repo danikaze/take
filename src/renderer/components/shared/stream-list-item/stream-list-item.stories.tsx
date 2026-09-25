@@ -104,3 +104,20 @@ export const States: Story = {
     </div>
   ),
 };
+
+/** A bitmap subtitle stream: the extract action is disabled, its tooltip says why. */
+export const ExtractBlocked: Story = {
+  args: {
+    stream: {
+      index: 5,
+      type: 'subtitle',
+      codec: 'hdmv_pgs_subtitle',
+      language: 'eng',
+      title: 'English (signs)',
+      flags: ['forced'],
+    },
+    selected: true,
+    extractBlocked: 'not-text-subtitle',
+    ...actions,
+  },
+};

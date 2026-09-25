@@ -406,7 +406,9 @@ test('confirms before discarding unsaved changes on open, drop, and close', asyn
     'src',
     /^take-media:\/\/file\//
   );
-  await expect(window.getByText('No streams match')).toBeVisible();
+  // The demo's streams are gone with it (what the panel lists now depends
+  // on whether ffprobe resolves on this machine — `media-probe.spec.ts`).
+  await expect(window.getByText('Japanese 5.1')).toHaveCount(0);
   await expect(window.getByText('no background jobs')).toBeVisible();
 
   // Finished jobs survive the switch, each still naming its source file.

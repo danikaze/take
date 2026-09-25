@@ -1,0 +1,82 @@
+{
+    "streams": [
+        {
+            "index": 0,
+            "codec_name": "hevc",
+            "codec_type": "video",
+            "width": 1920,
+            "height": 1080,
+            "r_frame_rate": "24000/1001",
+            "avg_frame_rate": "24000/1001",
+            "disposition": { "default": 1, "forced": 0, "attached_pic": 0 },
+            "tags": { "LANGUAGE": "und", "title": "Main video" }
+        },
+        {
+            "index": 1,
+            "codec_name": "ac3",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 6,
+            "channel_layout": "5.1(side)",
+            "bit_rate": "640000",
+            "r_frame_rate": "0/0",
+            "disposition": { "default": 1, "forced": 0, "comment": 0 },
+            "tags": { "language": "jpn", "title": "Japanese 5.1" }
+        },
+        {
+            "index": 2,
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2,
+            "disposition": { "default": 0, "forced": 0, "comment": 1 },
+            "tags": { "language": "eng" }
+        },
+        {
+            "index": 3,
+            "codec_name": "hdmv_pgs_subtitle",
+            "codec_type": "subtitle",
+            "disposition": { "default": 1, "forced": 1 },
+            "tags": { "language": "jpn", "title": "Japanese (signs)" }
+        },
+        {
+            "index": 4,
+            "codec_name": "dvd_subtitle",
+            "codec_type": "subtitle",
+            "disposition": { "default": 0, "forced": 0 }
+        },
+        {
+            "index": 5,
+            "codec_name": "ass",
+            "codec_type": "subtitle",
+            "disposition": { "default": 0, "forced": 0, "hearing_impaired": 1 },
+            "tags": { "language": "eng", "title": "English (SDH)" }
+        },
+        {
+            "index": 6,
+            "codec_name": "ttf",
+            "codec_type": "attachment",
+            "disposition": { "default": 0 },
+            "tags": { "filename": "OpenSans-Bold.ttf", "mimetype": "application/x-truetype-font" }
+        },
+        {
+            "index": 7,
+            "codec_type": "attachment",
+            "tags": { "filename": "notes.txt", "mimetype": "text/plain" }
+        },
+        {
+            "index": 8,
+            "codec_name": "bin_data",
+            "codec_type": "data",
+            "tags": { "title": "timecode" }
+        }
+    ],
+    "format": {
+        "filename": "handcrafted.mkv",
+        "nb_streams": 9,
+        "format_name": "matroska,webm",
+        "duration": "5412.480000",
+        "size": "3981264896",
+        "bit_rate": "5885000"
+    }
+}

@@ -11,6 +11,9 @@ tests/assets/
 *.svg
 *.png
 
+# Not supported by prettier
+*.sh
+
 # env
 .claude
 .prettierignore
@@ -18,6 +21,8 @@ tests/assets/
 
 # Machine-generated
 package-lock.json
+# Captured ffprobe output (scripts/capture-probe-fixtures.mjs) — kept byte-identical
+tests/fixtures/
 
 # Approved UX reference (v4) — hand-authored artifact, keep byte-identical
 docs/ui-wireframe.html

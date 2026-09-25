@@ -146,6 +146,96 @@ export type SubtitleCue = {
   text: string;
 };
 
+/**
+ * What the media probe learned about a file (`media.probe`, roadmap 5.6):
+ * the described file and its streams, in container order. Cues are NOT
+ * here — each text subtitle stream's cues are read separately and
+ * asynchronously (`media.readSubtitles`).
+ */
+export type MediaInfo = {
+  /** The file, with the container-level facts ffprobe reports (container, duration, size). */
+  file: FileDescriptor;
+  /** Its streams, in container order — one {@link StreamDescriptor} per stream ffprobe listed. */
+  streams: readonly StreamDescriptor[];
+};
+
+/**
+ * Subtitle codecs (ffprobe `codec_name`s) that carry TEXT — the ones the
+ * app can read into cues and edit (see {@link subtitleCodecKind}). Taken
+ * from ffmpeg's own subtitle decoders; `srt` is ffmpeg's alias of `subrip`.
+ */
+export const TEXT_SUBTITLE_CODECS = [
+  'subrip',
+  'srt',
+  'ass',
+  'ssa',
+  'webvtt',
+  'mov_text',
+  'text',
+  'microdvd',
+  'subviewer',
+  'subviewer1',
+  'sami',
+  'realtext',
+  'jacosub',
+  'mpl2',
+  'vplayer',
+  'pjs',
+  'stl',
+] as const;
+
+/**
+ * Subtitle codecs that are IMAGES (Blu-ray PGS, DVD/DVB bitmaps, XSUB):
+ * nothing to read as text, nothing to edit — and, until the extract action
+ * learns their file formats, nothing to extract either (see
+ * {@link subtitleCodecKind}).
+ */
+export const BITMAP_SUBTITLE_CODECS = [
+  'hdmv_pgs_subtitle',
+  'dvd_subtitle',
+  'dvb_subtitle',
+  'xsub',
+] as const;
+
+/**
+ * How the app can treat a subtitle stream, derived from its codec: `text`
+ * is editable, `bitmap` is image data, `unknown` is a codec the app has no
+ * rule for and treats as not editable (it can only edit what it can read as
+ * text).
+ */
+export type SubtitleCodecKind = 'text' | 'bitmap' | 'unknown';
+
+/**
+ * Classifies a subtitle codec (see {@link SubtitleCodecKind}) — ONE rule
+ * for the renderer's affordances (edit, extract) and main's subtitle reads,
+ * so the two can never disagree.
+ *
+ * @param codec - ffprobe's `codec_name` (`subrip`, `hdmv_pgs_subtitle`, …).
+ * @returns The codec's kind.
+ */
+export function subtitleCodecKind(codec: string): SubtitleCodecKind {
+  if ((TEXT_SUBTITLE_CODECS as readonly string[]).includes(codec)) {
+    return 'text';
+  }
+  if ((BITMAP_SUBTITLE_CODECS as readonly string[]).includes(codec)) {
+    return 'bitmap';
+  }
+  return 'unknown';
+}
+
+/**
+ * Whether a stream is a subtitle stream the app can read and edit as text
+ * (see {@link subtitleCodecKind}).
+ *
+ * @param stream - Any stream.
+ * @returns `true` for a text subtitle stream.
+ */
+export function isEditableSubtitle(stream: StreamDescriptor): boolean {
+  return (
+    stream.type === 'subtitle' && subtitleCodecKind(stream.codec) === 'text'
+  );
+}
+
 /** Every {@link StreamType}, for runtime checks. */
 export const STREAM_TYPES = [
   'video',

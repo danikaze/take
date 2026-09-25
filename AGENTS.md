@@ -202,7 +202,15 @@ subtitle synchronization (global delay, per-line time/duration edits).
      4 for why the app never bundles it): `sample-h264.mp4`/`.mkv` (the app's
      two named containers), `sample-h265.mp4` (HEVC — inconsistent browser
      support elsewhere), `sample-vp9.webm`/`sample-av1.webm` (the codecs
-     YouTube actually ships). Reused by `tests/e2e/video-playback.spec.ts`
+     YouTube actually ships), and — with 5.6's probe (2026-09-25) —
+     `sample-multitrack.mkv`: the h264 clip with TWO synthesized audio
+     tracks tagged `eng` (default) and `jpn`, THREE `subrip` tracks (`eng`
+     default, `jpn`, a forced `eng`) and a PNG cover attachment — which
+     Matroska exposes as an `attached_pic` VIDEO stream, the parser maps
+     it back to an attachment. Reproducible: `npm run assets:multitrack`
+     (`scripts/generate-multitrack-asset.sh`, local ffmpeg). Every asset's
+     ffprobe JSON is captured into `tests/fixtures/ffprobe/` by
+     `npm run fixtures:probe`, next to handcrafted cases. Reused by `tests/e2e/video-playback.spec.ts`
      (one full transport-control run on the h264 fixture, plus one
      decode-only smoke test per fixture — dropping each and polling the
      element's `duration`/`videoWidth`, since a codec it can't decode simply
@@ -612,13 +620,18 @@ subtitle synchronization (global delay, per-line time/duration edits).
      (`SettingsActiveScreen` gained an optional `section` parameter — the
      first navigation parameter; the screen scrolls to it on arrival). The
      section shows each binary's version, source tag and path, or its
-     probe error, plus a "Detect again" row. STILL TO COME, with the
-     download (order (5)): the setup dialog on EVERY launch (configuring
-     ffmpeg is core — deliberately no "don't show again"), dismissible into
-     degraded mode where panels needing probe data (streams, subtitles,
-     timeline) render their skeleton (header) with an explanatory message +
-     "Set up ffmpeg" action instead of content, and the jobs runner
-     hard-guards (staging is naturally impossible without probed streams).
+     probe error, plus a "Detect again" row. SECOND SLICE ✅ (with 5.6's
+     probe, 2026-09-25): the Streams panel's skeleton — with no ffprobe,
+     `media.probe` answers `binary-unavailable` and the panel renders its
+     header with "`ffprobe` is not available…" and a "Set up ffmpeg" button
+     opening Settings → Advanced (`PanelStreams`' `probeError`/
+     `onSetUpFfmpeg`; e2e-covered on ANY machine by seeding the user-data
+     dir with bogus binary paths, `createUserDataDir(seed)`). The
+     Subtitles/Timeline skeletons follow with the cue reads. STILL TO COME,
+     with the download (order (5)): the setup dialog on EVERY launch
+     (configuring ffmpeg is core — deliberately no "don't show again"),
+     dismissible into degraded mode, and the jobs runner hard-guard
+     (staging is naturally impossible without probed streams).
    - 4.7 ✅ **Prerequisite already landed (3.17): settings live on disk** in
      main's `electron-store` file, so the configured ffmpeg path becomes just
      another `AppSettings` key that main reads directly — no renderer round
@@ -954,6 +967,66 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
      a thrown error down to its `message`, losing `kind` and friends; throwing
      stays for contract violations only (as `settings.set` does). Probes get a
      timeout — a hung ffprobe on a malformed file must not hang the open flow.
+     **FIRST SLICE ✅ — `media.probe(path)` (landed 2026-09-25).** An `invoke`,
+     as decided: the renderer awaits it right after `media.open` and fills
+     the Streams panel in (`loadMediaPath` → `applyProbe`, `state/workspace.ts`)
+     — `open` stays the instant `fs.stat` step, so the chip shows and playback
+     works while the panel spins ("Analyzing streams…"). Result union
+     `MediaProbeResult`: `MediaInfo` (`@shared/media` — the described file +
+     its streams) or `MediaProbeError.kind` ∈ `cancelled` (closed or replaced
+     before/while probing, or a probe for a path that is no longer the open
+     file — the renderer ignores it) | `binary-unavailable` (no ffprobe
+     resolves) | `not-found` (vanished since opening — `stat` decides, not
+     ffprobe's message) | `unreadable` (ffprobe rejected it) | `timeout`
+     (30 s, `PROBE_MEDIA_TIMEOUT`). **Cancellation is the open file's
+     lifecycle, not a call of its own:** `src/main/api/media.ts` keeps ONE
+     `AbortController` per open file — a successful `open` of another path
+     aborts the previous file's queries (a failed open leaves the previous
+     file served AND probed), `close` drops them — so an orphan ffprobe can't
+     outlive its file and the renderer never has to remember to cancel.
+     **Staleness in the renderer, two counters, deliberately not path
+     equality** (the same path can be reopened as a "start over"):
+     `loadGeneration`, bumped by every `resetWorkspace`, captured after a
+     load's own reset and re-checked after the probe — a changed value drops
+     the answer; `closeGeneration`, bumped when main is told to forget the
+     open file (close, demo), captured before `media.open` and re-checked
+     after — a changed value abandons the load, since main already forgot
+     the file it just accepted; a LATER open is deliberately not counted, so
+     two opens in flight both proceed and the later reply wins on both
+     sides. `LoadedMedia.probe` is the panel's tri-state (loading / ready /
+     failed + error). **Duration has two consumers and two sources:**
+     playback (seek bar, timeline extent, the end-of-media timer) follows
+     the `<video>` element — `LoadedMedia.playbackDuration`, written by
+     `reportVideoMetadata`, is what Chromium will actually do — while the
+     DESCRIPTIVE `file.duration` (chip, later job progress) is ffprobe's and
+     stands in until the element reports; the demo keeps its fictional
+     value by never reporting. **Subtitle editability derives from the
+     codec** (owner decision, no `bitmap` field): `subtitleCodecKind` /
+     `isEditableSubtitle` (`@shared/media`, ONE table from ffmpeg's subtitle
+     decoders — `text` | `bitmap` | `unknown`, only `text` is editable) gate
+     the renderer's affordances today and main's cue reads next. The row
+     shows ffprobe's `codec_name` through `formatCodec` (`subrip` → `srt`,
+     `hdmv_pgs_subtitle` → `pgs`, …); the descriptor keeps the raw name, and
+     the demo mocks/seeds use the raw names too. A bitmap subtitle's Extract
+     button is DISABLED with a tooltip ("Bitmap subtitles can't be extracted
+     yet" — `extractBlocked: 'not-text-subtitle'`, mirrored between
+     `stream-list-item` and `state/workspace.ts`), not hidden: they ARE
+     extractable as `.sup`/`.idx+.sub`, only not as the `.srt` the derived
+     output name assumes — see "Known TODOs"; `selectStream` never switches
+     a bitmap row into the editor. Layer A: `probeMedia({ ffprobe }, path,
+{ signal })` over `-v error -print_format json -show_format
+-show_streams`, `parse-probe.ts` pure (container label = the extension
+     when ffprobe's `format_name` list confirms it, else the first name;
+     `24000/1001` fractions; case-insensitive tags — Matroska upper-cases
+     them; `und` is no language; dispositions → `default`/`forced`/`sdh`/
+     `commentary`; `data` streams skipped, indexes kept; `attached_pic` →
+     attachment), unit-tested against every captured fixture plus a
+     handcrafted PGS/DVD/font/data one. e2e (`tests/e2e/media-probe.spec.ts`):
+     the multitrack asset's rows (skipped without ffprobe), the
+     ffprobe-unavailable skeleton (any machine), the disabled Extract on the
+     demo's PGS row (any machine). Two older assertions that a real file
+     lists NO streams went with this. The cue reads (`readSubtitles`) are
+     the next slice; cues stay empty for real files until then.
    - 5.7 ✅ **Types graduated to `src/shared` — as TOPIC folders, not into the
      API contract files.** `renderer/shared/media` → `src/shared/media/`
      (`FileDescriptor`, `StreamDescriptor` + variants, `SubtitleCue`, …) and
@@ -1108,7 +1181,9 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
      what `media.open` accepted — then `dialogs.openMedia` with the demo's
      dev-only entry; (5) ✅ the 4.3 path
      settings (5.10) — landed as step 4's resolver core, with
-     `probeBinaryVersion` and the spawn runner as layer A's first pieces; (6) the rest of layer A with its
+     `probeBinaryVersion` and the spawn runner as layer A's first pieces; (6) the rest of layer A — `probeMedia` + `parse-probe.ts` +
+     `tests/fixtures/ffprobe` ✅ (5.6's first slice, 2026-09-25); the cue
+     reads and the operations still to come — with its
      unit tests + `tests/fixtures`, wired into B (progress, completion, the
      planning check, the drain); (7) e2e against real jobs on the
      `tests/assets` fixtures, skipping the ffmpeg-dependent specs when no
@@ -1168,20 +1243,22 @@ is actually validated against.
 
 ## Commands
 
-| Command                                           | What it does                                                               |
-| ------------------------------------------------- | -------------------------------------------------------------------------- |
-| `npm run dev`                                     | Dev mode with HMR (Vite dev server + Electron)                             |
-| `npm run typecheck`                               | Typechecks node (main/preload/shared/tests) and web (renderer) projects    |
-| `npm run lint`                                    | eslint over the whole repo                                                 |
-| `npm run format:all` / `format:check`             | prettier `--write` / `--check` over the whole repo (see `.prettierignore`) |
-| `npm run format -- <paths>`                       | prettier `--write` on specific paths (what the pre-commit hook calls)      |
-| `npm test`                                        | vitest unit tests (`tests/unit`)                                           |
-| `npm run test:e2e`                                | Playwright Electron e2e (`tests/e2e`) — **requires `npm run build` first** |
-| `npm run storybook`                               | Storybook dev server (port 6006) — browse/test `components/ui`             |
-| `npm run build-storybook`                         | Static Storybook build → `storybook-static/` (gitignored)                  |
-| `npm run build`                                   | typecheck + `electron-vite build` → `out/`                                 |
-| `npm run build:mac` / `build:win` / `build:linux` | build + package distributables → `dist/`                                   |
-| `npm run icon:render`                             | Re-render `resources/icon.png` from `app-icon.svg` (runs inside Electron)  |
+| Command                                           | What it does                                                                   |
+| ------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `npm run dev`                                     | Dev mode with HMR (Vite dev server + Electron)                                 |
+| `npm run typecheck`                               | Typechecks node (main/preload/shared/tests) and web (renderer) projects        |
+| `npm run lint`                                    | eslint over the whole repo                                                     |
+| `npm run format:all` / `format:check`             | prettier `--write` / `--check` over the whole repo (see `.prettierignore`)     |
+| `npm run format -- <paths>`                       | prettier `--write` on specific paths (what the pre-commit hook calls)          |
+| `npm test`                                        | vitest unit tests (`tests/unit`)                                               |
+| `npm run test:e2e`                                | Playwright Electron e2e (`tests/e2e`) — **requires `npm run build` first**     |
+| `npm run storybook`                               | Storybook dev server (port 6006) — browse/test `components/ui`                 |
+| `npm run build-storybook`                         | Static Storybook build → `storybook-static/` (gitignored)                      |
+| `npm run build`                                   | typecheck + `electron-vite build` → `out/`                                     |
+| `npm run build:mac` / `build:win` / `build:linux` | build + package distributables → `dist/`                                       |
+| `npm run icon:render`                             | Re-render `resources/icon.png` from `app-icon.svg` (runs inside Electron)      |
+| `npm run fixtures:probe`                          | Re-capture `tests/fixtures/ffprobe/*.json` from `tests/assets` (local ffprobe) |
+| `npm run assets:multitrack`                       | Regenerate `tests/assets/sample-multitrack.mkv` (local ffmpeg)                 |
 
 Packaging note: each platform build should run on its native OS (or CI matrix). Cross-building
 Windows from macOS/Linux is unreliable (signing, native deps). Per-platform builds also mean
@@ -1323,7 +1400,10 @@ src/
               `Range` parser behind the media protocol; utils/emitter = the
               tiny typed in-process emitter main's stateful layers notify
               through). media/ and jobs/ =
-              the domain DATA types
+              the domain DATA types (media/ also holds `MediaInfo` — what
+              the probe returns — and the subtitle codec table,
+              `subtitleCodecKind`/`isEditableSubtitle`: the ONE editability
+              rule for the renderer's affordances and main's cue reads)
               (FileDescriptor, StreamDescriptor, SubtitleCue; Job, JobOf<T>,
               JobInputs/JobSpecs/JobResults, JobProgress, JobError,
               STRUCTURAL_JOB_TYPES) as topic folders, deliberately OUTSIDE
@@ -1338,9 +1418,11 @@ tests/
               `#!/bin/sh` stand-ins for ffmpeg (POSIX-only, those tests skip
               on Windows); later the ffmpeg parsers/arg builders against
               tests/fixtures)
-  fixtures/   Captured tool output committed for the unit tests (arrives with
-              the rest of layer A): ffprobe JSON of the tests/assets files,
-              `-progress` blocks
+  fixtures/   Captured tool output committed for the unit tests: ffprobe/ =
+              the ffprobe JSON of every tests/assets media file, captured
+              byte-identical by `npm run fixtures:probe` (prettier-ignored)
+              plus handcrafted cases (bitmap subtitles, a font, a data
+              stream); `-progress` blocks arrive with the operations
   e2e/        Playwright Electron — drives the built app in out/; every launch
               gets an isolated user-data dir (launch.ts) since settings persist
               on disk; drops carry real-path Files (drop.ts) and the native OS
@@ -1355,7 +1437,11 @@ tests/
 resources/    Runtime assets the main process imports (`?asset`) — today only
               icon.png, the rendered OS icon (see "App identity & build info")
 scripts/      Maintenance scripts behind npm scripts — render-app-icon.mjs
-              (`npm run icon:render`, runs inside Electron)
+              (`npm run icon:render`, runs inside Electron),
+              capture-probe-fixtures.mjs (`npm run fixtures:probe`) and
+              generate-multitrack-asset.sh (`npm run assets:multitrack`) —
+              the last two need a LOCAL ffprobe/ffmpeg (dev tools, never app
+              dependencies)
 out/          electron-vite build output (gitignored)
 dist/         electron-builder distributables (gitignored)
 ```
@@ -1644,8 +1730,10 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   surface unchanged; the media domain is half-way (5.9): a real file is
   opened by OS path through `media.open` — an action-triggered call whose
   RESULT (the described file, or an expected failure) comes back as data,
-  the result-union shape of 5.6 — and streamed through `take-media://`,
-  while streams/cues stay the demo's until the probe lands. The `ffmpeg`
+  the result-union shape of 5.6 — and streamed through `take-media://`;
+  since 5.6's first slice the streams are REAL too (`media.probe`, awaited
+  right after the open, its answer applied only if the load is still the
+  current one — see 5.6), while cues stay empty until the cue reads land. The `ffmpeg`
   domain (roadmap 4) is the push shape again — `loadFfmpegStatus()`
   subscribes to `ffmpeg.statusChanged`, then hydrates from `getStatus()`;
   both carry full snapshots and IPC to one renderer is ordered, so each
@@ -1967,6 +2055,17 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   run with On start = empty workspace offers a dialog on launch — _"The app was not closed
   properly, do you want to restore the last session?"_ — so `session.json` also protects
   against crashes, not just deliberate restores.
+- **Extraction file formats by codec (deferred to the extract operation,
+  5.11 item 6).** `extractOutputPath` derives `.srt` for EVERY subtitle
+  stream, which only holds for text subtitles converted through `-c:s srt`
+  (the wireframe's command). With real codecs flowing in since 5.6, the
+  extension must follow the codec — `-c copy` keeps `ass`/`webvtt` as
+  `.ass`/`.vtt`, and bitmap streams become `.sup` (PGS) or `.idx`+`.sub`
+  / an `.mks` (VobSub) — and the copy-versus-convert choice is the extract
+  command's. Until then the row's Extract button is DISABLED for bitmap
+  subtitles (tooltip: "Bitmap subtitles can't be extracted yet"), the
+  `extractStream` action refuses them too, and the follow-up re-enables
+  the button with the right extension.
 - ffmpeg binary sourcing for the managed download — the MECHANISM is decided
   (roadmap step 4, decision (4): a committed, pinned manifest with URL +
   sha256 per platform+arch, refreshed by a maintenance script, verified

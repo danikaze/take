@@ -5,11 +5,21 @@ import { Readable } from 'node:stream';
 
 import { protocol } from 'electron';
 
+import { isFfmpegError, probeMedia } from '@main/ffmpeg';
+import type { ProbeMediaError } from '@main/ffmpeg';
 import { MEDIA_URL_SCHEME, mediaUrlPath } from '@shared/api';
-import type { AppApi, MediaOpenErrorKind, MediaOpenResult } from '@shared/api';
+import type {
+  AppApi,
+  MediaOpenErrorKind,
+  MediaOpenResult,
+  MediaProbeError,
+  MediaProbeResult,
+} from '@shared/api';
 import { parseByteRange } from '@shared/utils/byte-range';
 import { fileBaseName } from '@shared/utils/file-path';
 import { videoMimeType } from '@shared/utils/video-file';
+
+import { getBinaryResolver } from './ffmpeg';
 
 /**
  * Path of THE open media file — what `media.open` accepted last, forgotten
@@ -18,6 +28,21 @@ import { videoMimeType } from '@shared/utils/video-file';
  * arbitrary file by building a URL for it. `undefined` until a file opens.
  */
 let openPath: string | undefined;
+
+/**
+ * Aborts every outstanding query about the open file — the running probe,
+ * later the cue reads (roadmap 5.6: one controller per loaded file). Replaced
+ * by `open`, dropped by `close`: a query's lifetime is its file's, so the
+ * renderer never needs a "cancel" call of its own.
+ */
+let openQueries: AbortController | undefined;
+
+/** Forgets the open file: its URL stops resolving and its queries abort. */
+function forgetOpenFile(): void {
+  openQueries?.abort();
+  openQueries = undefined;
+  openPath = undefined;
+}
 
 /** IPC arguments are untrusted: a media path is an ABSOLUTE string. */
 function assertMediaPath(path: unknown): asserts path is string {
@@ -78,16 +103,93 @@ export const mediaHandlers: AppApi['media'] = {
   async open(path) {
     assertMediaPath(path);
     const result = await describeMediaFile(path);
+    // Only a successful open replaces the open file: a failed one leaves the
+    // renderer on the previous file, which must stay served and probed.
     if (result.ok) {
+      forgetOpenFile();
       openPath = path;
+      openQueries = new AbortController();
     }
     return result;
   },
 
   async close() {
-    openPath = undefined;
+    forgetOpenFile();
+  },
+
+  async probe(path) {
+    assertMediaPath(path);
+    if (path !== openPath || !openQueries) {
+      return cancelledProbe(path);
+    }
+    const { signal } = openQueries;
+    const { ffprobe } = await getBinaryResolver().current();
+    if (ffprobe.path === undefined) {
+      return {
+        ok: false,
+        error: {
+          kind: 'binary-unavailable',
+          message: 'No ffprobe binary resolves (Settings → Advanced)',
+        },
+      };
+    }
+    try {
+      const result = await probeMedia({ ffprobe: ffprobe.path }, path, {
+        signal,
+      });
+      if (result.ok) return { ok: true, info: result.value };
+      return {
+        ok: false,
+        error: await classifyProbeFailure(path, result.error),
+      };
+    } catch (error) {
+      if (isFfmpegError(error) && error.kind === 'cancelled') {
+        return cancelledProbe(path);
+      }
+      throw error;
+    }
   },
 };
+
+/** The `cancelled` probe result: the file was closed or replaced. */
+function cancelledProbe(path: string): MediaProbeResult {
+  return {
+    ok: false,
+    error: { kind: 'cancelled', message: `${path} is no longer the open file` },
+  };
+}
+
+/**
+ * Maps a layer A probe failure onto the contract's kinds. A `failed` run is
+ * `not-found` when the file itself is gone (ffprobe's own message says so
+ * too, but `stat` is authoritative), else `unreadable`; a missing or
+ * non-runnable ffprobe is `binary-unavailable` (the configured path rotted
+ * since the resolver probed it).
+ */
+async function classifyProbeFailure(
+  path: string,
+  error: ProbeMediaError
+): Promise<MediaProbeError> {
+  switch (error.kind) {
+    case 'binary-missing':
+    case 'not-executable':
+      return { kind: 'binary-unavailable', message: error.message };
+    case 'timeout':
+      return { kind: 'timeout', message: error.message };
+    case 'failed': {
+      const exists = await stat(path).then(
+        () => true,
+        () => false
+      );
+      return {
+        kind: exists ? 'unreadable' : 'not-found',
+        message: error.message,
+      };
+    }
+    default:
+      return error.kind satisfies never;
+  }
+}
 
 /**
  * Registers `take-media://` as a privileged scheme — MUST run before

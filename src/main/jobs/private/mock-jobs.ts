@@ -39,7 +39,7 @@ const DEMO_ENG_AUDIO: StreamDescriptor = {
 const DEMO_ENG_SUBTITLE: StreamDescriptor = {
   index: 4,
   type: 'subtitle',
-  codec: 'srt',
+  codec: 'subrip',
   language: 'eng',
   title: 'English',
   cueCount: 10,

@@ -23,6 +23,21 @@ import type {
   StreamStagedState,
   StreamType,
 } from '@shared/media';
+import { formatCodec } from '@shared/utils/format';
+
+/**
+ * Why a row's "extract to file" action is DISABLED rather than hidden: the
+ * action exists for the stream kind, but can't run for this stream yet —
+ * `not-text-subtitle` is a bitmap (or unknown-codec) subtitle stream, which
+ * the extract action can't write until it learns those file formats. The
+ * button stays visible, disabled, with the reason as its tooltip.
+ */
+export type ExtractBlockedReason = 'not-text-subtitle';
+
+/** The disabled extract button's tooltip per {@link ExtractBlockedReason}. */
+const EXTRACT_BLOCKED_COPY: Record<ExtractBlockedReason, string> = {
+  'not-text-subtitle': "Bitmap subtitles can't be extracted yet",
+};
 
 /**
  * The per-type icon shown in the row's type tag — the same icons as the
@@ -83,6 +98,11 @@ export type StreamListItemProps = {
   onEdit?: () => void;
   /** Called by the row's "extract to file" action; omitted = hidden. */
   onExtract?: () => void;
+  /**
+   * Renders the extract action DISABLED, with this reason as its tooltip
+   * (see {@link ExtractBlockedReason}). Only meaningful with `onExtract`.
+   */
+  extractBlocked?: ExtractBlockedReason;
   /** Called by the row's "stage removal" action; omitted = hidden. */
   onRemove?: () => void;
 };
@@ -108,6 +128,7 @@ export const StreamListItem: FC<StreamListItemProps> = ({
   onSelect,
   onEdit,
   onExtract,
+  extractBlocked,
   onRemove,
 }) => {
   const interactive = !stream.readonly;
@@ -149,7 +170,7 @@ export const StreamListItem: FC<StreamListItemProps> = ({
             truncating (min-w-0), so revealing the hover actions never wraps
             the row onto a second line or changes its height. */}
         <span className="flex items-center gap-1.5 overflow-hidden text-xs text-ink">
-          <b>{stream.codec}</b>
+          <b>{formatCodec(stream.codec)}</b>
           {stream.language && (
             <span className="text-ink-soft">{stream.language}</span>
           )}
@@ -183,8 +204,20 @@ export const StreamListItem: FC<StreamListItemProps> = ({
             </Tooltip>
           )}
           {onExtract && (
-            <Tooltip content="Extract this stream to its own file" align="end">
-              <Button size="sm" square onClick={onExtract}>
+            <Tooltip
+              content={
+                extractBlocked
+                  ? EXTRACT_BLOCKED_COPY[extractBlocked]
+                  : 'Extract this stream to its own file'
+              }
+              align="end"
+            >
+              <Button
+                size="sm"
+                square
+                disabled={extractBlocked !== undefined}
+                onClick={onExtract}
+              >
                 <ExtractIcon size={13} title="Extract to file" />
               </Button>
             </Tooltip>
