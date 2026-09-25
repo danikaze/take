@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { FC } from 'react';
 
 import { PanelVideo } from '@renderer/components/shared/panel-video';
@@ -60,6 +60,24 @@ const SEEK_TOLERANCE_SECONDS = 0.05;
  * @param props - {@link WorkspacePreviewProps}.
  * @returns The wired Preview panel.
  */
+/**
+ * Chromium's `HTMLMediaElement.audioTracks`, exposed by the
+ * `AudioVideoTracks` Blink feature main enables on the window — TypeScript's
+ * DOM library dropped it (Safari-only on the open web), so the shape is
+ * declared here: one entry per audio stream, in CONTAINER order, and
+ * setting `enabled` switches which one the demuxer plays.
+ */
+type AudioTrackLike = {
+  /** Whether the demuxer plays this track. Exactly one is enabled. */
+  enabled: boolean;
+};
+
+/** A `<video>` element with the experimental `audioTracks` list. */
+type VideoWithAudioTracks = HTMLVideoElement & {
+  /** Absent when the Blink feature is off. */
+  audioTracks?: ArrayLike<AudioTrackLike>;
+};
+
 export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
   const playback = usePlayback();
   const { videoUrl, isDemoVideo, closeFile } = useLoadedMedia();
@@ -119,12 +137,42 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
     video.volume = playback.volume / 100;
   }, [playback.volume]);
 
-  const audioStreams = media.streams.filter(
-    (stream): stream is AudioStreamDescriptor => stream.type === 'audio'
+  const audioStreams = useMemo(
+    () =>
+      media.streams.filter(
+        (stream): stream is AudioStreamDescriptor => stream.type === 'audio'
+      ),
+    [media.streams]
   );
   const subtitleStreams = media.streams.filter(
     (stream): stream is SubtitleStreamDescriptor => stream.type === 'subtitle'
   );
+
+  // The selected audio stream is the one the element PLAYS, not just the
+  // waveform's source: enable its entry of `audioTracks` and disable the
+  // rest. The list has one entry per audio stream in container order — the
+  // same order the probe lists them — so the selected stream's position
+  // among the audio streams is its position in the list. Applied on every
+  // selection change and again at `loadedmetadata`, since the list only
+  // exists from then on. Never for the demo (a fixture with one track).
+  const applyAudioTrack = useCallback((): void => {
+    const video = videoRef.current as VideoWithAudioTracks | null;
+    const tracks = video?.audioTracks;
+    if (!tracks || isDemoVideo) return;
+    const position = audioStreams.findIndex(
+      (stream) => stream.index === playback.selectedAudioIndex
+    );
+    if (position === -1) return;
+    for (let entry = 0; entry < tracks.length; entry++) {
+      const track = tracks[entry];
+      if (!track) continue;
+      track.enabled = entry === position;
+    }
+  }, [audioStreams, isDemoVideo, playback.selectedAudioIndex]);
+
+  useEffect(() => {
+    applyAudioTrack();
+  }, [applyAudioTrack]);
 
   return (
     <>
@@ -156,10 +204,12 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
             onLoadedMetadata={
               isDemoVideo
                 ? undefined
-                : (event) =>
+                : (event) => {
                     playback.reportVideoMetadata(
                       event.currentTarget.duration * 1000
-                    )
+                    );
+                    applyAudioTrack();
+                  }
             }
             onTimeUpdate={
               isDemoVideo

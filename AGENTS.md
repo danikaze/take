@@ -67,7 +67,16 @@ subtitle synchronization (global delay, per-line time/duration edits).
      playhead spanning the full strip (pointer-transparent) — and its
      waveform strip draws REAL peaks since 5.6's third slice (2026-09-26;
      `--color-wave` token) — the demo's are synthesized fixtures
-     (`MOCK_WAVEFORMS`) for the audio picked in the header's
+     (`MOCK_WAVEFORMS`) — and the Audio select it shares with the preview
+     also switches the track the `<video>` element PLAYS (2026-09-26):
+     Chromium's demuxer can switch audio tracks for plain `src` playback,
+     but the `HTMLMediaElement.audioTracks` API driving it is an
+     EXPERIMENTAL Blink feature, so main enables `AudioVideoTracks` on the
+     window (`enableBlinkFeatures` — the only way to hear a non-default
+     track without transcoding), and `WorkspacePreview` enables the entry
+     at the selected stream's position among the audio streams in container
+     order (the list's order too), on selection and at `loadedmetadata`;
+     lib.dom lacks the type, so the component declares a structural one for the audio picked in the header's
      waveform select — shared with the preview's Audio select, label-only
      when the file has a single audio stream; the sync ACTION is still to
      come),

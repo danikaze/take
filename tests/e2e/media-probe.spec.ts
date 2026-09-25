@@ -118,6 +118,42 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   expect(bars).toMatch(/v1\.00h/);
   expect(bars).toMatch(/v3\d\.\d\dh/);
 
+  // Picking a track in the Preview's Audio select switches the track the
+  // <video> element PLAYS: Chromium's `audioTracks` (on through the
+  // AudioVideoTracks Blink feature main enables) keeps exactly the picked
+  // one enabled, and playback still advances afterwards.
+  const video = window.locator('video');
+  const readTracks = () =>
+    video.evaluate((node) => {
+      const element = node as unknown as {
+        audioTracks?: ArrayLike<{ language: string; enabled: boolean }>;
+      };
+      return Array.from(element.audioTracks ?? []).map(
+        (track) => `${track.language}:${track.enabled}`
+      );
+    });
+  await expect.poll(readTracks).toEqual(['eng:true', 'jpn:false']);
+  // The select's accessible name comes from its wrapping label ("Audio");
+  // its text is the current option (`#1 aac · eng mono`).
+  const audioSelect = window.getByRole('button', {
+    name: 'Audio',
+    exact: true,
+  });
+  await expect(audioSelect).toHaveText(/#1 aac/);
+  await audioSelect.click();
+  await window.getByRole('option', { name: /#2 aac/ }).click();
+  await expect(audioSelect).toHaveText(/#2 aac/);
+  await expect.poll(readTracks).toEqual(['eng:false', 'jpn:true']);
+  await window.getByRole('button', { name: 'Play' }).click();
+  await expect
+    .poll(() =>
+      video.evaluate(
+        (node) => (node as unknown as { currentTime: number }).currentTime
+      )
+    )
+    .toBeGreaterThan(0.3);
+  await window.getByRole('button', { name: 'Pause' }).click();
+
   // A second drop replaces the first: the rows are the new file's only.
   await dropAsset(
     window.getByRole('heading', { name: 'Streams' }),

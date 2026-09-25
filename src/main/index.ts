@@ -33,6 +33,12 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // Chromium implements audio-track switching for plain `src` playback
+      // in its demuxer, but the `HTMLMediaElement.audioTracks` API that
+      // drives it is an EXPERIMENTAL Blink feature, off by default. It is
+      // the only way the Preview can play a non-default audio track without
+      // transcoding (see `WorkspacePreview`). Nothing else is enabled.
+      enableBlinkFeatures: 'AudioVideoTracks',
     },
   });
 
