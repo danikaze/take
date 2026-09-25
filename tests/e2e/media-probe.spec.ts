@@ -109,13 +109,14 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
 
   // The pre-selected audio track's waveform was decoded through ffmpeg
   // (`media.readWaveform`): the loading note is gone and the strip draws
-  // bars from real peaks (a 440 Hz sine, so not a flat line).
+  // bars from real peaks — the track is a 440 Hz beep 1 s on / 0.5 s off,
+  // so the path holds both tall bars and minimum-height (silent) ones.
   await expect(timeline.getByText('reading waveform…')).toHaveCount(0);
   await expect(timeline.getByText('no waveform')).toHaveCount(0);
   const bars = await timeline.locator('svg path.fill-wave').getAttribute('d');
   expect(bars?.length ?? 0).toBeGreaterThan(5_000);
-  // Not every bar at the minimum height (a flat, silent strip).
-  expect(bars).toMatch(/v(?!1\.00h)/);
+  expect(bars).toMatch(/v1\.00h/);
+  expect(bars).toMatch(/v3\d\.\d\dh/);
 
   // A second drop replaces the first: the rows are the new file's only.
   await dropAsset(

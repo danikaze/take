@@ -1,7 +1,9 @@
 #!/bin/sh
 # Regenerates tests/assets/sample-multitrack.mkv — the probe test asset
 # (AGENTS.md roadmap 3.11/5.6): the h264 clip of sample-h264.mp4 with two
-# synthesized audio tracks (eng, default; jpn), three SRT subtitle tracks
+# synthesized audio tracks — beeps with silences, so the timeline's waveform
+# visibly follows the audio: eng (default) a 440 Hz tone 1 s on / 0.5 s off,
+# jpn a quieter 660 Hz tone 0.5 s on / 1 s off — three SRT subtitle tracks
 # (eng, default — its last cue italic, to exercise the inline tags; jpn; a
 # forced eng) and a PNG cover attachment (which
 # Matroska exposes as an `attached_pic` video stream). Needs a local ffmpeg
@@ -49,8 +51,8 @@ SRT
 "$FFMPEG" -y -v error -f lavfi -i "color=c=0x7cb342:s=16x16:d=1" -frames:v 1 "$work/cover.png"
 "$FFMPEG" -y -v error \
   -i tests/assets/sample-h264.mp4 \
-  -f lavfi -t 6 -i "sine=frequency=440:sample_rate=44100" \
-  -f lavfi -t 6 -i "sine=frequency=660:sample_rate=44100" \
+  -f lavfi -t 6 -i "aevalsrc=exprs='0.6*sin(440*2*PI*t)*lt(mod(t\,1.5)\,1)':s=44100" \
+  -f lavfi -t 6 -i "aevalsrc=exprs='0.4*sin(660*2*PI*t)*lt(mod(t\,1.5)\,0.5)':s=44100" \
   -i "$work/eng.srt" -i "$work/jpn.srt" -i "$work/forced.srt" \
   -attach "$work/cover.png" -metadata:s:t:0 mimetype=image/png -metadata:s:t:0 filename=cover.png \
   -map 0:v:0 -map 1:a:0 -map 2:a:0 -map 3:s:0 -map 4:s:0 -map 5:s:0 \

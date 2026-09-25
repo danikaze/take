@@ -204,7 +204,10 @@ subtitle synchronization (global delay, per-line time/duration edits).
      support elsewhere), `sample-vp9.webm`/`sample-av1.webm` (the codecs
      YouTube actually ships), and — with 5.6's probe (2026-09-25) —
      `sample-multitrack.mkv`: the h264 clip with TWO synthesized audio
-     tracks tagged `eng` (default) and `jpn`, THREE `subrip` tracks (`eng`
+     tracks tagged `eng` (default: a 440 Hz beep 1 s on / 0.5 s off) and
+     `jpn` (a quieter 660 Hz beep 0.5 s on / 1 s off — different patterns,
+     so the waveform visibly follows the selected track and the silences
+     prove the peaks are real), THREE `subrip` tracks (`eng`
      default, `jpn`, a forced `eng`) and a PNG cover attachment — which
      Matroska exposes as an `attached_pic` VIDEO stream, the parser maps
      it back to an attachment. Reproducible: `npm run assets:multitrack`
