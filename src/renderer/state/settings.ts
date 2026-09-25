@@ -30,6 +30,7 @@ export type {
   DefaultLayout,
   ThemeName,
   TimelineLayout,
+  WaveformChannelMode,
 } from '@shared/api';
 
 const store = getDefaultStore();
@@ -81,6 +82,7 @@ const settingAtoms = {
   maxParallelJobs: settingAtom('maxParallelJobs'),
   defaultLayout: settingAtom('defaultLayout'),
   lastLayout: settingAtom('lastLayout'),
+  waveformChannels: settingAtom('waveformChannels'),
 } satisfies Record<RendererSettingKey, unknown>;
 
 /**

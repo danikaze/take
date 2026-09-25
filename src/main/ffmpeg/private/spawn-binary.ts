@@ -14,8 +14,14 @@ export type SpawnBinaryOptions = {
   signal?: AbortSignal;
   /** Kills the child after this long; the run then rejects with kind `timeout`. */
   timeout?: Milliseconds;
-  /** Called with every complete line the child writes to stdout. */
+  /** Called with every complete line the child writes to stdout (ignored with `onStdoutData`). */
   onStdout?: (line: string) => void;
+  /**
+   * Called with every raw chunk the child writes to stdout — for BINARY
+   * output (PCM samples), where line splitting and UTF-8 decoding would
+   * corrupt the bytes. When given, `onStdout` is not called.
+   */
+  onStdoutData?: (chunk: Buffer) => void;
   /** Called with every complete line the child writes to stderr. */
   onStderr?: (line: string) => void;
 };
@@ -46,10 +52,23 @@ async function readLines(
 }
 
 /**
+ * Feeds a child stream's raw chunks to `onData` — binary output, no
+ * decoding. Resolves once the stream closed.
+ */
+async function readBytes(
+  stream: Readable,
+  onData: (chunk: Buffer) => void
+): Promise<void> {
+  stream.on('data', onData);
+  await once(stream, 'close');
+}
+
+/**
  * The untyped runner every feature function of this layer is built on:
  * spawns `binary` with an args ARRAY — never a shell string, so a file name
  * with spaces, quotes or `$` is one argument and nothing gets interpreted —
- * hidden on Windows, streaming stdout and stderr line by line, and settling
+ * hidden on Windows, streaming stdout and stderr line by line (or stdout as raw bytes through
+ * `onStdoutData`, for binary output), and settling
  * ONLY through {@link FfmpegError}s: `binary-missing` (the path doesn't
  * exist), `spawn` (the OS wouldn't start it), `exit` (a non-zero code, with
  * the stderr tail), `cancelled` (the `signal` fired) or `timeout`. A
@@ -74,7 +93,7 @@ export async function spawnBinary(
   args: readonly string[],
   options: SpawnBinaryOptions = {}
 ): Promise<void> {
-  const { signal, timeout, onStdout, onStderr } = options;
+  const { signal, timeout, onStdout, onStdoutData, onStderr } = options;
   if (signal?.aborted) {
     throw new FfmpegError(
       'cancelled',
@@ -138,7 +157,9 @@ export async function spawnBinary(
   try {
     const [[code, killSignal]] = await Promise.all([
       closed,
-      readLines(child.stdout, (line) => onStdout?.(line)),
+      onStdoutData
+        ? readBytes(child.stdout, onStdoutData)
+        : readLines(child.stdout, (line) => onStdout?.(line)),
       readLines(child.stderr, collectStderr),
     ]);
 

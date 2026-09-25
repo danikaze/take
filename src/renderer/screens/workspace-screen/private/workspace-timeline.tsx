@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import type { FC } from 'react';
 
 import { Timeline } from '@renderer/components/shared/timeline';
@@ -19,7 +20,8 @@ export type WorkspaceTimelineProps = {
  * `changeCue`) and the file's audio streams for the waveform-source select —
  * that selection is deliberately SHARED with the preview's Audio select
  * (both drive `usePlayback`'s `selectedAudioIndex`): the waveform pictures
- * the track being played. The playhead travels as the clock ANCHOR — the
+ * the track being played, drawn from the peaks `media.readWaveform` decoded
+ * for it (`useTimeline().waveform` — loading and failure states included). The playhead travels as the clock ANCHOR — the
  * timeline's strip interpolates it per animation frame itself (see
  * `renderer/shared/playback`), so this component re-renders only on
  * play/pause/seek, zoom, and cue changes.
@@ -29,8 +31,17 @@ export type WorkspaceTimelineProps = {
  */
 export const WorkspaceTimeline: FC<WorkspaceTimelineProps> = ({ media }) => {
   const timeline = useTimeline();
-  const { selectedAudioIndex, selectAudio, seek } = usePlayback();
+  const { selectedAudioIndex, selectAudio, ensureWaveform, seek } =
+    usePlayback();
   const [timelineLayout] = useSetting('timelineLayout');
+  const [waveformChannels] = useSetting('waveformChannels');
+
+  // The "Waveform" setting decides how many channels the selected track is
+  // read with: a change re-reads it (a cached read with the other channel
+  // count doesn't count as read — see `ensureWaveform`).
+  useEffect(() => {
+    ensureWaveform();
+  }, [ensureWaveform, waveformChannels]);
 
   const audioStreams = media.streams.filter(
     (stream): stream is AudioStreamDescriptor => stream.type === 'audio'
@@ -46,6 +57,7 @@ export const WorkspaceTimeline: FC<WorkspaceTimelineProps> = ({ media }) => {
       layout={timelineLayout}
       audioStreams={audioStreams}
       selectedAudioIndex={selectedAudioIndex}
+      waveform={timeline.waveform}
       onSelectAudio={selectAudio}
       onSelectCue={timeline.selectCue}
       onChangeCue={timeline.changeCue}

@@ -5,7 +5,12 @@ import { Readable } from 'node:stream';
 
 import { protocol } from 'electron';
 
-import { isFfmpegError, probeMedia, readSubtitleStream } from '@main/ffmpeg';
+import {
+  isFfmpegError,
+  probeMedia,
+  readSubtitleStream,
+  readWaveform,
+} from '@main/ffmpeg';
 import type { QueryError } from '@main/ffmpeg';
 import type { BinaryName } from '@shared/api';
 import { MEDIA_URL_SCHEME, mediaUrlPath } from '@shared/api';
@@ -16,7 +21,9 @@ import type {
   MediaProbeResult,
   MediaQueryError,
   MediaSubtitlesResult,
+  MediaWaveformResult,
 } from '@shared/api';
+import type { WaveformChannels } from '@shared/media';
 import { parseByteRange } from '@shared/utils/byte-range';
 import { fileBaseName } from '@shared/utils/file-path';
 import { videoMimeType } from '@shared/utils/video-file';
@@ -166,7 +173,42 @@ export const mediaHandlers: AppApi['media'] = {
       throw error;
     }
   },
+
+  async readWaveform(path, streamIndex, channels) {
+    assertMediaPath(path);
+    assertStreamIndex(streamIndex);
+    assertWaveformChannels(channels);
+    const query = openQuery(path);
+    if (!query) return cancelledQuery(path);
+    const ffmpeg = await resolvedBinary('ffmpeg');
+    if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
+    try {
+      const result = await readWaveform({ ffmpeg }, path, streamIndex, {
+        channels,
+        signal: query.signal,
+      });
+      if (result.ok) return { ok: true, waveform: result.value };
+      return {
+        ok: false,
+        error: await classifyQueryFailure(path, result.error),
+      };
+    } catch (error) {
+      if (isFfmpegError(error) && error.kind === 'cancelled') {
+        return cancelledQuery(path);
+      }
+      throw error;
+    }
+  },
 };
+
+/** IPC arguments are untrusted: a waveform channel count is 1 or 2. */
+function assertWaveformChannels(
+  channels: unknown
+): asserts channels is WaveformChannels {
+  if (channels !== 1 && channels !== 2) {
+    throw new Error(`Invalid waveform channels: ${JSON.stringify(channels)}`);
+  }
+}
 
 /** IPC arguments are untrusted: a stream index is a non-negative integer. */
 function assertStreamIndex(index: unknown): asserts index is number {
@@ -249,7 +291,7 @@ async function classifyQueryFailure(
 
 // `MediaProbeResult`/`MediaSubtitlesResult` type the handlers above through
 // `AppApi['media']`; named here so the helpers' return types read the same.
-export type { MediaProbeResult, MediaSubtitlesResult };
+export type { MediaProbeResult, MediaSubtitlesResult, MediaWaveformResult };
 
 /**
  * Registers `take-media://` as a privileged scheme — MUST run before

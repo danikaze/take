@@ -7,6 +7,7 @@ import {
   openMediaFile,
   probeMediaFile,
   readMediaSubtitles,
+  readMediaWaveform,
   showOpenMediaDialog,
 } from '@renderer/api';
 import { playbackPositionAt } from '@renderer/shared/playback';
@@ -23,11 +24,14 @@ import { ACTIVE_JOB_STATUSES, isStructuralJob } from '@shared/jobs';
 import type { AddStreamJob, Job, RemoveStreamJob } from '@shared/jobs';
 import { isEditableSubtitle, subtitleCodecKind } from '@shared/media';
 import type {
+  AudioStreamDescriptor,
   FileDescriptor,
   StreamDescriptor,
   StreamStagedState,
   SubtitleCue,
   VideoStreamDescriptor,
+  Waveform,
+  WaveformChannels,
 } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 import { fileBaseName } from '@shared/utils/file-path';
@@ -39,6 +43,7 @@ import {
   MOCK_EXTERNAL_SUBTITLE,
   MOCK_FILE,
   MOCK_STREAMS,
+  MOCK_WAVEFORMS,
 } from './private/mock-media';
 import { stagedStreamFromFile } from './private/staged-stream';
 import {
@@ -106,6 +111,30 @@ export type SubtitleReadState =
     };
 
 /**
+ * Where one audio stream's waveform stands (see {@link LoadedMedia.waveforms}):
+ * being read, ready with its peaks, or failed with the reason. Mirrors
+ * `timeline-waveform`'s `TimelineWaveformState` (shared components may not
+ * import state); structural typing joins them at the workspace screen.
+ */
+export type WaveformState =
+  | {
+      /** Discriminant. */
+      status: 'loading';
+    }
+  | {
+      /** Discriminant. */
+      status: 'ready';
+      /** The peaks, as read with the channel count in `waveform.channels`. */
+      waveform: Waveform;
+    }
+  | {
+      /** Discriminant. */
+      status: 'failed';
+      /** Why the read failed (never `cancelled`). */
+      error: MediaQueryError;
+    };
+
+/**
  * The loaded media file with everything ffprobe reported about it. The
  * pristine snapshot: only loading/closing a file writes it — plus the probe
  * filling the streams in (`media.probe`, roadmap 5.6) and the `<video>`
@@ -137,6 +166,14 @@ export type LoadedMedia = {
    * rest). Empty for the demo, whose cues are fixtures.
    */
   subtitleReads: ReadonlyMap<number, SubtitleReadState>;
+  /**
+   * Per audio stream index, its waveform (see {@link WaveformState}) — the
+   * cache behind the timeline: only the SELECTED track is ever read
+   * ({@link ensureWaveform}), after the subtitle reads, and a track read
+   * once stays until the file is replaced or closed, when this whole object
+   * goes with it. The demo's entries are synthesized fixtures.
+   */
+  waveforms: ReadonlyMap<number, WaveformState>;
   /**
    * The duration PLAYBACK runs on — the `<video>` element's own, once its
    * `loadedmetadata` reported it ({@link reportVideoMetadata}). Playback
@@ -281,8 +318,12 @@ const playingAtom = atom(
 /** Volume percentage, 0–100. */
 const volumeAtom = atom(DEFAULT_VOLUME);
 
-/** Stream index of the audio track "playing", if any. */
-const selectedAudioIndexAtom = atom<number | undefined>(undefined);
+/**
+ * Stream index of the audio track "playing" — and the waveform's source.
+ * State-layer internal (`subtitle-editing.ts`'s timeline view reads it);
+ * components use {@link usePlayback}.
+ */
+export const selectedAudioIndexAtom = atom<number | undefined>(undefined);
 
 /**
  * Stream index of the subtitle track overlaid on the preview; `undefined` =
@@ -688,6 +729,12 @@ async function loadDemoMedia(): Promise<void> {
       cuesByStream: MOCK_CUES_BY_STREAM,
       probe: { status: 'ready' },
       subtitleReads: new Map(),
+      waveforms: new Map(
+        [...MOCK_WAVEFORMS].map(([index, waveform]) => [
+          index,
+          { status: 'ready' as const, waveform },
+        ])
+      ),
     },
     videoUrl,
     true
@@ -736,6 +783,7 @@ async function loadMediaPath(path: string): Promise<void> {
       cuesByStream: new Map(),
       probe: { status: 'loading' },
       subtitleReads: new Map(),
+      waveforms: new Map(),
     },
     mediaUrl(path)
   );
@@ -744,7 +792,89 @@ async function loadMediaPath(path: string): Promise<void> {
   if (generation !== loadGeneration) return;
   applyProbe(probed);
   if (!probed.ok) return;
-  await readSubtitleStreams(path, probed.info.streams, generation);
+  enqueueMediaRead(() =>
+    readSubtitleStreams(path, probed.info.streams, generation)
+  );
+  ensureWaveform();
+}
+
+/**
+ * The queue every read of the loaded file goes through, one at a time:
+ * the subtitle reads, then the waveform of the selected track, then any
+ * track selected later. Each read makes ffmpeg walk the whole container,
+ * and serial passes let the OS page cache serve the second one on; parallel
+ * passes over one big file would thrash the disk. A task's own failure is
+ * logged and never blocks the next.
+ */
+let mediaReads: Promise<void> = Promise.resolve();
+
+/** Appends a read to {@link mediaReads}. */
+function enqueueMediaRead(task: () => Promise<void>): void {
+  const run = (): Promise<void> =>
+    task().catch((error: unknown) => {
+      console.error('A media read failed unexpectedly:', error);
+    });
+  mediaReads = mediaReads.then(run, run);
+}
+
+/** The channel count to read a track's waveform with: the setting, capped by the track. */
+function wantedWaveformChannels(
+  stream: AudioStreamDescriptor
+): WaveformChannels {
+  const mono =
+    readSetting('waveformChannels') === 'mono' || (stream.channels ?? 2) < 2;
+  return mono ? 1 : 2;
+}
+
+/** Records one track's waveform state on the loaded media. */
+function setWaveformState(streamIndex: number, state: WaveformState): void {
+  const media = store.get(loadedMediaAtom);
+  if (!media) return;
+  const waveforms = new Map(media.waveforms);
+  waveforms.set(streamIndex, state);
+  store.set(loadedMediaAtom, { ...media, waveforms });
+}
+
+/**
+ * Makes sure the SELECTED audio track's waveform is read, with the channel
+ * count the `waveformChannels` setting asks for — queued behind the reads
+ * in flight ({@link mediaReads}), skipped when it is already cached with
+ * that channel count or being read, and for the demo (its waveforms are
+ * fixtures). Called after the probe, on every track selection, and when the
+ * setting changes (`WorkspaceTimeline`). A track switch while a read runs
+ * lets that read finish into the cache — main's cancellation is per file,
+ * not per query, and a decoded waveform is worth keeping — then reads the
+ * newly selected track.
+ */
+export function ensureWaveform(): void {
+  const generation = loadGeneration;
+  enqueueMediaRead(async () => {
+    if (generation !== loadGeneration || store.get(isDemoVideoAtom)) return;
+    const media = store.get(loadedMediaAtom);
+    const index = store.get(selectedAudioIndexAtom);
+    if (!media || media.probe.status !== 'ready' || index === undefined) {
+      return;
+    }
+    const stream = media.streams.find((entry) => entry.index === index);
+    if (!stream || stream.type !== 'audio') return;
+    const channels = wantedWaveformChannels(stream);
+    const cached = media.waveforms.get(index);
+    if (
+      cached?.status === 'loading' ||
+      (cached?.status === 'ready' && cached.waveform.channels === channels)
+    ) {
+      return;
+    }
+    setWaveformState(index, { status: 'loading' });
+    const result = await readMediaWaveform(media.file.path, index, channels);
+    if (generation !== loadGeneration) return;
+    if (!result.ok) {
+      if (result.error.kind === 'cancelled') return;
+      setWaveformState(index, { status: 'failed', error: result.error });
+      return;
+    }
+    setWaveformState(index, { status: 'ready', waveform: result.waveform });
+  });
 }
 
 /**
@@ -1216,6 +1346,7 @@ export function setVolume(volume: number): void {
  */
 export function selectAudio(index: number): void {
   store.set(selectedAudioIndexAtom, index);
+  ensureWaveform();
 }
 
 /**
@@ -1431,8 +1562,14 @@ export type PlaybackState = {
   nextFrame: () => void;
   /** Sets the volume (0–100). */
   setVolume: (volume: number) => void;
-  /** Selects the audio track. */
+  /** Selects the audio track — the waveform's source too (see {@link selectAudio}). */
   selectAudio: (index: number) => void;
+  /**
+   * Re-checks that the selected track's waveform is read with the channel
+   * count the setting asks for (see {@link ensureWaveform}) — the timeline
+   * calls it when the `waveformChannels` setting changes.
+   */
+  ensureWaveform: () => void;
   /** Selects the overlay subtitle track (`undefined` = off). */
   selectSubtitle: (index: number | undefined) => void;
   /**
@@ -1475,6 +1612,7 @@ export function usePlayback(): PlaybackState {
     nextFrame,
     setVolume,
     selectAudio,
+    ensureWaveform,
     selectSubtitle,
     reportVideoMetadata,
     syncVideoPosition,

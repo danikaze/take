@@ -37,5 +37,6 @@ export {
   openMediaFile,
   probeMediaFile,
   readMediaSubtitles,
+  readMediaWaveform,
 } from './private/media';
 export { getAllSettings, setSetting } from './private/settings';

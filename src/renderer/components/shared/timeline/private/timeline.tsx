@@ -12,6 +12,7 @@ import type { Milliseconds } from '@shared/types';
 
 import { TimelineBody } from './timeline-body';
 import type { TimelineLayout } from './timeline-body';
+import type { TimelineWaveformState } from './timeline-waveform';
 
 /** Props for {@link Timeline}. */
 export type TimelineProps = {
@@ -43,6 +44,12 @@ export type TimelineProps = {
   audioStreams?: readonly AudioStreamDescriptor[];
   /** Stream index of the waveform's audio source. */
   selectedAudioIndex?: number;
+  /**
+   * The selected track's waveform: real peaks when ready, a placeholder
+   * while loading or after a failure (see {@link TimelineWaveformState});
+   * omitted = a flat strip.
+   */
+  waveform?: TimelineWaveformState;
   /** Called with the stream index of the chosen waveform source. */
   onSelectAudio?: (index: number) => void;
   /** Called with the cue index when a block is clicked. */
@@ -96,6 +103,7 @@ export const Timeline: FC<TimelineProps> = ({
   layout = 'split',
   audioStreams = [],
   selectedAudioIndex,
+  waveform,
   onSelectAudio,
   onSelectCue,
   onChangeCue,
@@ -199,7 +207,7 @@ export const Timeline: FC<TimelineProps> = ({
         windowDuration={windowDuration}
         panCenter={panCenter}
         selectedIndex={selectedIndex}
-        waveformSeed={selectedAudioIndex ?? soleAudio?.index}
+        waveform={waveform}
         layout={layout}
         onPan={pan}
         onZoomBy={onZoomBy}

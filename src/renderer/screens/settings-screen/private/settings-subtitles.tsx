@@ -8,7 +8,10 @@ import { Checkbox } from '@renderer/components/ui/checkbox';
 import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { TooltipIcon } from '@renderer/components/ui/tooltip-icon';
 import { useSetting } from '@renderer/state/settings';
-import type { TimelineLayout } from '@renderer/state/settings';
+import type {
+  TimelineLayout,
+  WaveformChannelMode,
+} from '@renderer/state/settings';
 
 import { rowMatches } from './settings-section';
 import type { SettingsSectionProps } from './settings-section';
@@ -20,6 +23,15 @@ const WARN_OVERLAPS_ROW =
 /** Displayed text of the timeline-layout row. */
 const TIMELINE_LAYOUT_ROW =
   'Timeline layout 50/50 split Taller cues Cues over waveform';
+
+/** Displayed text of the waveform row. */
+const WAVEFORM_ROW = 'Waveform Stereo when available Mono';
+
+/** The waveform select's entries (values mirror {@link WaveformChannelMode}). */
+const WAVEFORM_OPTIONS: SelectOption<WaveformChannelMode>[] = [
+  { value: 'stereo', label: 'Stereo when available' },
+  { value: 'mono', label: 'Mono' },
+];
 
 /** The timeline-layout select's entries (values mirror {@link TimelineLayout}). */
 const TIMELINE_LAYOUT_OPTIONS: SelectOption<TimelineLayout>[] = [
@@ -42,6 +54,8 @@ export const SettingsSubtitles: FC<SettingsSectionProps> = ({ query }) => {
     'warnOverlappingCues'
   );
   const [timelineLayout, setTimelineLayout] = useSetting('timelineLayout');
+  const [waveformChannels, setWaveformChannels] =
+    useSetting('waveformChannels');
 
   return (
     <SettingsGroup title="Subtitles">
@@ -76,6 +90,27 @@ export const SettingsSubtitles: FC<SettingsSectionProps> = ({ query }) => {
           />
         </SettingsRow>
       )}
+      {rowMatches(query, SUBTITLES_SECTION, WAVEFORM_ROW) && (
+        <SettingsRow
+          label={
+            <>
+              Waveform{' '}
+              <TooltipIcon align="start">
+                Stereo draws the left channel up and the right channel down;
+                mono folds every track into one envelope, which can be easier to
+                read when syncing subtitles
+              </TooltipIcon>
+            </>
+          }
+        >
+          <Select
+            size="sm"
+            options={WAVEFORM_OPTIONS}
+            value={waveformChannels}
+            onChange={setWaveformChannels}
+          />
+        </SettingsRow>
+      )}
     </SettingsGroup>
   );
 };
@@ -84,7 +119,7 @@ export const SettingsSubtitles: FC<SettingsSectionProps> = ({ query }) => {
 export const SUBTITLES_SECTION = {
   id: 'subtitles',
   label: 'Subtitles',
-  rows: [WARN_OVERLAPS_ROW, TIMELINE_LAYOUT_ROW],
-  alsoMatches: ['captions', 'waveform'],
+  rows: [WARN_OVERLAPS_ROW, TIMELINE_LAYOUT_ROW, WAVEFORM_ROW],
+  alsoMatches: ['captions', 'audio', 'channels'],
   View: SettingsSubtitles,
 } as const;

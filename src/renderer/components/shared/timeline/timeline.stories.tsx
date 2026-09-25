@@ -6,6 +6,26 @@ import type { PlaybackClock } from '@renderer/shared/playback';
 import type { AudioStreamDescriptor, SubtitleCue } from '@shared/media';
 
 import { Timeline } from './index';
+import type { TimelineWaveformState } from './index';
+
+/** A synthesized stereo waveform for the stories (summed sines, like the wireframe). */
+function sampleWaveform(seed: number, duration: number): TimelineWaveformState {
+  const peaksPerSecond = 100;
+  const buckets = Math.ceil((duration / 1000) * peaksPerSecond);
+  const peaks = new Uint8Array(buckets * 2);
+  for (let bucket = 0; bucket < buckets; bucket++) {
+    const t = bucket / peaksPerSecond;
+    const amplitude = (offset: number): number =>
+      Math.abs(
+        Math.sin(t * 2.1 + offset * 5) * 0.55 +
+          Math.sin(t * 0.53 + offset * 11) * 0.3 +
+          Math.sin(t * 11.3 + offset * 17) * 0.25
+      ) / 1.1;
+    peaks[bucket * 2] = Math.round(amplitude(seed) * 255);
+    peaks[bucket * 2 + 1] = Math.round(amplitude(seed + 1) * 200);
+  }
+  return { status: 'ready', waveform: { channels: 2, peaksPerSecond, peaks } };
+}
 
 const meta = {
   title: 'shared/Timeline',
@@ -55,6 +75,7 @@ const InteractiveTimeline: FC = () => {
         selectedIndex={selected}
         audioStreams={SAMPLE_AUDIO_STREAMS}
         selectedAudioIndex={audioIndex}
+        waveform={sampleWaveform(audioIndex, DURATION)}
         onSelectAudio={setAudioIndex}
         onSelectCue={setSelected}
         onChangeCue={(index, cue) =>
@@ -104,6 +125,7 @@ const PlayingTimeline: FC = () => {
         windowDuration={30_000}
         audioStreams={SAMPLE_AUDIO_STREAMS.slice(0, 1)}
         selectedAudioIndex={1}
+        waveform={sampleWaveform(1, DURATION)}
       />
     </div>
   );
@@ -135,6 +157,7 @@ const LayoutsShowcase: FC = () => (
             layout={layout}
             audioStreams={SAMPLE_AUDIO_STREAMS}
             selectedAudioIndex={1}
+            waveform={sampleWaveform(1, DURATION)}
           />
         </div>
       </div>
@@ -150,4 +173,36 @@ export const Layouts: Story = {
     windowDuration: 30_000,
   },
   render: () => <LayoutsShowcase />,
+};
+
+/** The strip while the selected track is still being decoded. */
+export const WaveformLoading: Story = {
+  args: {
+    cues: [],
+    clock: { position: 0 },
+    duration: DURATION,
+    windowDuration: 60_000,
+    waveform: { status: 'loading' },
+  },
+  render: (args) => (
+    <div className="h-64">
+      <Timeline {...args} />
+    </div>
+  ),
+};
+
+/** The strip after the decode failed: a flat lane with the reason on hover. */
+export const WaveformFailed: Story = {
+  args: {
+    cues: [],
+    clock: { position: 0 },
+    duration: DURATION,
+    windowDuration: 60_000,
+    waveform: { status: 'failed', error: { kind: 'unreadable' } },
+  },
+  render: (args) => (
+    <div className="h-64">
+      <Timeline {...args} />
+    </div>
+  ),
 };

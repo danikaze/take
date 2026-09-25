@@ -41,6 +41,16 @@ export const LAYOUT_PRESETS = ['all', 'subs', 'streams'] as const;
  */
 export type LayoutPreset = (typeof LAYOUT_PRESETS)[number];
 
+/** The choices of the "Waveform" setting (see {@link WaveformChannelMode}). */
+export const WAVEFORM_CHANNEL_MODES = ['stereo', 'mono'] as const;
+
+/**
+ * How the timeline's waveform is read: `stereo` keeps left and right when
+ * the track has them (drawn left up, right down), `mono` folds every track
+ * into one envelope — easier to read when syncing subtitles.
+ */
+export type WaveformChannelMode = (typeof WAVEFORM_CHANNEL_MODES)[number];
+
 /** The choices of the "Default layout" setting (see {@link DefaultLayout}). */
 export const DEFAULT_LAYOUTS = ['last', ...LAYOUT_PRESETS] as const;
 
@@ -75,6 +85,8 @@ export type AppSettings = {
   warnOverlappingCues: boolean;
   /** How the Timeline strip divides its height (see {@link TimelineLayout}). */
   timelineLayout: TimelineLayout;
+  /** How the timeline's waveform is read (see {@link WaveformChannelMode}). */
+  waveformChannels: WaveformChannelMode;
   /**
    * How many jobs may run at once; the rest queue (`1` = queue everything).
    * NO settings row today: the job manager's queue is serial (roadmap 5.1 B —
@@ -114,6 +126,7 @@ export const SETTING_DEFAULTS: AppSettings = {
   longJumpSpan: 30,
   warnOverlappingCues: true,
   timelineLayout: 'split',
+  waveformChannels: 'stereo',
   maxParallelJobs: 2,
   defaultLayout: 'streams',
   lastLayout: 'streams',
@@ -193,6 +206,7 @@ const SETTING_VALIDATORS: {
   longJumpSpan: isNumberAtLeast(MIN_JUMP_SPAN),
   warnOverlappingCues: isBoolean,
   timelineLayout: isOneOf(TIMELINE_LAYOUTS),
+  waveformChannels: isOneOf(WAVEFORM_CHANNEL_MODES),
   maxParallelJobs: isPositiveInteger,
   defaultLayout: isOneOf(DEFAULT_LAYOUTS),
   lastLayout: isOneOf(LAYOUT_PRESETS),

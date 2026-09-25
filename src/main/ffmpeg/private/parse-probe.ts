@@ -186,6 +186,7 @@ function parseStream(stream: JsonRecord): StreamDescriptor | undefined {
         ...base,
         type: 'audio',
         channelLayout: channelLayout(stream),
+        channels: numberField(stream, 'channels'),
         sampleRate: numberField(stream, 'sample_rate'),
         bitrate: numberField(stream, 'bit_rate'),
       });

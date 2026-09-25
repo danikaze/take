@@ -86,6 +86,8 @@ export type AudioStreamDescriptor = StreamDescriptorBase & {
   type: 'audio';
   /** Channel layout label as ffprobe reports it (e.g. `5.1`, `stereo`). */
   channelLayout?: string;
+  /** Number of channels (`2` for stereo, `6` for 5.1) — decides how the waveform is read. */
+  channels?: number;
   /** Sample rate; shown in kHz (e.g. `48 kHz`). */
   sampleRate?: Hertz;
   /** Bit rate; shown in kb/s or Mb/s (e.g. `320 kb/s`). */
@@ -157,6 +159,31 @@ export type MediaInfo = {
   file: FileDescriptor;
   /** Its streams, in container order — one {@link StreamDescriptor} per stream ffprobe listed. */
   streams: readonly StreamDescriptor[];
+};
+
+/**
+ * How many channels a waveform is read with: `1` folds the track into one
+ * mono envelope, `2` keeps left and right (a track with more channels is
+ * downmixed to stereo). Driven by the renderer from the `waveformChannels`
+ * setting and the track's channel count.
+ */
+export type WaveformChannels = 1 | 2;
+
+/**
+ * A track's waveform as the timeline draws it (`media.readWaveform`): the
+ * max-abs peak of every bucket of media time, per channel — enough for a
+ * mirrored envelope, and two hours fit in well under 2 MB.
+ */
+export type Waveform = {
+  /** `1`: one envelope per bucket; `2`: left then right per bucket (see {@link WaveformChannels}). */
+  channels: WaveformChannels;
+  /** Buckets per second of media (`100`: a bucket is 10 ms). */
+  peaksPerSecond: number;
+  /**
+   * Max-abs peak per bucket and channel, `0`–`255`, interleaved
+   * (`L, R, L, R, …` for stereo): `peaks.length === buckets × channels`.
+   */
+  peaks: Uint8Array;
 };
 
 /**

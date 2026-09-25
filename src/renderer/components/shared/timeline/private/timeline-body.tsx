@@ -3,13 +3,16 @@ import { useEffect, useRef, useState } from 'react';
 import type { FC, PointerEvent } from 'react';
 
 import { SubtitleText } from '@renderer/components/ui/subtitle-text';
+import { Tooltip } from '@renderer/components/ui/tooltip';
 import { usePlaybackPosition } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
+import type { MediaQueryErrorKind } from '@shared/api';
 import type { SubtitleCue } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 import { formatTimecode } from '@shared/utils/format';
 
 import { TimelineWaveform } from './timeline-waveform';
+import type { TimelineWaveformState } from './timeline-waveform';
 
 /**
  * How the strip divides its height below the ruler (a user setting):
@@ -59,10 +62,11 @@ export type TimelineBodyProps = {
   /** Index (into `cues`) of the selected cue block, if any. */
   selectedIndex?: number;
   /**
-   * Seeds the pseudo-waveform (the source audio stream's container index);
-   * omitted renders the flat placeholder strip instead.
+   * The selected audio track's waveform — drawn when ready, a pulsing
+   * placeholder while loading, a flat lane with a note when failed; omitted
+   * = no audio track (a flat lane).
    */
-  waveformSeed?: number;
+  waveform?: TimelineWaveformState;
   /** How the strip divides its height (see {@link TimelineLayout}). */
   layout: TimelineLayout;
   /** Called with the new window center while wheel/trackpad-panning. */
@@ -96,6 +100,16 @@ const DRAG_SNAP: Milliseconds = 10;
 
 /** Pointer travel (px) below which a block gesture stays a click. */
 const DRAG_THRESHOLD = 3;
+
+/** The failed waveform placeholder's tooltip per query error kind. */
+const WAVEFORM_FAILURE_COPY: Record<MediaQueryErrorKind, string> = {
+  'binary-unavailable':
+    'ffmpeg is not available, so the audio could not be decoded',
+  'not-found': 'The file could not be found anymore',
+  'unreadable': 'The audio track could not be decoded',
+  'timeout': 'Decoding the audio track took too long',
+  'cancelled': 'Decoding the audio track was cancelled',
+};
 
 /** Wheel travel (px) over which a ⌘/Ctrl-scroll doubles/halves the window. */
 const WHEEL_ZOOM_DOUBLING = 200;
@@ -143,7 +157,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   windowDuration,
   panCenter,
   selectedIndex,
-  waveformSeed,
+  waveform,
   layout,
   onPan,
   onZoomBy,
@@ -363,13 +377,33 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
       {/* waveform — a deterministic pseudo-waveform of the selected audio
           stream (real peaks arrive with the ffmpeg backend, steps 4/5);
           the flat strip while the file has no audio stream */}
-      <div className={clsx('bg-line-soft/40', LAYOUT_CLASSES[layout].waveform)}>
-        {waveformSeed !== undefined && (
+      <div
+        className={clsx(
+          'relative bg-line-soft/40',
+          LAYOUT_CLASSES[layout].waveform,
+          waveform?.status === 'loading' && 'animate-pulse'
+        )}
+      >
+        {waveform?.status === 'ready' ? (
           <TimelineWaveform
             windowStart={windowStart}
             windowDuration={windowDuration}
-            seed={waveformSeed}
+            waveform={waveform.waveform}
           />
+        ) : (
+          <span className="absolute inset-x-0 top-1/2 border-t border-line-soft" />
+        )}
+        {waveform?.status === 'loading' && (
+          <span className="absolute top-1 left-2 text-[10px] text-ink-soft">
+            reading waveform…
+          </span>
+        )}
+        {waveform?.status === 'failed' && (
+          <Tooltip content={WAVEFORM_FAILURE_COPY[waveform.error.kind]}>
+            <span className="absolute top-1 left-2 text-[10px] text-ink-soft">
+              no waveform
+            </span>
+          </Tooltip>
         )}
       </div>
       {/* cue blocks — click selects; with `onChangeCue`, dragging the body

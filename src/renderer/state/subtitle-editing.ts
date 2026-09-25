@@ -28,8 +28,9 @@ import {
   playbackClockAtom,
   playbackDurationAtom,
   seek,
+  selectedAudioIndexAtom,
 } from './workspace';
-import type { SubtitleReadState } from './workspace';
+import type { SubtitleReadState, WaveformState } from './workspace';
 
 /**
  * Subtitle-editing state: which stream the editor targets, the cue-edit
@@ -121,6 +122,14 @@ const clampedSelectedCueAtom = atom<number | undefined>((get) => {
   return index !== undefined && index < get(editedCuesAtom).length
     ? index
     : undefined;
+});
+
+/** The selected audio track's waveform state, for the timeline's strip (see `WaveformState`). */
+const selectedWaveformAtom = atom<WaveformState | undefined>((get) => {
+  const index = get(selectedAudioIndexAtom);
+  return index === undefined
+    ? undefined
+    : get(loadedMediaAtom)?.waveforms.get(index);
 });
 
 /** Whether the edited stream has unapplied cue edits. */
@@ -343,6 +352,11 @@ export type TimelineView = {
   duration: Milliseconds;
   /** Width of the visible window: the zoom level, capped at `duration`. */
   windowDuration: Milliseconds;
+  /**
+   * The selected audio track's waveform — being read, ready, or failed —
+   * or `undefined` with no audio track selected (see `WaveformState`).
+   */
+  waveform: WaveformState | undefined;
   /** Index of the selected cue, if any (shared with the cue table). */
   selectedIndex: number | undefined;
   /** Selects a cue block (see {@link selectCue}). */
@@ -373,6 +387,7 @@ export function useTimeline(): TimelineView {
     clock: useAtomValue(playbackClockAtom),
     duration: useAtomValue(playbackDurationAtom),
     windowDuration: useAtomValue(effectiveTimelineWindowAtom),
+    waveform: useAtomValue(selectedWaveformAtom),
     selectedIndex: useAtomValue(clampedSelectedCueAtom),
     selectCue,
     changeCue,

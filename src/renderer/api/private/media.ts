@@ -21,3 +21,8 @@ export const readMediaSubtitles: AppApi['media']['readSubtitles'] = (
   path,
   streamIndex
 ) => bridge().media.readSubtitles(path, streamIndex);
+export const readMediaWaveform: AppApi['media']['readWaveform'] = (
+  path,
+  streamIndex,
+  channels
+) => bridge().media.readWaveform(path, streamIndex, channels);

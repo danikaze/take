@@ -141,6 +141,8 @@ describe('parseProbeOutput', () => {
       language: 'eng',
       title: 'English',
       flags: ['default'],
+      channels: 1,
+      channelLayout: 'mono',
     });
     expect(streamAt(streams, 2)).toMatchObject({
       language: 'jpn',
@@ -190,6 +192,7 @@ describe('parseProbeOutput', () => {
     });
     expect(streamAt(streams, 1)).toMatchObject({
       type: 'audio',
+      channels: 6,
       channelLayout: '5.1(side)',
       sampleRate: 48000,
       bitrate: 640000,

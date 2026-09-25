@@ -47,6 +47,8 @@ describe('isSettingValue', () => {
     expect(isSettingValue('theme', 'blue')).toBe(false);
     expect(isSettingValue('timelineLayout', 'overlay')).toBe(true);
     expect(isSettingValue('timelineLayout', 'stacked')).toBe(false);
+    expect(isSettingValue('waveformChannels', 'mono')).toBe(true);
+    expect(isSettingValue('waveformChannels', '5.1')).toBe(false);
     expect(isSettingValue('defaultLayout', 'last')).toBe(true);
     expect(isSettingValue('defaultLayout', 'subs')).toBe(true);
     expect(isSettingValue('lastLayout', 'subs')).toBe(true);

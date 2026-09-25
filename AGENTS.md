@@ -65,9 +65,9 @@ subtitle synchronization (global delay, per-line time/duration edits).
      cue text wrapping across lines (pre-line, so a cue's own line breaks
      render; owner-tuned to the same roomy size/padding in every mode), the
      playhead spanning the full strip (pointer-transparent) — and its
-     waveform
-     strip is a deterministic per-stream placeholder (`--color-wave` token;
-     real peaks arrive with steps 4/5) for the audio picked in the header's
+     waveform strip draws REAL peaks since 5.6's third slice (2026-09-26;
+     `--color-wave` token) — the demo's are synthesized fixtures
+     (`MOCK_WAVEFORMS`) for the audio picked in the header's
      waveform select — shared with the preview's Audio select, label-only
      when the file has a single audio stream; the sync ACTION is still to
      come),
@@ -1072,9 +1072,49 @@ pipe:1` — ffmpeg converts whatever TEXT codec the track has (`subrip`,
      6-second file with 54 seconds of dead strip after its end, which the
      24-minute demo had hidden; and the strip's extent now reads the same
      `playbackDurationAtom` as the seek bar, per the two-source duration
-     rule. Next: the `+ Add` file's
-     own read (`fs.readFile` + `parseSrt`, encoding detection) with the
-     real picker, and the Subtitles/Timeline skeletons of 4.6.
+     rule. **THIRD SLICE ✅ — `media.readWaveform(path, streamIndex, channels)`
+     (landed 2026-09-26): real peaks in the timeline.** Layer A's
+     `readWaveform({ ffmpeg }, path, index, { channels, signal, onPeaks })`
+     runs `ffmpeg -map 0:N -ac <1|2> -ar 8000 -f s16le pipe:1` and folds
+     the raw samples AS THEY ARRIVE (`createPeakFolder`, pure and
+     chunk-boundary-safe; the runner gained an `onStdoutData` raw-bytes mode
+     for binary output) into max-abs peaks per 10 ms and channel, `0`–`255`
+     in ONE interleaved `Uint8Array` (`Waveform` in `@shared/media`:
+     `channels`, `peaksPerSecond`, `peaks`) — two hours of stereo is 1.4 MB,
+     which structured clone copies in milliseconds, so the result crosses
+     IPC in ONE message; the decode itself (tens of seconds for two hours,
+     disk permitting) is the cost, and `onPeaks` is the seam for
+     progressive delivery later, unused today (owner decision: one message
+     now, optimize later). **The renderer drives the channel count:** the
+     `waveformChannels` setting (Settings → Subtitles: "Stereo when
+     available" | "Mono", default stereo) capped by the track's parsed
+     `channels` (new on `AudioStreamDescriptor`; a mono track is never drawn
+     as two identical halves). **Only the SELECTED track is read**, queued
+     behind the subtitle reads in the ONE serial read queue
+     (`mediaReads`/`enqueueMediaRead`, `state/workspace.ts`) — every read
+     walks the whole container, and parallel passes would thrash the disk —
+     by `ensureWaveform()`: after the probe, on every track selection, and
+     when the setting changes (`WorkspaceTimeline`'s effect); results cache
+     on `LoadedMedia.waveforms` per stream index (a read with the other
+     channel count re-reads), and the cache dies with the file, since the
+     loaded-media object goes on replace/close — nothing is kept in main.
+     A track switch mid-read lets that read finish into the cache (main's
+     cancellation is per file, not per query). **Drawing** (`ui`-free
+     `TimelineWaveform`): 600 fixed bars per window, each the loudest
+     bucket it covers — mono mirrored around the middle, stereo left UP /
+     right DOWN (owner's layout) — through `fill-wave`, theme-aware; while
+     loading, the lane pulses with a small "reading waveform…" note (no
+     spinner: the cues are the content), and after a failure it stays flat
+     with a "no waveform" note carrying the reason as tooltip. The 4.6
+     skeletons for the Subtitles/Timeline panels are thereby covered for the
+     no-ffmpeg case at the lane level. Tests: `createPeakFolder` (scaling,
+     interleaving, mid-frame chunk splits, the trailing bucket) and
+     `readWaveform` over a fake ffmpeg printing hand-built PCM (a loud left
+     - silent right channel comes out as `128, 0` pairs); the e2e asserts
+       the multitrack asset's pre-selected sine track leaves the loading state
+       and draws non-flat bars. Next: the `+ Add` file's
+       own read (`fs.readFile` + `parseSrt`, encoding detection) with the
+       real picker, and the Subtitles/Timeline skeletons of 4.6.
    - 5.7 ✅ **Types graduated to `src/shared` — as TOPIC folders, not into the
      API contract files.** `renderer/shared/media` → `src/shared/media/`
      (`FileDescriptor`, `StreamDescriptor` + variants, `SubtitleCue`, …) and

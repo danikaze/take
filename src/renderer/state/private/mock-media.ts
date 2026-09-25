@@ -2,7 +2,9 @@ import type {
   FileDescriptor,
   StreamDescriptor,
   SubtitleCue,
+  Waveform,
 } from '@shared/media';
+import type { Milliseconds } from '@shared/types';
 
 /**
  * Demo-file fixtures for the mock UI (roadmap step 3): the file, streams,
@@ -163,3 +165,43 @@ export const MOCK_EXTERNAL_SUBTITLE: FileDescriptor = {
   container: 'srt',
   size: 24_812,
 };
+
+/**
+ * Deterministic pseudo-amplitude (0–1) of stream `seed` at `time` — summed
+ * sines like the wireframe's canvas. The demo file has no audio to decode
+ * (its clip is a fixture looping under a fictional stream list), so its
+ * waveforms are synthesized from this instead of read through ffmpeg.
+ */
+function amplitude(time: Milliseconds, seed: number): number {
+  const t = time / 1000;
+  return (
+    Math.abs(
+      Math.sin(t * 2.1 + seed * 5) * 0.55 +
+        Math.sin(t * 0.53 + seed * 11) * 0.3 +
+        Math.sin(t * 11.3 + seed * 17) * 0.25
+    ) / 1.1
+  );
+}
+
+/** Synthesizes a stereo waveform for one demo audio stream over the demo's duration. */
+function mockWaveform(seed: number): Waveform {
+  const peaksPerSecond = 100;
+  const buckets = Math.ceil(
+    ((MOCK_FILE.duration ?? 0) / 1000) * peaksPerSecond
+  );
+  const peaks = new Uint8Array(buckets * 2);
+  for (let bucket = 0; bucket < buckets; bucket++) {
+    const time = (bucket / peaksPerSecond) * 1000;
+    peaks[bucket * 2] = Math.round(amplitude(time, seed) * 255);
+    peaks[bucket * 2 + 1] = Math.round(amplitude(time, seed + 1) * 200);
+  }
+  return { channels: 2, peaksPerSecond, peaks };
+}
+
+/** Waveforms per demo audio-stream index — the demo stand-in for read peaks. */
+export const MOCK_WAVEFORMS: ReadonlyMap<number, Waveform> = new Map(
+  MOCK_STREAMS.filter((stream) => stream.type === 'audio').map((stream) => [
+    stream.index,
+    mockWaveform(stream.index),
+  ])
+);

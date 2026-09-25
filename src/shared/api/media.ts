@@ -7,7 +7,13 @@
  * ffprobe query filling in the open file's streams (roadmap 5.6; the cue
  * reads follow). Implementations live in `src/main/api/media.ts`.
  */
-import type { FileDescriptor, MediaInfo, SubtitleCue } from '@shared/media';
+import type {
+  FileDescriptor,
+  MediaInfo,
+  SubtitleCue,
+  Waveform,
+  WaveformChannels,
+} from '@shared/media';
 
 /**
  * Why a media file could not be opened (see {@link MediaOpenError}). Main
@@ -100,6 +106,21 @@ export type MediaSubtitlesResult =
       error: MediaQueryError;
     };
 
+/** Result of `media.readWaveform` (see {@link MediaApiNamespace}). */
+export type MediaWaveformResult =
+  | {
+      /** Discriminant. */
+      ok: true;
+      /** The track's peaks (see {@link Waveform}). */
+      waveform: Waveform;
+    }
+  | {
+      /** Discriminant. */
+      ok: false;
+      /** Why the track could not be read. */
+      error: MediaQueryError;
+    };
+
 /** Methods of the `media` namespace: the open file, as main knows it. */
 export type MediaApiNamespace = {
   /**
@@ -139,6 +160,21 @@ export type MediaApiNamespace = {
     path: string,
     streamIndex: number
   ): Promise<MediaSubtitlesResult>;
+  /**
+   * Reads one audio stream of the OPEN file as waveform peaks: ffmpeg
+   * decodes it to low-rate PCM (`-ac <channels> -ar 8000 -f s16le`), main
+   * folds the samples into max-abs peaks per 10 ms as they arrive, and ONE
+   * message carries the result — 720 KB per channel for two hours. The
+   * renderer picks `channels` from the `waveformChannels` setting and the
+   * track's channel count. Same lifetime rules as the other queries; a
+   * non-absolute path, a non-integer index or a channel count other than
+   * 1 or 2 throws.
+   */
+  readWaveform(
+    path: string,
+    streamIndex: number,
+    channels: WaveformChannels
+  ): Promise<MediaWaveformResult>;
 };
 
 /**
@@ -151,6 +187,7 @@ export const MEDIA_METHOD_NAMES = [
   'close',
   'probe',
   'readSubtitles',
+  'readWaveform',
 ] as const satisfies readonly (keyof MediaApiNamespace & string)[];
 
 /**
