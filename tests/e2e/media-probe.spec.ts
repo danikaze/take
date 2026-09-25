@@ -96,6 +96,17 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await subtitles.getByRole('cell', { name: 'Run!' }).click();
   await expect(subtitles.locator('textarea')).toHaveValue('<i>Run!</i>');
 
+  // The timeline spans the FILE (6 s), not a fixed 60-second window: the
+  // ruler ends at 0:06, and Zoom out has nothing wider to show.
+  const timeline = window
+    .locator('section', {
+      has: window.getByRole('heading', { name: 'Timeline' }),
+    })
+    .last();
+  await expect(timeline.getByText('00:00:06.000')).toBeVisible();
+  await expect(timeline.getByText('00:00:10.000')).toHaveCount(0);
+  await expect(timeline.getByRole('button', { name: '−' })).toBeDisabled();
+
   // A second drop replaces the first: the rows are the new file's only.
   await dropAsset(
     window.getByRole('heading', { name: 'Streams' }),

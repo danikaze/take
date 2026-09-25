@@ -113,6 +113,8 @@ export const Timeline: FC<TimelineProps> = ({
    */
   const [panCenter, setPanCenter] = useState<Milliseconds>();
   const { cmdOrControlKeySymbol } = useAppConstants();
+  /** The window already spans the whole media: nothing wider to show. */
+  const zoomedOut = duration > 0 && windowDuration >= duration;
 
   /** Pans the window to a new center, kept inside the media's range. */
   const pan = (center: Milliseconds): void => {
@@ -151,9 +153,13 @@ export const Timeline: FC<TimelineProps> = ({
           </Tooltip>
           <span className="text-[11px] text-ink-soft">zoom</span>
           <Tooltip
-            content={`Zoom out (wider window) — or scroll the strip holding ${cmdOrControlKeySymbol}`}
+            content={
+              zoomedOut
+                ? 'The window already spans the whole media'
+                : `Zoom out (wider window) — or scroll the strip holding ${cmdOrControlKeySymbol}`
+            }
           >
-            <Button size="sm" onClick={onZoomOut}>
+            <Button size="sm" disabled={zoomedOut} onClick={onZoomOut}>
               −
             </Button>
           </Tooltip>

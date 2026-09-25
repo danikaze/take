@@ -1065,7 +1065,14 @@ pipe:1` — ffmpeg converts whatever TEXT codec the track has (`subrip`,
      `capture-fixtures.mjs`); the multitrack asset's last English cue is
      `<i>Run!</i>` so the tag path is exercised end to end — the e2e expects
      `3 cues` on the row, the italic cue rendered as `<em>` in the table
-     and the raw `<i>Run!</i>` in the textarea. Next: the `+ Add` file's
+     and the raw `<i>Run!</i>` in the textarea. **The timeline spans the FILE** (fixed the same day): the visible window
+     is the zoom level CAPPED at the playback duration
+     (`effectiveTimelineWindowAtom`, `zoomBy`'s bounds capped too, Zoom out
+     disabled at the cap) — before, a fixed 60-second default left a
+     6-second file with 54 seconds of dead strip after its end, which the
+     24-minute demo had hidden; and the strip's extent now reads the same
+     `playbackDurationAtom` as the seek bar, per the two-source duration
+     rule. Next: the `+ Add` file's
      own read (`fs.readFile` + `parseSrt`, encoding detection) with the
      real picker, and the Subtitles/Timeline skeletons of 4.6.
    - 5.7 ✅ **Types graduated to `src/shared` — as TOPIC folders, not into the

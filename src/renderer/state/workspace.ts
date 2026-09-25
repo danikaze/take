@@ -471,9 +471,13 @@ let closeGeneration = 0;
 /**
  * The duration playback runs on: the `<video>` element's once reported,
  * else ffprobe's (or the demo's fictional one) — see
- * {@link LoadedMedia.playbackDuration}. 0 with no file.
+ * {@link LoadedMedia.playbackDuration}. 0 with no file. State-layer
+ * internal: the transport reads it through {@link usePlayback}, the
+ * timeline's extent and zoom bounds through `useTimeline`
+ * (`subtitle-editing.ts`), so the seek bar, the strip and the end-of-media
+ * timer agree on one number.
  */
-const playbackDurationAtom = atom<Milliseconds>((get) => {
+export const playbackDurationAtom = atom<Milliseconds>((get) => {
   const media = get(loadedMediaAtom);
   return media?.playbackDuration ?? media?.file.duration ?? 0;
 });

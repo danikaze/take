@@ -26,6 +26,7 @@ import {
   loadedMediaAtom,
   overlaySubtitleIndexAtom,
   playbackClockAtom,
+  playbackDurationAtom,
   seek,
 } from './workspace';
 import type { SubtitleReadState } from './workspace';
@@ -43,9 +44,33 @@ import type { SubtitleReadState } from './workspace';
 
 export type { CueEdits };
 
-/** Narrowest/widest the timeline window zooms to. */
-const MIN_TIMELINE_WINDOW: Milliseconds = 5_000;
+/** Narrowest/widest the timeline window zooms to — further capped by the media's length. */
+const MIN_TIMELINE_WINDOW: Milliseconds = 2_000;
 const MAX_TIMELINE_WINDOW: Milliseconds = 600_000;
+
+/**
+ * The window the timeline actually shows: the zoom level
+ * (`timelineWindowDurationAtom`) capped at the media's playback duration —
+ * a 6-second file fills the strip with those 6 seconds instead of 54
+ * seconds of dead space after its end. The zoom level itself is left
+ * alone, so a longer file opened next still gets the default window; with
+ * no duration known yet (0) the zoom level shows as is.
+ */
+const effectiveTimelineWindowAtom = atom<Milliseconds>((get) => {
+  const window = get(timelineWindowDurationAtom);
+  const duration = get(playbackDurationAtom);
+  return duration > 0 ? Math.min(window, duration) : window;
+});
+
+/** The zoom range for the loaded media: the fixed bounds, capped by its length. */
+function timelineWindowBounds(): { min: Milliseconds; max: Milliseconds } {
+  const duration = store.get(playbackDurationAtom);
+  const max =
+    duration > 0
+      ? Math.min(MAX_TIMELINE_WINDOW, duration)
+      : MAX_TIMELINE_WINDOW;
+  return { min: Math.min(MIN_TIMELINE_WINDOW, max), max };
+}
 
 /** Reused empty cue list, so "no stream" renders stably. */
 const NO_CUES: readonly SubtitleCue[] = [];
@@ -225,14 +250,12 @@ export function exportCues(): void {
  *   `> 1` widens (zooms out).
  */
 export function zoomBy(factor: number): void {
+  const { min, max } = timelineWindowBounds();
   store.set(
     timelineWindowDurationAtom,
     Math.min(
-      MAX_TIMELINE_WINDOW,
-      Math.max(
-        MIN_TIMELINE_WINDOW,
-        store.get(timelineWindowDurationAtom) * factor
-      )
+      max,
+      Math.max(min, store.get(effectiveTimelineWindowAtom) * factor)
     )
   );
 }
@@ -313,9 +336,12 @@ export type TimelineView = {
    * `renderer/shared/playback`.
    */
   clock: PlaybackClock;
-  /** Total media duration (bounds the window follow). */
+  /**
+   * The playback duration (bounds the window follow) — the same number the
+   * transport's seek bar runs on (see `playbackDurationAtom`).
+   */
   duration: Milliseconds;
-  /** Width of the visible window (the zoom level). */
+  /** Width of the visible window: the zoom level, capped at `duration`. */
   windowDuration: Milliseconds;
   /** Index of the selected cue, if any (shared with the cue table). */
   selectedIndex: number | undefined;
@@ -345,8 +371,8 @@ export function useTimeline(): TimelineView {
   return {
     cues: useAtomValue(editedCuesAtom),
     clock: useAtomValue(playbackClockAtom),
-    duration: useAtomValue(loadedMediaAtom)?.file.duration ?? 0,
-    windowDuration: useAtomValue(timelineWindowDurationAtom),
+    duration: useAtomValue(playbackDurationAtom),
+    windowDuration: useAtomValue(effectiveTimelineWindowAtom),
     selectedIndex: useAtomValue(clampedSelectedCueAtom),
     selectCue,
     changeCue,
