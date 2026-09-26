@@ -1,0 +1,149 @@
+import { copyFile, mkdtemp, readFile, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+import { _electron as electron, expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+import { isFfmpegReady } from '@shared/api';
+import type { AppApi, FfmpegStatus } from '@shared/api';
+
+import { assetPath, dropFile } from './drop';
+import { createUserDataDir, launchArgs } from './launch';
+
+/** Main's binary resolution, through the bridge (see `media-probe.spec.ts`). */
+function readFfmpegStatus(window: Page): Promise<FfmpegStatus> {
+  return window.evaluate(() => {
+    const { appApi } = globalThis as unknown as { appApi: AppApi };
+    return appApi.ffmpeg.getStatus();
+  });
+}
+
+/** One Streams panel row, by its `#index` label (see `media-probe.spec.ts`). */
+const streamRow = (window: Page, index: number) =>
+  window.getByText(`#${index}`, { exact: true }).locator('..');
+
+/** A job card on the Jobs screen, by its headline. */
+const jobCard = (window: Page, title: string) =>
+  window.locator('li', { hasText: title });
+
+/**
+ * A private copy of a `tests/assets` fixture in a fresh temp directory: a
+ * run writes its outputs NEXT TO the source (roadmap 5.5's default), and
+ * the repository's assets must stay untouched. The OS owns the cleanup.
+ *
+ * @param fileName - The fixture's file name.
+ * @returns The copy's absolute path.
+ */
+async function copyAsset(fileName: string): Promise<string> {
+  const directory = await mkdtemp(path.join(tmpdir(), 'take-e2e-jobs-'));
+  const target = path.join(directory, fileName);
+  await copyFile(assetPath(fileName), target);
+  return target;
+}
+
+/**
+ * Real jobs (roadmap 5.12, commit 3): a staged extraction and a staged
+ * removal on the multitrack asset run through the resolved ffmpeg —
+ * needs one on the machine, so it skips where none resolves. Covers:
+ * - Run now on the extract card: it ends `done` with the command line it
+ *   ran, its elapsed time, ffmpeg's own log, and the SRT on disk holding
+ *   the track's cues (inline tags included)
+ * - Run all on the structural card: the edited copy of the source, minus
+ *   the removed stream, written next to it
+ * - Clear finished sweeping both
+ * - an output that already exists: refused BEFORE spawning while no
+ *   overwrite consent exists (roadmap 5.5's dialog is deferred) — the card
+ *   fails with the reason, Retry fails the same way, Dismiss clears it, and
+ *   the existing file is untouched
+ */
+test('runs an extraction and a removal for real, and refuses to overwrite without consent', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  const window = await app.firstWindow();
+  await window.setViewportSize({ width: 1280, height: 800 });
+  test.skip(
+    !isFfmpegReady(await readFfmpegStatus(window)),
+    'no ffmpeg/ffprobe install detected on this machine'
+  );
+
+  const source = await copyAsset('sample-multitrack.mkv');
+  const outputs = path.dirname(source);
+  await dropFile(
+    window.getByText('Drop a video here to start working'),
+    source
+  );
+
+  // Stage two jobs: extract the English subtitles (#3 — once its cue count
+  // shows, the probe has answered and the row is selectable) and remove the
+  // Japanese audio (#2). Each is a pending job, counted in the status bar.
+  const engRow = streamRow(window, 3);
+  await expect(engRow.getByText('3 cues')).toBeVisible();
+  await engRow.click();
+  await engRow.getByRole('button', { name: 'Extract to file' }).click();
+  await expect(window.getByText('1 job pending')).toBeVisible();
+  const jpnRow = streamRow(window, 2);
+  await jpnRow.click();
+  await jpnRow.getByRole('button', { name: 'Stage removal' }).click();
+  await expect(window.getByText('2 jobs pending')).toBeVisible();
+
+  const navRail = window.getByRole('navigation', { name: 'Screens' });
+  await navRail.getByRole('button', { name: 'Jobs' }).click();
+  const extractCard = jobCard(
+    window,
+    'Extract stream #3 → sample-multitrack.eng.srt'
+  );
+  const removeCard = jobCard(
+    window,
+    'Remove stream #2 → sample-multitrack.edited.mkv'
+  );
+  await expect(extractCard.getByText('pending', { exact: true })).toBeVisible();
+  await expect(removeCard.getByText('pending', { exact: true })).toBeVisible();
+
+  // Run now: main resolves ffmpeg, plans and spawns the run; the card ends
+  // `done` with the command it ran (the essential args, not the plumbing),
+  // its elapsed time and ffmpeg's log, and the SRT is on disk.
+  await extractCard.getByRole('button', { name: 'Run now' }).click();
+  await expect(extractCard.getByText('done', { exact: true })).toBeVisible();
+  await expect(extractCard).toContainText('finished in');
+  await expect(extractCard).toContainText('-map 0:3 -c:s srt');
+  await expect(extractCard).not.toContainText('-progress');
+  await extractCard.getByText('ffmpeg log').click();
+  await expect(extractCard.getByText('Input #0, matroska,webm')).toBeVisible();
+  const extracted = path.join(outputs, 'sample-multitrack.eng.srt');
+  expect(await readFile(extracted, 'utf8')).toContain('<i>Run!</i>');
+  await expect(window.getByText('1 job pending')).toBeVisible();
+
+  // Run all: the structural job runs as the source's edited copy — every
+  // stream but the removed one (and data streams), copied — next to it.
+  await window.getByRole('button', { name: 'Run all' }).click();
+  await expect(removeCard.getByText('done', { exact: true })).toBeVisible();
+  await expect(removeCard).toContainText('-map 0 -map -0:d -map -0:2 -c copy');
+  const edited = path.join(outputs, 'sample-multitrack.edited.mkv');
+  expect((await stat(edited)).size).toBeGreaterThan(10_000);
+  await expect(window.getByText('no background jobs')).toBeVisible();
+
+  // Clear finished sweeps both done cards.
+  await window.getByRole('button', { name: 'Clear finished' }).click();
+  await expect(window.getByText('Nothing here yet')).toBeVisible();
+
+  // Extracting the same stream again targets the file that now exists: with
+  // no consent the run is refused before anything spawns and the card fails
+  // with the reason. Retry re-runs it (the same refusal — too quick to
+  // observe in between), Dismiss clears it, and the file is untouched.
+  await navRail.getByRole('button', { name: 'Workspace' }).click();
+  await engRow.click();
+  await engRow.getByRole('button', { name: 'Extract to file' }).click();
+  await navRail.getByRole('button', { name: 'Jobs' }).click();
+  await extractCard.getByRole('button', { name: 'Run now' }).click();
+  await expect(extractCard.getByText('failed', { exact: true })).toBeVisible();
+  await expect(extractCard).toContainText('already exists');
+  await extractCard.getByRole('button', { name: 'Retry' }).click();
+  await expect(extractCard.getByText('failed', { exact: true })).toBeVisible();
+  await extractCard.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(window.getByText('Nothing here yet')).toBeVisible();
+  expect(await readFile(extracted, 'utf8')).toContain('<i>Run!</i>');
+
+  await app.close();
+});

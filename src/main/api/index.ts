@@ -6,7 +6,7 @@ import type { ApiNamespaceName, AppApi } from '@shared/api';
 import { appHandlers } from './app';
 import { dialogsHandlers } from './dialogs';
 import { ffmpegHandlers, getBinaryResolver } from './ffmpeg';
-import { jobsHandlers } from './jobs';
+import { jobsHandlers, registerJobsQuitDrain } from './jobs';
 import { mediaHandlers, registerMediaProtocol } from './media';
 import { settingsHandlers } from './settings';
 
@@ -33,8 +33,9 @@ const handlers: AppApi = {
  * Registers one `ipcMain.handle` per allowlisted API method, plus the
  * `take-media://` protocol handler — the media namespace's outbound side
  * (its scheme itself is registered earlier, before the app is ready: see
- * `registerMediaScheme`) — and starts the binary resolution, so the
- * ffmpeg/ffprobe snapshot is on its way before the renderer asks for it.
+ * `registerMediaScheme`) — starts the binary resolution, so the
+ * ffmpeg/ffprobe snapshot is on its way before the renderer asks for it,
+ * and installs the jobs' quit drain (roadmap 5.8).
  */
 export function registerAppApi(): void {
   for (const namespace of Object.keys(API_METHOD_NAMES) as ApiNamespaceName[]) {
@@ -53,4 +54,5 @@ export function registerAppApi(): void {
   }
   registerMediaProtocol();
   getBinaryResolver();
+  registerJobsQuitDrain();
 }

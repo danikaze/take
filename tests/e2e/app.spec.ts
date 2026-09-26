@@ -33,13 +33,9 @@ const DEMO_BUTTON_LABEL = 'Load demo file';
  * - the Workspace loads the demo file from its dev-only entry, auto-switches the
  *   layout when a subtitle stream is selected, swaps panels per preset,
  *   stages an add-stream job, and cleans it up on close
- * - the Jobs screen lists the job cards (seeded by MAIN for non-packaged runs
- *   — the list is main-owned and mirrored over IPC) and Retry/Cancel/Discard
- *   drive the failed mock job through the transitions main's job manager has
- *   today (failed → running → pending → removed); nothing completes until
- *   the ffmpeg library lands
- * - "Clear finished" sweeps only done jobs (failed ones stay) and Dismiss
- *   removes single finished cards, down to the guidance empty state
+ * - the Jobs screen starts at its guidance empty state — nothing is seeded
+ *   since real execution (roadmap 5.12); the job flows live in
+ *   `jobs-run.spec.ts`, against real runs on the multitrack asset
  * - the theme setting toggles the `dark` class on the document root
  * - the typed IPC bridge works end to end (ping through window.appApi)
  */
@@ -76,38 +72,8 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await navRail.getByRole('button', { name: 'Jobs' }).click();
   await expect(window.getByRole('heading', { name: 'Jobs' })).toBeVisible();
 
-  // The Jobs screen renders the mock queue as job cards. "Clear finished"
-  // sweeps only the successfully finished (done) extract job — the failed
-  // one stays (it still needs Retry or an explicit Dismiss) and the button
-  // disappears with the last done card. Status is asserted with exact text:
-  // the card's ffmpeg log also contains the words "done"/"failed" as
-  // substrings.
-  const extractCard = window.locator('li', {
-    hasText: 'Extract stream #4 → sample.eng.srt',
-  });
-  const failedCard = window.locator('li', {
-    hasText: 'Remove stream #2 → sample.edited.mkv',
-  });
-  await expect(extractCard).toBeVisible();
-  await expect(failedCard.getByText('failed', { exact: true })).toBeVisible();
-  await window.getByRole('button', { name: 'Clear finished' }).click();
-  await expect(extractCard).toHaveCount(0);
-  await expect(failedCard).toBeVisible();
-  await expect(
-    window.getByRole('button', { name: 'Clear finished' })
-  ).toHaveCount(0);
-
-  // Retry, Cancel and Discard each round-trip through main's job manager
-  // over IPC — every status below arrives back as a `jobs.changed` push
-  // event: the failed job goes `running` on Retry and STAYS there (no
-  // process runs behind it yet — AGENTS.md roadmap 5.1 B), returns to
-  // `pending` on Cancel, and Discard removes the card, leaving the guidance
-  // empty state.
-  await failedCard.getByRole('button', { name: 'Retry' }).click();
-  await expect(failedCard.getByText('running', { exact: true })).toBeVisible();
-  await failedCard.getByRole('button', { name: 'Cancel' }).click();
-  await expect(failedCard.getByText('pending', { exact: true })).toBeVisible();
-  await failedCard.getByRole('button', { name: 'Discard' }).click();
+  // A fresh launch has no jobs: the guidance empty state (the real flows —
+  // run, done, failed, retry — are `jobs-run.spec.ts`'s).
   await expect(window.getByText('Nothing here yet')).toBeVisible();
 
   await navRail.getByRole('button', { name: 'Settings' }).click();
@@ -326,7 +292,7 @@ test('persists settings across restarts and applies the default workspace layout
  *   unsupported file is rejected by the extension gate BEFORE any
  *   discard question; a supported one shows the "Drop to open" hint while
  *   dragging, then asks, naming both files — confirming discards the staged
- *   job (finished jobs stay, each card naming its source file) and loads it
+ *   job and loads it
  * - `Open media…` shows the OS picker (stubbed in main — Playwright can't
  *   drive a native dialog) BEFORE the question, which then names the pick;
  *   a cancelled pick changes nothing; with nothing unsaved the pick replaces
@@ -410,17 +376,6 @@ test('confirms before discarding unsaved changes on open, drop, and close', asyn
   // on whether ffprobe resolves on this machine — `media-probe.spec.ts`).
   await expect(window.getByText('Japanese 5.1')).toHaveCount(0);
   await expect(window.getByText('no background jobs')).toBeVisible();
-
-  // Finished jobs survive the switch, each still naming its source file.
-  const navRail = window.getByRole('navigation', { name: 'Screens' });
-  await navRail.getByRole('button', { name: 'Jobs' }).click();
-  const extractCard = window.locator('li', {
-    hasText: 'Extract stream #4 → sample.eng.srt',
-  });
-  await expect(extractCard).toBeVisible();
-  await expect(extractCard).toContainText('Source');
-  await expect(extractCard).toContainText('sample.mkv');
-  await navRail.getByRole('button', { name: 'Workspace' }).click();
 
   // A cancelled pick changes nothing — the real file stays.
   await stubOpenDialog(app, undefined);

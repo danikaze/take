@@ -105,6 +105,7 @@ describe('parseProbeOutput', () => {
       container: 'mkv',
       duration: 6023,
       size: 83025,
+      streamCount: 2,
     });
     expect(streamAt(info?.streams ?? [], 0)).toEqual({
       index: 0,
@@ -175,6 +176,7 @@ describe('parseProbeOutput', () => {
       container: 'mkv',
       duration: 5_412_480,
       size: 3_981_264_896,
+      streamCount: 8,
     });
     const streams = info?.streams ?? [];
     // The `data` stream (#8) is skipped; indexes are kept as ffprobe numbers them.

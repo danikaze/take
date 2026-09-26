@@ -26,10 +26,7 @@ export const MOCK_FILE: FileDescriptor = {
   size: 373_293_056,
 };
 
-/**
- * The demo file's English audio stream — main's seed jobs
- * (`src/main/jobs/private/mock-jobs.ts`) describe the same stream.
- */
+/** The demo file's English audio stream. */
 export const MOCK_ENG_AUDIO_STREAM: StreamDescriptor = {
   index: 2,
   type: 'audio',
@@ -41,10 +38,7 @@ export const MOCK_ENG_AUDIO_STREAM: StreamDescriptor = {
   bitrate: 192_000,
 };
 
-/**
- * The demo file's English subtitle stream — main's seed jobs
- * (`src/main/jobs/private/mock-jobs.ts`) describe the same stream.
- */
+/** The demo file's English subtitle stream. */
 export const MOCK_ENG_SUBTITLE_STREAM: StreamDescriptor = {
   index: 4,
   type: 'subtitle',

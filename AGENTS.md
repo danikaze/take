@@ -289,7 +289,9 @@ subtitle synchronization (global delay, per-line time/duration edits).
      fire-and-forget `readAppInfo().then(...)` seeds `MOCK_JOBS` in ONLY
      when `!isPackaged` — same call, same rationale as 3.13 (SUPERSEDED in
      5.3: the seeds now live in main and reach the renderer through the jobs
-     mirror; the gate is main's `app.isPackaged`, same fact). The list is
+     mirror; the gate is main's `app.isPackaged`, same fact — and GONE
+     2026-09-26: 5.12 commit 3 deleted the seeds outright, since real runs
+     on the demo path would only fail). The list is
      briefly empty on boot until that (fast, cached) check resolves; nothing
      downstream cared, e2e included (Playwright's assertions already poll/
      retry rather than checking instantly). Verified the same three ways as
@@ -825,9 +827,9 @@ readPaths, writePaths, probe?, detect? })` → `current()` (awaits the
        `cancel`/`discard`/`dismissDone`/`on('changed' | 'removed')` — plus an
        `initialJobs` option (a restored `queued`/`running` job comes back
        `pending`) and an injectable `newId`. Owner decisions that trimmed it:
-       NO executor or process yet — a job set to run stays `running`
-       (indeterminate bar) until cancelled, nothing reaches `done`/`failed`
-       by itself, and `command` stays unset until layer A formats real args;
+       NO executor or process yet (HISTORY — see the execution wiring
+       below) — a job set to run stayed `running` until cancelled, nothing
+       reached `done`/`failed` by itself, `command` stayed unset;
        the queue is SERIAL — one run at a time, `maxParallelJobs` ignored —
        because parallelism brings dependencies between jobs and is a later
        improvement (so the "Max parallel jobs" settings row hides in the
@@ -835,11 +837,63 @@ readPaths, writePaths, probe?, detect? })` → `current()` (awaits the
        (twenty pure lines, and the mirror's cancel behavior must not change
        later): a run's group is the job plus its WAITING (pending/failed)
        structural siblings on the same source `path`; siblings already
-       queued/running keep their own run. Deferred to when execution exists:
-       the planning check (5.5), the conflict result union, the quit drain,
-       progress coalescing, the `AbortController` registry. Wired to the
-       renderer in 5.3 (adapter `src/main/api/jobs.ts`, mirror
-       `state/jobs.ts`). **`create` is IDEMPOTENT for structural jobs**
+       queued/running keep their own run. Still deferred: the planning
+       check (5.5) and the conflict result union. Wired to the renderer in
+       5.3 (adapter `src/main/api/jobs.ts`, mirror `state/jobs.ts`).
+       ✅ **Execution wiring landed 2026-09-26 (5.12 commit 3, pulled AHEAD
+       of commit 2 by owner decision — a working runner first, the grouping
+       on top).** `createJobManager` takes a REQUIRED `binaries` resolver
+       (asked right before EACH run — 4.3's re-probe-before-each-job;
+       `undefined` fails the run with `binary-missing` and
+       `NO_FFMPEG_EXCERPT`, never spawning), an injectable `execute` (layer
+       A's `executeRun` by default; the tests inject a controllable fake
+       that hangs until settled, so "stays running until cancelled" is now
+       the fake's behavior) and `now`. A run that becomes `running` (Run
+       now, or a promotion) is REGISTERED — `activeRuns`: one
+       `AbortController` plus its settle promise per run id — and
+       executed: `planRun` (`private/plan-run.ts`, pure, the compiler's
+       seed: every structural job on the source folds into ONE `edited`
+       output — a removal per remove-stream job, an added input per
+       add-stream job, untagged until the real `+ Add` knows the language,
+       `mov_text` for an MP4 copy — and every extract job is an output of
+       its own, `srt` for a text subtitle, `copy` otherwise, a bitmap
+       subtitle THROWS; no consent yet) → `buildRunArgs` → the jobs get
+       their `command` (`formatCommand`) → `execute` with the signal.
+       Fan-out is COALESCED (`createRunUpdates`: the latest progress and
+       the last `LOG_TAIL_LINES` = 200 log lines, applied together every
+       `RUN_UPDATE_INTERVAL` = 250 ms and flushed once more before the
+       final patch). Completion patches ONLY the jobs still `running`
+       under that run id (`patchRun`): `done` with each job's `result` (its
+       output path + the size the operation stat-ed) and `elapsed`, or
+       `failed` with the `JobError` — a plan that can't be built, a crash
+       of the operation and the operation's own failures all land here —
+       then `promote()`. `cancel` aborts the controller before its
+       transitions (the operation's graceful `q`, the partial outputs
+       deleted), and the run's late settle finds no `running` job under
+       its id, so the cancel → re-run race is a no-op by construction (a
+       re-run is a NEW run id). `hasActiveRuns()` + `drain()` are the quit
+       drain (5.8): the adapter's `registerJobsQuitDrain` (installed by
+       `registerAppApi`) holds the first `before-quit` while runs execute —
+       windows hidden at once, every run aborted, their CANCELLATION
+       awaited (milliseconds) — then quits again behind a flag. The adapter
+       also refuses a job whose source (or added file) path isn't absolute,
+       and seeds NOTHING any more: `mock-jobs.ts`/`MOCK_JOBS` are deleted
+       (a run on the demo path would only fail, and the seeded e2e flows
+       went with them). `FileDescriptor.streamCount` is new (the probe
+       fills it: `streams.length`, data streams excluded) — what an edited
+       output's added-stream tags index by (`RunSource.streamCount`); the
+       demo's mock file has none. Unit tests (`tests/unit/jobs/`): the plan
+       builder, and the manager's execution — the command and plan a run
+       gets, coalescing under fake timers, the bounded tail,
+       `binary-missing`, an unplannable run, the operation's failure with
+       the log kept, a structural run's shared command and per-job result,
+       promotion after completion, cancel → abort → late settle → re-run,
+       a crash → failed, the drain. e2e `tests/e2e/jobs-run.spec.ts`
+       (skips without ffmpeg): an extraction and a removal on a temp COPY
+       of the multitrack asset (outputs land next to the source), Run now
+       → done with the command, the elapsed time, ffmpeg's log and the SRT
+       on disk, Run all → the edited copy on disk, Clear finished, and the
+       `output-exists` refusal with Retry/Dismiss, the file untouched. **`create` is IDEMPOTENT for structural jobs**
        (owner decision after the 5.3 review): a remove-stream job is keyed by
        source path + stream index, an add-stream job by source path + the
        added file's path, and while a job with that key is active
@@ -936,19 +990,21 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
      snapshots (a new id goes on top, a known id is replaced in place so
      unchanged cards keep their references) and drops
      removed ids from the per-id atom family; `main.tsx` awaits
-     `Promise.all([loadSettings(), loadJobs()])`. The mock seeds live in
+     `Promise.all([loadSettings(), loadJobs()])`. The mock seeds lived in
      `src/main/jobs/private/mock-jobs.ts` (exported as `MOCK_JOBS`), fed to
      the manager as `initialJobs` when `!app.isPackaged` in
-     `src/main/api/jobs.ts` — the 3.13/3.14 gate; the manager lists oldest
-     first and the mirror reverses (newest-first UI). The `jobs` handlers
+     `src/main/api/jobs.ts` — the 3.13/3.14 gate — until 5.12 commit 3
+     deleted them (2026-09-26); the manager lists oldest first and the
+     mirror reverses (newest-first UI). The `jobs` handlers
      validate every argument (`isJobType`/`isJobSpec` in `@shared/jobs`,
      `isFileDescriptor`/`isStreamDescriptor` in `@shared/media`, a non-empty
      string id) and throw on a bad one, like `settings.set`. The "Max
      parallel jobs" row went WITH its whole Advanced section
      (`settings-advanced.tsx` deleted — it was the section's only row; the
      `maxParallelJobs` key stays, documented in the contract). e2e: the Jobs
-     flow now drives Retry → running → Cancel → pending → Discard → empty,
-     each status arriving as a push event; nothing completes yet. Dev
+     flow drove Retry → running → Cancel → pending → Discard → empty on the
+     seeds, each status arriving as a push event, until 5.12 commit 3
+     replaced it with real runs (`tests/e2e/jobs-run.spec.ts`). Dev
      consequence, as intended: a renderer reload (HMR, DevTools reload)
      re-hydrates from main, so the jobs survive it.
      **Review pass after 5.3:** `loadJobs` hydration MERGES into the mirror —
@@ -1344,11 +1400,13 @@ pipe:1` — ffmpeg converts whatever TEXT codec the track has (`subrip`,
      `tests/fixtures/ffprobe` ✅ (5.6's first slice, 2026-09-25), the cue
      reads ✅, the waveform ✅, and the operation ✅ (`executeRun` over a
      `RunPlan`, 2026-09-25 — runner commit 1 of 5.12) — with its unit
-     tests + `tests/fixtures`; its wiring into B (the compiler, progress,
-     completion, the drain) follows 5.12's commit order, the planning check
-     after that; (7) e2e against real jobs on the
+     tests + `tests/fixtures`; its wiring into B ✅ (progress, completion,
+     cancel, the drain — 5.12 commit 3, 2026-09-26; the compiler is commit
+     2, the planning check after that); (7) e2e against real jobs on the
      `tests/assets` fixtures, skipping the ffmpeg-dependent specs when no
-     binary is configured on the machine (ffmpeg is not an app dependency).
+     binary is configured on the machine (ffmpeg is not an app dependency)
+     — ✅ started 2026-09-26 with `tests/e2e/jobs-run.spec.ts` (5.12 commit
+     3); the seeded Jobs flow of `app.spec.ts` went with the seeds.
      Already in that spirit: `tests/e2e/ffmpeg.spec.ts` asserts only what
      holds on ANY machine — it branches on the status main actually
      resolved (jobs summary vs. the 4.6 warning; `system install` vs. `not
@@ -1409,20 +1467,21 @@ found` rows) and drives `setPaths` with paths that are missing/not
        `-c:s mov_text` while Matroska copies.
      - **Commits:** (1) ✅ layer A primitives — `RunPlan`, the progress
        parser, `buildRunArgs`, `formatCommand`, the runner's `gracefulStop`,
-       `executeRun`, fixtures and tests (2026-09-25); (2) runs and the
-       compiler with NO process yet — the `Run` type and events, the
-       compiler with stable planned ids, "Run only this", the manager's
-       run-centric API, the mirror, the grouped Jobs screen, stories and
-       e2e adjustments; admitted runs stay placeholders as today, but every
-       group already shows its real command; (3) execution wiring — the
-       registry (one `AbortController` per run), progress fan-out coalesced
-       to a few updates a second, completion, cancel → abort, the 5.8
-       drain, adapter validation, the real-jobs e2e on the multitrack asset
-       under item (7)'s skip rule; the mock seeds go here (a spawned run on
-       the demo path would fail instantly and break the seeded flows). The
-       planning check and the consent dialog (5.5) stay deferred, safely:
-       layer A's `output-exists` refusal makes an existing output a clean
-       failure, never a hang.
+       `executeRun`, fixtures and tests (2026-09-25); (3) ✅ execution
+       wiring (2026-09-26, pulled AHEAD of (2) by owner decision — see B
+       above) — the registry (one `AbortController` per run), `planRun` as
+       the compiler's seed under today's grouping, progress fan-out
+       coalesced to a few updates a second, completion, cancel → abort, the
+       5.8 drain, adapter validation, the real-jobs e2e on the multitrack
+       asset under item (7)'s skip rule; the mock seeds went here (a
+       spawned run on the demo path would fail instantly and break the
+       seeded flows); (2) runs and the compiler — the `Run` type and
+       events, `planRun` generalized into the compiler with the merge rules
+       and stable planned ids, "Run only this", the manager's run-centric
+       API, the mirror, the grouped Jobs screen, stories and e2e
+       adjustments. The planning check and the consent dialog (5.5) stay
+       deferred, safely: layer A's `output-exists` refusal makes an
+       existing output a clean failure, never a hang.
 6. ⏳ Implement real actions. The "Save into the edited stream" job (see "Known
    TODOs") lands here as a structural job of its source's run; it produces a NEW
    file until the deferred replace-the-source improvement exists.
@@ -1573,7 +1632,8 @@ src/
   main/       Electron main process (Node). index.ts = entry; api/ = the API
               implementations, one file per namespace (api/app.ts,
               api/settings.ts — the thin adapter over settings/, api/jobs.ts
-              — the job manager's adapter + its seed gate, api/media.ts — the
+              — the job manager's adapter: the binary resolver injected as
+              the runs' ffmpeg, the quit drain, no seeds, api/media.ts — the
               open file: `open`/`close` over `fs.stat` plus the `take-media://`
               protocol handler streaming ONLY that file, with byte ranges,
               api/dialogs.ts — the native OS dialogs, `openMedia` today,
@@ -1596,8 +1656,10 @@ src/
               ffmpeg/ffprobe to spawn: configured path or system detection,
               probed; settings access injected), jobs/ = the job service
               (roadmap 5.1 B: job list, transitions, the 5.4 grouping, serial
-              queue; the runs registry, planning check and quit drain come
-              with the rest of layer A). Dependency direction is strictly
+              queue, the runs registry executing each run through ffmpeg/
+              from the plan `plan-run.ts` builds, coalesced progress/log
+              fan-out, the quit drain; the planning check is still to
+              come). Dependency direction is strictly
               api/ → jobs/ → binaries/ → ffmpeg/.
   preload/    Preload script — bridges the allowlisted API via contextBridge
               (window.appApi) and exposes the static app constants
@@ -1681,7 +1743,8 @@ src/
 tests/
   unit/       vitest — pure logic (bridge mapping, settings guards, formatters,
               file-path helpers, the media URL and byte-range parsers; jobs/ =
-              the job manager; ffmpeg/ = the spawn runner against
+              the job manager (its execution over a fake executor) and the
+              plan builder; ffmpeg/ = the spawn runner against
               `process.execPath -e` as a fake binary, the version probe,
               the queries and the run operation, the parsers and the arg
               builder against tests/fixtures; binaries/ = the resolver and
@@ -1703,7 +1766,9 @@ tests/
               on disk; drops carry real-path Files (drop.ts) and the native OS
               dialogs are stubbed in main (dialogs.ts); ffmpeg.spec.ts covers
               the binary resolution on ANY machine (it branches on what main
-              resolved and skips its persistence test when nothing was found)
+              resolved and skips its persistence test when nothing was
+              found); jobs-run.spec.ts runs real jobs on a temp copy of the
+              multitrack asset (skips without ffmpeg)
   assets/     Real (tiny, synthetic) media fixtures committed to the repo —
               shared by the e2e suite AND `PanelVideo`'s `WithVideoElement`
               Storybook story (served at the Storybook root by `staticDirs`,

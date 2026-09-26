@@ -1,9 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createJobManager } from '@main/jobs';
-import type { JobManager } from '@main/jobs';
+import { FfmpegError } from '@main/ffmpeg';
+import type {
+  ExecuteRunOptions,
+  ExecuteRunResult,
+  RunPlan,
+} from '@main/ffmpeg';
+import {
+  createJobManager,
+  LOG_TAIL_LINES,
+  NO_FFMPEG_EXCERPT,
+  RUN_UPDATE_INTERVAL,
+} from '@main/jobs';
+import type { JobManager, JobManagerOptions, RunBinaries } from '@main/jobs';
 import type { Job } from '@shared/jobs';
 import type { FileDescriptor, StreamDescriptor } from '@shared/media';
+
+const FFMPEG: RunBinaries = { ffmpeg: '/opt/ffmpeg' };
 
 const SOURCE: FileDescriptor = {
   path: '/media/sample.mkv',
@@ -35,11 +48,79 @@ function sequentialIds(): () => string {
 const statuses = (manager: JobManager): string[] =>
   manager.list().map((job) => job.status);
 
+/** One call the fake executor received, with the handles to drive it. */
+type FakeRun = {
+  /** What the manager asked to run. */
+  binaries: RunBinaries;
+  /** The plan it built. */
+  plan: RunPlan;
+  /** The cancellation and the callbacks. */
+  options: ExecuteRunOptions;
+  /** Settles the run with a result. */
+  resolve(result: ExecuteRunResult): void;
+  /** Settles the run with a throw (a `cancelled` error, or a crash). */
+  reject(error: unknown): void;
+};
+
+/** What {@link fakeExecutor} returns. */
+type FakeExecutor = {
+  /** The executor to inject. */
+  execute: JobManagerOptions['execute'];
+  /** Every call so far, in order. */
+  runs: FakeRun[];
+  /** Waits until `count` runs were started. */
+  started(count: number): Promise<FakeRun>;
+};
+
+/**
+ * A controllable stand-in for layer A's `executeRun`: every call records
+ * its arguments and hangs until the test settles it — so a run "stays
+ * running" exactly as long as the test wants, and its cancellation is
+ * observable through the signal.
+ */
+function fakeExecutor(): FakeExecutor {
+  const runs: FakeRun[] = [];
+  return {
+    runs,
+    execute: (binaries, plan, options) =>
+      new Promise<ExecuteRunResult>((resolve, reject) => {
+        runs.push({ binaries, plan, options, resolve, reject });
+      }),
+    started: (count) =>
+      vi.waitFor(() => {
+        const run = runs[count - 1];
+        expect(run).toBeDefined();
+        return run as FakeRun;
+      }),
+  };
+}
+
+/** A done result with one output. */
+const done = (outputPath: string, size = 100): ExecuteRunResult => ({
+  ok: true,
+  value: { outputs: [{ outputPath, size }] },
+});
+
+/** A manager over the fake executor and a resolving ffmpeg, unless overridden. */
+function create(
+  executor: FakeExecutor,
+  options: Partial<JobManagerOptions> = {}
+): JobManager {
+  return createJobManager({
+    newId: sequentialIds(),
+    binaries: async () => FFMPEG,
+    execute: executor.execute,
+    ...options,
+  });
+}
+
 describe('createJobManager', () => {
   let manager: JobManager;
+  let executor: FakeExecutor;
 
   beforeEach(() => {
-    manager = createJobManager({ newId: sequentialIds() });
+    executor = fakeExecutor();
+    manager = create(executor);
   });
 
   describe('create', () => {
@@ -171,9 +252,8 @@ describe('createJobManager', () => {
           outputPath: '/media/sample.edited.mkv',
         },
       };
-      manager = createJobManager({
+      manager = create(executor, {
         initialJobs: [done, { ...done, id: 'failed', status: 'failed' }],
-        newId: sequentialIds(),
       });
 
       const fresh = manager.create('remove-stream', {
@@ -259,10 +339,7 @@ describe('createJobManager', () => {
         error: { kind: 'exit', exitCode: 1, excerpt: 'boom' },
         log: 'boom',
       };
-      manager = createJobManager({
-        initialJobs: [failed],
-        newId: sequentialIds(),
-      });
+      manager = create(executor, { initialJobs: [failed] });
 
       manager.run('seed');
 
@@ -315,10 +392,7 @@ describe('createJobManager', () => {
         },
         error: { kind: 'exit', exitCode: 1, excerpt: 'boom' },
       };
-      manager = createJobManager({
-        initialJobs: [failed],
-        newId: sequentialIds(),
-      });
+      manager = create(executor, { initialJobs: [failed] });
       const add = manager.create('add-stream', {
         source: SOURCE,
         file: EXTERNAL_SUBTITLE,
@@ -497,10 +571,7 @@ describe('createJobManager', () => {
         },
       };
       const failed: Job = { ...done, id: 'failed', status: 'failed' };
-      manager = createJobManager({
-        initialJobs: [done, failed],
-        newId: sequentialIds(),
-      });
+      manager = create(executor, { initialJobs: [done, failed] });
       const pending = manager.create('remove-stream', {
         source: SOURCE,
         stream: JPN_AUDIO,
@@ -532,7 +603,7 @@ describe('createJobManager', () => {
           outputPath: '/media/sample.eng.srt',
         },
       };
-      manager = createJobManager({
+      manager = create(executor, {
         initialJobs: [base, { ...base, id: 'b', status: 'queued' }],
       });
 
@@ -546,6 +617,294 @@ describe('createJobManager', () => {
           progress: undefined,
         },
       ]);
+    });
+  });
+
+  describe('execution', () => {
+    it('resolves the binary, sets the command, streams progress and log, and finishes done', async () => {
+      const changed = vi.fn();
+      manager.on('changed', changed);
+      const job = manager.create('extract-stream', {
+        source: { ...SOURCE, duration: 6023 },
+        stream: ENG_SUBTITLE,
+      });
+
+      manager.run(job.id);
+      const run = await executor.started(1);
+
+      expect(run.binaries).toEqual(FFMPEG);
+      expect(run.plan).toMatchObject({
+        source: { path: '/media/sample.mkv', duration: 6023 },
+        outputs: [
+          {
+            kind: 'extract',
+            path: '/media/sample.eng.srt',
+            streamIndex: 4,
+            codec: 'srt',
+          },
+        ],
+        overwrite: false,
+      });
+      expect(manager.list()[0]?.command).toBe(
+        'ffmpeg -n -i /media/sample.mkv -map 0:4 -c:s srt /media/sample.eng.srt'
+      );
+
+      run.options.onProgress?.({ percent: 40, outTime: 2400 });
+      run.options.onLog?.('Input #0, matroska,webm');
+      run.options.onLog?.('Stream mapping:');
+      run.resolve(done('/media/sample.eng.srt', 4321));
+      await vi.waitFor(() => expect(manager.list()[0]?.status).toBe('done'));
+
+      expect(manager.list()[0]).toMatchObject({
+        status: 'done',
+        runId: 'id-2',
+        progress: { percent: 40, outTime: 2400 },
+        log: 'Input #0, matroska,webm\nStream mapping:',
+        result: { outputPath: '/media/sample.eng.srt', size: 4321 },
+      });
+      expect(manager.list()[0]?.elapsed).toBeGreaterThanOrEqual(0);
+      expect(changed).toHaveBeenLastCalledWith(manager.list()[0]);
+    });
+
+    it('coalesces progress and log into one patch per interval, the latest progress winning', async () => {
+      vi.useFakeTimers();
+      try {
+        const job = manager.create('extract-stream', {
+          source: SOURCE,
+          stream: ENG_SUBTITLE,
+        });
+        manager.run(job.id);
+        // The fake timers also hold the microtasks the start goes through.
+        await vi.advanceTimersByTimeAsync(0);
+        const run = executor.runs[0];
+        expect(run).toBeDefined();
+        const changed = vi.fn();
+        manager.on('changed', changed);
+
+        run?.options.onProgress?.({ percent: 10 });
+        run?.options.onProgress?.({ percent: 20 });
+        run?.options.onLog?.('one');
+        run?.options.onLog?.('two');
+        expect(changed).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(RUN_UPDATE_INTERVAL);
+
+        expect(changed).toHaveBeenCalledTimes(1);
+        expect(manager.list()[0]).toMatchObject({
+          status: 'running',
+          progress: { percent: 20 },
+          log: 'one\ntwo',
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps a bounded log tail', async () => {
+      const job = manager.create('extract-stream', {
+        source: SOURCE,
+        stream: ENG_SUBTITLE,
+      });
+      manager.run(job.id);
+      const run = await executor.started(1);
+      for (let line = 0; line < LOG_TAIL_LINES + 5; line++) {
+        run.options.onLog?.(`line ${line}`);
+      }
+      run.resolve(done('/media/sample.eng.srt'));
+      await vi.waitFor(() => expect(manager.list()[0]?.status).toBe('done'));
+
+      const lines = manager.list()[0]?.log?.split('\n') ?? [];
+      expect(lines).toHaveLength(LOG_TAIL_LINES);
+      expect(lines[0]).toBe('line 5');
+    });
+
+    it('fails a run with binary-missing when no ffmpeg resolves, without executing', async () => {
+      manager = create(executor, { binaries: async () => undefined });
+      const job = manager.create('extract-stream', {
+        source: SOURCE,
+        stream: ENG_SUBTITLE,
+      });
+
+      manager.run(job.id);
+      await vi.waitFor(() => expect(manager.list()[0]?.status).toBe('failed'));
+
+      expect(manager.list()[0]?.error).toEqual({
+        kind: 'binary-missing',
+        excerpt: NO_FFMPEG_EXCERPT,
+      });
+      expect(executor.runs).toHaveLength(0);
+    });
+
+    it('fails a run whose plan cannot be built (a bitmap subtitle extract)', async () => {
+      const job = manager.create('extract-stream', {
+        source: SOURCE,
+        stream: { index: 5, type: 'subtitle', codec: 'hdmv_pgs_subtitle' },
+      });
+
+      manager.run(job.id);
+      await vi.waitFor(() => expect(manager.list()[0]?.status).toBe('failed'));
+
+      expect(manager.list()[0]?.error).toMatchObject({
+        kind: 'exit',
+        excerpt: expect.stringContaining("can't be extracted yet"),
+      });
+      expect(executor.runs).toHaveLength(0);
+    });
+
+    it('fails the run with the operation error, keeping the log for the card', async () => {
+      const job = manager.create('extract-stream', {
+        source: SOURCE,
+        stream: ENG_SUBTITLE,
+      });
+      manager.run(job.id);
+      const run = await executor.started(1);
+      run.options.onLog?.('sample.eng.srt: Permission denied');
+      run.resolve({
+        ok: false,
+        error: { kind: 'exit', exitCode: 1, excerpt: 'Permission denied' },
+      });
+      await vi.waitFor(() => expect(manager.list()[0]?.status).toBe('failed'));
+
+      expect(manager.list()[0]).toMatchObject({
+        error: { kind: 'exit', exitCode: 1, excerpt: 'Permission denied' },
+        log: 'sample.eng.srt: Permission denied',
+        command: expect.stringContaining('ffmpeg'),
+      });
+    });
+
+    it('gives every job of a structural run the same command, and each its result', async () => {
+      const remove = manager.create('remove-stream', {
+        source: { ...SOURCE, streamCount: 6 },
+        stream: JPN_AUDIO,
+      });
+      const add = manager.create('add-stream', {
+        source: { ...SOURCE, streamCount: 6 },
+        file: EXTERNAL_SUBTITLE,
+      });
+
+      manager.run(remove.id);
+      const run = await executor.started(1);
+
+      expect(run.plan.outputs).toEqual([
+        {
+          kind: 'edited',
+          path: '/media/sample.edited.mkv',
+          removedStreams: [1],
+          addedStreams: [{ input: 0, streamIndex: 0 }],
+          subtitleCodec: 'copy',
+        },
+      ]);
+      const command = manager.list().find((job) => job.id === add.id)?.command;
+      expect(command).toContain('-map -0:1 -map 1:0 -c copy');
+      expect(manager.list().find((job) => job.id === remove.id)?.command).toBe(
+        command
+      );
+
+      run.resolve(done('/media/sample.edited.mkv', 999));
+      await vi.waitFor(() =>
+        expect(statuses(manager)).toEqual(['done', 'done'])
+      );
+      for (const job of manager.list()) {
+        expect(job.result).toEqual({
+          outputPath: '/media/sample.edited.mkv',
+          size: 999,
+        });
+      }
+    });
+
+    it('promotes the next queued run when one finishes', async () => {
+      const first = manager.create('extract-stream', {
+        source: SOURCE,
+        stream: ENG_SUBTITLE,
+      });
+      const second = manager.create('extract-stream', {
+        source: SOURCE,
+        stream: JPN_AUDIO,
+      });
+      manager.run(first.id);
+      manager.run(second.id);
+      const run = await executor.started(1);
+      expect(executor.runs).toHaveLength(1);
+
+      run.resolve(done('/media/sample.eng.srt'));
+      const next = await executor.started(2);
+
+      expect(statuses(manager)).toEqual(['done', 'running']);
+      expect(next.plan.outputs[0]).toMatchObject({
+        path: '/media/sample.audio1.mka',
+      });
+    });
+
+    it('cancel aborts the process; the late settle changes nothing, and a re-run is a new run', async () => {
+      const job = manager.create('extract-stream', {
+        source: SOURCE,
+        stream: ENG_SUBTITLE,
+      });
+      manager.run(job.id);
+      const run = await executor.started(1);
+      expect(run.options.signal?.aborted).toBe(false);
+
+      manager.cancel(job.id);
+
+      expect(run.options.signal?.aborted).toBe(true);
+      expect(manager.list()[0]).toMatchObject({
+        status: 'pending',
+        runId: undefined,
+      });
+      run.options.onProgress?.({ percent: 99 });
+      run.reject(new FfmpegError('cancelled', 'cancelled'));
+      await vi.waitFor(() => expect(manager.hasActiveRuns()).toBe(false));
+      expect(manager.list()[0]).toMatchObject({
+        status: 'pending',
+        progress: undefined,
+        error: undefined,
+      });
+
+      manager.run(job.id);
+      const rerun = await executor.started(2);
+      expect(manager.list()[0]?.runId).toBe('id-3');
+      expect(rerun.options.signal?.aborted).toBe(false);
+    });
+
+    it('turns a crash of the operation into a failed run', async () => {
+      const job = manager.create('extract-stream', {
+        source: SOURCE,
+        stream: ENG_SUBTITLE,
+      });
+      manager.run(job.id);
+      const run = await executor.started(1);
+
+      run.reject(new Error('an output must never be an input of its run'));
+      await vi.waitFor(() => expect(manager.list()[0]?.status).toBe('failed'));
+
+      expect(manager.list()[0]?.error).toEqual({
+        kind: 'exit',
+        excerpt: 'an output must never be an input of its run',
+      });
+    });
+
+    it('drains: aborts every active run and resolves once they settled', async () => {
+      const job = manager.create('extract-stream', {
+        source: SOURCE,
+        stream: ENG_SUBTITLE,
+      });
+      manager.run(job.id);
+      const run = await executor.started(1);
+      expect(manager.hasActiveRuns()).toBe(true);
+
+      let drained = false;
+      const draining = manager.drain().then(() => {
+        drained = true;
+      });
+      expect(run.options.signal?.aborted).toBe(true);
+      await Promise.resolve();
+      expect(drained).toBe(false);
+
+      run.reject(new FfmpegError('cancelled', 'cancelled'));
+      await draining;
+
+      expect(drained).toBe(true);
+      expect(manager.hasActiveRuns()).toBe(false);
     });
   });
 

@@ -42,6 +42,12 @@ export type FileDescriptor = {
   duration?: Milliseconds;
   /** File size; shown human-readable (e.g. `356 MB`). */
   size?: Bytes;
+  /**
+   * How many streams the probe listed (data streams excluded) — where a
+   * stream added by an edited copy lands in its numbering (roadmap 5.12);
+   * filled by `media.probe`, absent for a file described by `fs.stat` alone.
+   */
+  streamCount?: number;
 };
 
 /**

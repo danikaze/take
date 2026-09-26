@@ -259,16 +259,17 @@ export function parseProbeOutput(
   if (!isRecord(output) || !Array.isArray(output['streams'])) return undefined;
   const format = isRecord(output['format']) ? output['format'] : {};
   const duration = numberField(format, 'duration');
+  const streams = output['streams']
+    .filter(isRecord)
+    .map(parseStream)
+    .filter((stream): stream is StreamDescriptor => stream !== undefined);
   const file: FileDescriptor = compact({
     path,
     name: fileBaseName(path),
     container: containerLabel(stringField(format, 'format_name'), path),
     duration: duration === undefined ? undefined : Math.round(duration * 1000),
     size: numberField(format, 'size'),
+    streamCount: streams.length,
   });
-  const streams = output['streams']
-    .filter(isRecord)
-    .map(parseStream)
-    .filter((stream): stream is StreamDescriptor => stream !== undefined);
   return { file, streams };
 }

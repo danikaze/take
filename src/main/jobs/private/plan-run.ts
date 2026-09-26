@@ -1,0 +1,125 @@
+import type {
+  AddedStream,
+  ExtractOutput,
+  RunInput,
+  RunOutput,
+  RunPlan,
+  RunSource,
+} from '@main/ffmpeg';
+import { isStructuralJob } from '@shared/jobs';
+import type { ExtractStreamJob, Job } from '@shared/jobs';
+import { subtitleCodecKind } from '@shared/media';
+import { fileExtension } from '@shared/utils/file-path';
+
+/**
+ * The plan of ONE run from its jobs (roadmap 5.12, commit 3) — the seed of
+ * the compiler: every structural job on the run's source folds into one
+ * edited output (a removal per remove-stream job, an added input per
+ * add-stream job), every extract job becomes an output of its own. Pure;
+ * throws on jobs that can't form one run (two sources, a bitmap subtitle
+ * extract) — the manager turns a throw into a failed run.
+ */
+
+/** Containers whose only text-subtitle codec is `mov_text`: an edited copy converts. */
+const MOV_TEXT_CONTAINERS = ['mp4', 'm4v', 'mov'];
+
+/** The output extracting `job`'s stream: text subtitles convert to SRT, everything else copies. */
+function extractOutput(job: ExtractStreamJob): ExtractOutput {
+  const { stream, outputPath } = job.input;
+  if (
+    stream.type === 'subtitle' &&
+    subtitleCodecKind(stream.codec) !== 'text'
+  ) {
+    throw new Error(
+      `${outputPath}: a ${stream.codec} subtitle stream can't be extracted yet`
+    );
+  }
+  return {
+    kind: 'extract',
+    path: outputPath,
+    streamIndex: stream.index,
+    codec: stream.type === 'subtitle' ? 'srt' : 'copy',
+  };
+}
+
+/** The run's source, with only the facts the job's descriptor carries. */
+function runSource(job: Job): RunSource {
+  const { path, duration, streamCount } = job.input.source;
+  return {
+    path,
+    ...(duration === undefined ? {} : { duration }),
+    ...(streamCount === undefined ? {} : { streamCount }),
+  };
+}
+
+/**
+ * Plans one run over `jobs` — all on the same source, as the manager groups
+ * them (roadmap 5.4). No overwrite consent yet: an existing output makes the
+ * run fail cleanly (roadmap 5.5's dialog is deferred).
+ *
+ * @param jobs - The run's jobs, at least one, sharing a source.
+ * @returns The run plan.
+ * @example
+ * ```ts
+ * const plan = planRun(jobs.filter((job) => job.runId === runId));
+ * // one `edited` output for the structural jobs, one `extract` per extract job
+ * ```
+ */
+export function planRun(jobs: readonly Job[]): RunPlan {
+  const [first] = jobs;
+  if (!first) {
+    throw new Error('A run needs at least one job');
+  }
+  const source = runSource(first);
+  const foreign = jobs.find((job) => job.input.source.path !== source.path);
+  if (foreign) {
+    throw new Error(
+      `A run reads one source: ${foreign.input.source.path} is not ${source.path}`
+    );
+  }
+
+  const inputs: RunInput[] = [];
+  const outputs: RunOutput[] = [];
+  const structural = jobs.filter(isStructuralJob);
+  const [firstStructural] = structural;
+  if (firstStructural) {
+    const editedPath = firstStructural.input.outputPath;
+    const removedStreams: number[] = [];
+    const addedStreams: AddedStream[] = [];
+    for (const job of structural) {
+      if (job.input.outputPath !== editedPath) {
+        throw new Error(
+          `${job.input.outputPath}: structural jobs on one source share one edited copy (${editedPath})`
+        );
+      }
+      switch (job.type) {
+        case 'remove-stream':
+          removedStreams.push(job.input.stream.index);
+          break;
+        case 'add-stream':
+          addedStreams.push({ input: inputs.length, streamIndex: 0 });
+          inputs.push({ path: job.input.file.path });
+          break;
+        default:
+          job satisfies never;
+      }
+    }
+    outputs.push({
+      kind: 'edited',
+      path: editedPath,
+      removedStreams,
+      addedStreams,
+      subtitleCodec: MOV_TEXT_CONTAINERS.includes(
+        fileExtension(editedPath).toLowerCase()
+      )
+        ? 'mov_text'
+        : 'copy',
+    });
+  }
+  for (const job of jobs) {
+    if (job.type === 'extract-stream') {
+      outputs.push(extractOutput(job));
+    }
+  }
+  return { source, inputs, outputs, overwrite: false };
+}

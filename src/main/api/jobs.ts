@@ -1,28 +1,44 @@
-import { app } from 'electron';
+import { isAbsolute } from 'node:path';
 
-import { createJobManager, MOCK_JOBS } from '@main/jobs';
-import type { JobManager } from '@main/jobs';
+import { app, BrowserWindow } from 'electron';
+
+import { createJobManager } from '@main/jobs';
+import type { JobManager, RunBinaries } from '@main/jobs';
 import type { AppApi } from '@shared/api';
 import { isJobSpec, isJobType } from '@shared/jobs';
+import type { JobSpecs, JobType } from '@shared/jobs';
 
 import { emitApiEvent } from './events';
+import { getBinaryResolver } from './ffmpeg';
 
 /**
  * The one job manager of the process (see `src/main/jobs`), created on first
- * use — like the settings store — and forwarding every change to the
+ * use — like the settings store — over the binary resolver (it asks for the
+ * ffmpeg to spawn right before each run) and forwarding every change to the
  * renderer as `jobs.changed`/`jobs.removed` push events, so the renderer's
- * `state/jobs.ts` can mirror the list (roadmap 5.3). Non-packaged runs (dev,
- * the e2e's unpacked build) start with the mock seed jobs — the same
- * `app.isPackaged` gate as every other mock entry point (roadmap 3.13/3.14).
+ * `state/jobs.ts` can mirror the list (roadmap 5.3). Nothing is seeded any
+ * more: the mock jobs of the mock-UI days went with real execution (roadmap
+ * 5.12, commit 3) — a run on their demo path would only fail.
  */
 let manager: JobManager | undefined;
+
+/**
+ * The ffmpeg a run spawns, from the resolver's CURRENT snapshot — or
+ * `undefined` while none resolves (the run then fails with
+ * `binary-missing`, never spawning). A run needs ffmpeg alone; ffprobe's
+ * state is the probe's business.
+ */
+async function resolveRunBinaries(): Promise<RunBinaries | undefined> {
+  const { ffmpeg } = await getBinaryResolver().current();
+  return ffmpeg.path !== undefined && ffmpeg.version !== undefined
+    ? { ffmpeg: ffmpeg.path }
+    : undefined;
+}
 
 /** The manager, created on first use (see {@link manager}). */
 function getManager(): JobManager {
   if (manager) return manager;
-  manager = createJobManager({
-    initialJobs: app.isPackaged ? [] : MOCK_JOBS,
-  });
+  manager = createJobManager({ binaries: resolveRunBinaries });
   manager.on('changed', (job) => emitApiEvent('jobs.changed', job));
   manager.on('removed', (id) => emitApiEvent('jobs.removed', { id }));
   return manager;
@@ -33,6 +49,45 @@ function assertJobId(id: unknown): asserts id is string {
   if (typeof id !== 'string' || id === '') {
     throw new Error(`Invalid job id: ${JSON.stringify(id)}`);
   }
+}
+
+/**
+ * IPC arguments are untrusted: every file a job reads is named by an
+ * ABSOLUTE path (the source, and an add-stream job's added file) — what
+ * `media.open` demands too, and what a run hands ffmpeg verbatim.
+ */
+function assertJobPaths<T extends JobType>(type: T, spec: JobSpecs[T]): void {
+  const paths = [spec.source.path];
+  if (type === 'add-stream') {
+    paths.push((spec as JobSpecs['add-stream']).file.path);
+  }
+  for (const path of paths) {
+    if (!isAbsolute(path)) {
+      throw new Error(`Invalid job path: ${JSON.stringify(path)}`);
+    }
+  }
+}
+
+/**
+ * Quit = cancel, drained (roadmap 5.8): with runs executing, the first
+ * `before-quit` is held — the windows hide at once, for responsiveness —
+ * while the manager aborts every run and awaits their CANCELLATION
+ * (milliseconds: the operation's graceful `q`, then its kill fallback), the
+ * partial outputs deleted by the operation; then the quit is issued again
+ * behind a flag. Registered once, at app ready, next to the API.
+ */
+export function registerJobsQuitDrain(): void {
+  let draining = false;
+  app.on('before-quit', (event) => {
+    const active = manager;
+    if (draining || !active?.hasActiveRuns()) return;
+    event.preventDefault();
+    draining = true;
+    for (const window of BrowserWindow.getAllWindows()) {
+      window.hide();
+    }
+    void active.drain().finally(() => app.quit());
+  });
 }
 
 /**
@@ -53,6 +108,7 @@ export const jobsHandlers: AppApi['jobs'] = {
         `Invalid job: ${JSON.stringify(type)} ${JSON.stringify(spec)}`
       );
     }
+    assertJobPaths(type, spec);
     return getManager().create(type, spec);
   },
 
