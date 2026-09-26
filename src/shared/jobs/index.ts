@@ -4,11 +4,14 @@ import type { Bytes, Milliseconds, Seconds } from '@shared/types';
 import { isOneOf } from '@shared/utils/one-of';
 
 /**
- * Job data types shared by every side of the app: the background ffmpeg
- * operations the main process's job manager owns (`src/main/jobs`), the
- * renderer mirrors in `state/jobs`, and the Jobs screen renders as cards.
+ * Job and run data types shared by every side of the app: the background
+ * ffmpeg operations the main process's job manager owns (`src/main/jobs`),
+ * the renderer mirrors in `state/jobs`, and the Jobs screen renders — one
+ * card per RUN, its jobs as rows inside. A JOB is what the user stages and
+ * acts on; a RUN is one ffmpeg invocation executing one or more jobs on a
+ * source, with the process-side facts (command, progress, log, error).
  * Pending structural jobs double as the workspace's staged stream changes
- * (see "State management" in AGENTS.md). Design: roadmap 5.4 and 5.7.
+ * (see "State management" in AGENTS.md). Design: roadmap 5.4, 5.7 and 5.12.
  */
 
 /** Lifecycle state of a job (matches the `Tag` status variants). */
@@ -29,7 +32,7 @@ export const ACTIVE_JOB_STATUSES: readonly JobStatus[] = [
 
 /**
  * What each job type operates on, keyed by {@link JobType}. Every input names
- * its `source` — the file the job reads; the card shell labels every card
+ * its `source` — the file the job reads; the run card labels every run
  * with it, since finished jobs outlive the file they came from — and its
  * `outputPath`, the file it produces: NEVER the source (see "Product
  * principles" in AGENTS.md).
@@ -94,12 +97,12 @@ export type JobResults = {
 };
 
 /**
- * Progress of a running job — ONE shape for every type: every ffmpeg run
- * reports the same fields (its `-progress` output) and the UI has one
- * progress bar. All fields optional; an omitted `percent` renders the bar
- * indeterminate.
+ * Progress of a running run — ONE shape for every run: every ffmpeg
+ * invocation reports the same fields (its `-progress` output) and the UI
+ * has one progress bar. All fields optional; an omitted `percent` renders
+ * the bar indeterminate.
  */
-export type JobProgress = {
+export type RunProgress = {
   /** Completion percentage (0–100). */
   percent?: number;
   /** Position reached in the output. */
@@ -108,8 +111,8 @@ export type JobProgress = {
   speed?: number;
 };
 
-/** Why a job failed — the runner's classification (roadmap 5.1 A). */
-export type JobErrorKind =
+/** Why a run failed — the runner's classification (roadmap 5.1 A). */
+export type RunErrorKind =
   /** The configured binary could not be started (a rotted path: spawn `ENOENT`). */
   | 'binary-missing'
   /** The process could not be spawned for another reason. */
@@ -119,10 +122,10 @@ export type JobErrorKind =
   /** An output already existed and the run carried no consent to replace it (roadmap 5.5). */
   | 'output-exists';
 
-/** A failed job's error — ONE shape for every type, like {@link JobProgress}. */
-export type JobError = {
+/** A failed run's error — ONE shape for every run, like {@link RunProgress}. */
+export type RunError = {
   /** The failure's classification. */
-  kind: JobErrorKind;
+  kind: RunErrorKind;
   /** The process exit code (`exit` only). */
   exitCode?: number;
   /** Short excerpt for the card — the stderr tail. */
@@ -130,9 +133,11 @@ export type JobError = {
 };
 
 /**
- * A job of one type: identity and lifecycle state, its typed input, and its
- * typed result once done. Use {@link Job} for "any job" — the union over the
- * types, so `switch (job.type)` narrows `input` and `result` together.
+ * A job of one type: identity and lifecycle state, its typed input, the run
+ * it belongs to, and its typed result once done. Use {@link Job} for "any
+ * job" — the union over the types, so `switch (job.type)` narrows `input`
+ * and `result` together. The process-side facts (command, progress, log,
+ * error, elapsed) live on its {@link Run}.
  *
  * @typeParam T - The job type.
  */
@@ -141,33 +146,24 @@ export type JobOf<T extends JobType> = {
   id: string;
   /** Discriminant. */
   type: T;
-  /** Lifecycle state; decides the card's visuals and actions. */
+  /** Lifecycle state — its run's, `pending` for a `planned` run; decides the row's actions. */
   status: JobStatus;
   /** What the job operates on. */
   input: JobInputs[T];
   /**
-   * The run executing this job while `queued`/`running`. Structural jobs on
-   * the same source share one run (roadmap 5.4); unused by the UI today.
+   * The run this job belongs to — ALWAYS one: a pending job sits in a
+   * `planned` run (the compiler's grouping, roadmap 5.12), an executing or
+   * finished job in the run that executed it.
    */
-  runId?: string;
-  /** The full ffmpeg command line, shown verbatim when present. */
-  command?: string;
-  /** Raw ffmpeg output so far, shown in the collapsible log when present. */
-  log?: string;
-  /** Progress while `running`; omitted = not started, or indeterminate. */
-  progress?: JobProgress;
-  /** Why it failed, when `failed`. */
-  error?: JobError;
+  runId: string;
   /** What it produced, when `done`. */
   result?: JobResults[T];
-  /** How long the job took, shown when `done`. */
-  elapsed?: Seconds;
 };
 
 /**
  * A background ffmpeg operation, discriminated on `type` — the distributive
- * union of every {@link JobOf}. The `JobCard` factory switches on it to
- * render the matching per-type body and actions.
+ * union of every {@link JobOf}. The `JobRow` factory switches on it to
+ * render the matching per-type body.
  */
 export type Job = { [T in JobType]: JobOf<T> }[JobType];
 
@@ -181,9 +177,53 @@ export type AddStreamJob = JobOf<'add-stream'>;
 export type RemoveStreamJob = JobOf<'remove-stream'>;
 
 /**
+ * Lifecycle state of a run: `planned` — its jobs are pending, grouped by
+ * the compiler and previewable; `queued`/`running` — admitted; `done`/
+ * `failed` — finished. A job's status follows its run's (`planned` reads
+ * as `pending` on the job).
+ */
+export type RunStatus = 'planned' | 'queued' | 'running' | 'done' | 'failed';
+
+/** Run statuses that are not finished — what the quit drain and Run all look at. */
+export const ACTIVE_RUN_STATUSES: readonly RunStatus[] = [
+  'planned',
+  'queued',
+  'running',
+];
+
+/**
+ * One ffmpeg invocation over one source (roadmap 5.12): the unit that has
+ * a command line, a process, progress, a log, an exit — the Jobs screen's
+ * card, its jobs the rows inside. Main compiles the pending jobs into
+ * `planned` runs (one per source by default, every output of the source in
+ * one pass), previewing the real command; Run now admits one, "Run only
+ * this" on a job splits it into a run of its own.
+ */
+export type Run = {
+  /** Unique run id, stable through the run's lifetime — a planned run keeps it as jobs join or leave. */
+  id: string;
+  /** Lifecycle state (see {@link RunStatus}). */
+  status: RunStatus;
+  /** The file every job of the run reads — the card's label. */
+  source: FileDescriptor;
+  /** The jobs executed together, in list order. */
+  jobIds: readonly string[];
+  /** The full ffmpeg command line — previewed while planned, what ran afterwards; absent when the run can't be planned. */
+  command?: string;
+  /** Progress while `running`; omitted = not started, or indeterminate. */
+  progress?: RunProgress;
+  /** Why it failed, when `failed`. */
+  error?: RunError;
+  /** The bounded tail of ffmpeg's log, once the run started. */
+  log?: string;
+  /** How long the run took, once finished. */
+  elapsed?: Seconds;
+};
+
+/**
  * Job types that CHANGE a source file's structure. On the same source they
- * compile into ONE remux run producing one output (roadmap 5.4), and while
- * pending they double as the workspace's staged stream changes.
+ * compile into ONE remux output (roadmap 5.4), and while pending they
+ * double as the workspace's staged stream changes.
  */
 export const STRUCTURAL_JOB_TYPES = [
   'add-stream',
@@ -205,6 +245,39 @@ export type StructuralJob = Extract<Job, { type: StructuralJobType }>;
  */
 export function isStructuralJob(job: Job): job is StructuralJob {
   return (STRUCTURAL_JOB_TYPES as readonly string[]).includes(job.type);
+}
+
+/**
+ * The jobs of a run that MUST run together with `job` — the merge rule 1
+ * of roadmap 5.12: jobs sharing an OUTPUT (the source's one edited copy)
+ * always share a run, since two processes would each write their own copy.
+ * "Run only this" on a job runs exactly this group; the rest of the run
+ * stays planned.
+ *
+ * @param job - The job to run alone.
+ * @param members - Every job of its run.
+ * @returns The members sharing `job`'s output, `job` included, in `members` order.
+ */
+export function runOnlyGroup(
+  job: Job,
+  members: readonly Job[]
+): readonly Job[] {
+  return members.filter(
+    (member) => member.input.outputPath === job.input.outputPath
+  );
+}
+
+/**
+ * Whether "Run only this" means anything for `job`: its run has outputs
+ * beyond the job's own, so running the job's group alone differs from
+ * running the whole run.
+ *
+ * @param job - The job in question.
+ * @param members - Every job of its run.
+ * @returns `true` when the run holds a job with another output.
+ */
+export function canRunOnly(job: Job, members: readonly Job[]): boolean {
+  return runOnlyGroup(job, members).length < members.length;
 }
 
 /** Every {@link JobType}, for runtime checks. */

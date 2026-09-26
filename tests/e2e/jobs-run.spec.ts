@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { _electron as electron, expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { isFfmpegReady } from '@shared/api';
 import type { AppApi, FfmpegStatus } from '@shared/api';
@@ -23,9 +23,16 @@ function readFfmpegStatus(window: Page): Promise<FfmpegStatus> {
 const streamRow = (window: Page, index: number) =>
   window.getByText(`#${index}`, { exact: true }).locator('..');
 
-/** A job card on the Jobs screen, by its headline. */
-const jobCard = (window: Page, title: string) =>
-  window.locator('li', { hasText: title });
+/**
+ * A run card on the Jobs screen, by text it holds — the INNERMOST section
+ * (the screen is a section too, and a card holds its job rows).
+ */
+const runCard = (window: Page, text: string) =>
+  window.locator('section', { hasText: text }).last();
+
+/** A job row inside a run card, by its headline. */
+const jobRow = (card: Locator, title: string) =>
+  card.locator('li', { hasText: title });
 
 /**
  * A private copy of a `tests/assets` fixture in a fresh temp directory: a
@@ -43,21 +50,25 @@ async function copyAsset(fileName: string): Promise<string> {
 }
 
 /**
- * Real jobs (roadmap 5.12, commit 3): a staged extraction and a staged
- * removal on the multitrack asset run through the resolved ffmpeg —
- * needs one on the machine, so it skips where none resolves. Covers:
- * - Run now on the extract card: it ends `done` with the command line it
- *   ran, its elapsed time, ffmpeg's own log, and the SRT on disk holding
- *   the track's cues (inline tags included)
- * - Run all on the structural card: the edited copy of the source, minus
- *   the removed stream, written next to it
+ * Real jobs (roadmap 5.12): a staged extraction and a staged removal on
+ * the multitrack asset run through the resolved ffmpeg — needs one on the
+ * machine, so it skips where none resolves. Covers:
+ * - the compiler's preview: both jobs land in ONE planned run card whose
+ *   command holds both outputs, previewed before anything runs
+ * - "Run only this" on the extract row: it splits into a run of its own
+ *   and ends `done` with the command line it ran (the extract alone), its
+ *   elapsed time, ffmpeg's own log, and the SRT on disk holding the
+ *   track's cues (inline tags included); the removal stays planned, its
+ *   preview without the extract
+ * - Run all on the remaining run: the edited copy of the source, minus the
+ *   removed stream, written next to it
  * - Clear finished sweeping both
  * - an output that already exists: refused BEFORE spawning while no
- *   overwrite consent exists (roadmap 5.5's dialog is deferred) — the card
+ *   overwrite consent exists (roadmap 5.5's dialog is deferred) — the run
  *   fails with the reason, Retry fails the same way, Dismiss clears it, and
  *   the existing file is untouched
  */
-test('runs an extraction and a removal for real, and refuses to overwrite without consent', async () => {
+test('previews the merged run, runs an extraction alone and a removal for real, and refuses to overwrite without consent', async () => {
   const app = await electron.launch({
     args: launchArgs(await createUserDataDir()),
   });
@@ -90,29 +101,48 @@ test('runs an extraction and a removal for real, and refuses to overwrite withou
 
   const navRail = window.getByRole('navigation', { name: 'Screens' });
   await navRail.getByRole('button', { name: 'Jobs' }).click();
-  const extractCard = jobCard(
-    window,
-    'Extract stream #3 → sample-multitrack.eng.srt'
-  );
-  const removeCard = jobCard(
-    window,
-    'Remove stream #2 → sample-multitrack.edited.mkv'
-  );
-  await expect(extractCard.getByText('pending', { exact: true })).toBeVisible();
-  await expect(removeCard.getByText('pending', { exact: true })).toBeVisible();
+  const EXTRACT_TITLE = 'Extract stream #3 → sample-multitrack.eng.srt';
+  const REMOVE_TITLE = 'Remove stream #2 → sample-multitrack.edited.mkv';
 
-  // Run now: main resolves ffmpeg, plans and spawns the run; the card ends
-  // `done` with the command it ran (the essential args, not the plumbing),
-  // its elapsed time and ffmpeg's log, and the SRT is on disk.
-  await extractCard.getByRole('button', { name: 'Run now' }).click();
+  // Both jobs read the same source, so the compiler planned ONE run: one
+  // card, two rows, and a command previewing both outputs in one pass —
+  // the edited copy first, then the extract. Each row offers "Run only
+  // this": the run holds an output beyond the row's own.
+  const planned = runCard(window, EXTRACT_TITLE);
+  await expect(planned.getByText('pending', { exact: true })).toBeVisible();
+  await expect(jobRow(planned, REMOVE_TITLE)).toBeVisible();
+  await expect(planned).toContainText('-map -0:2 -c copy');
+  await expect(planned).toContainText('-map 0:3 -c:s srt');
+  await expect(
+    planned.getByRole('button', { name: 'Run only this' })
+  ).toHaveCount(2);
+
+  // "Run only this" on the extract row: it splits into its own run and
+  // executes at once — main resolves ffmpeg, spawns the plan, and the card
+  // ends `done` with the command it ran (the extract alone, the essential
+  // args without the plumbing), its elapsed time and ffmpeg's log; the SRT
+  // is on disk. The removal stays planned in its card, its preview without
+  // the extract.
+  await jobRow(planned, EXTRACT_TITLE)
+    .getByRole('button', { name: 'Run only this' })
+    .click();
+  const extractCard = runCard(window, EXTRACT_TITLE);
   await expect(extractCard.getByText('done', { exact: true })).toBeVisible();
   await expect(extractCard).toContainText('finished in');
   await expect(extractCard).toContainText('-map 0:3 -c:s srt');
+  await expect(extractCard).not.toContainText('-map -0:2');
   await expect(extractCard).not.toContainText('-progress');
   await extractCard.getByText('ffmpeg log').click();
   await expect(extractCard.getByText('Input #0, matroska,webm')).toBeVisible();
   const extracted = path.join(outputs, 'sample-multitrack.eng.srt');
   expect(await readFile(extracted, 'utf8')).toContain('<i>Run!</i>');
+  const removeCard = runCard(window, REMOVE_TITLE);
+  await expect(removeCard.getByText('pending', { exact: true })).toBeVisible();
+  await expect(removeCard).not.toContainText('-map 0:3');
+  // A run of one job has nothing to run "only": the button is gone.
+  await expect(
+    removeCard.getByRole('button', { name: 'Run only this' })
+  ).toHaveCount(0);
   await expect(window.getByText('1 job pending')).toBeVisible();
 
   // Run all: the structural job runs as the source's edited copy — every
@@ -136,12 +166,13 @@ test('runs an extraction and a removal for real, and refuses to overwrite withou
   await engRow.click();
   await engRow.getByRole('button', { name: 'Extract to file' }).click();
   await navRail.getByRole('button', { name: 'Jobs' }).click();
-  await extractCard.getByRole('button', { name: 'Run now' }).click();
-  await expect(extractCard.getByText('failed', { exact: true })).toBeVisible();
-  await expect(extractCard).toContainText('already exists');
-  await extractCard.getByRole('button', { name: 'Retry' }).click();
-  await expect(extractCard.getByText('failed', { exact: true })).toBeVisible();
-  await extractCard.getByRole('button', { name: 'Dismiss' }).click();
+  const retried = runCard(window, EXTRACT_TITLE);
+  await retried.getByRole('button', { name: 'Run now' }).click();
+  await expect(retried.getByText('failed', { exact: true })).toBeVisible();
+  await expect(retried).toContainText('already exists');
+  await retried.getByRole('button', { name: 'Retry' }).click();
+  await expect(retried.getByText('failed', { exact: true })).toBeVisible();
+  await retried.getByRole('button', { name: 'Dismiss' }).click();
   await expect(window.getByText('Nothing here yet')).toBeVisible();
   expect(await readFile(extracted, 'utf8')).toContain('<i>Run!</i>');
 

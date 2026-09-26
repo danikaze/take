@@ -7,19 +7,25 @@ import { bridge } from './bridge';
  * `src/shared/api/jobs.ts`). Each is a one-line forward to the preload
  * bridge; only `state/jobs.ts` calls them (state is the only caller of the
  * API — see AGENTS.md "State management"). Results arrive as `jobs.*` push
- * events (see `./events`), not as return values — except `list` (the
- * hydration) and `create` (the created job).
+ * events (see `./events`), not as return values — except `list`/`runs`
+ * (the hydration) and `create` (the created job).
  */
 
 export const listJobs: AppApi['jobs']['list'] = () => bridge().jobs.list();
+export const listRuns: AppApi['jobs']['runs'] = () => bridge().jobs.runs();
 export const createJob: AppApi['jobs']['create'] = (type, spec) =>
   bridge().jobs.create(type, spec);
-export const runJob: AppApi['jobs']['run'] = (id) => bridge().jobs.run(id);
+export const startRun: AppApi['jobs']['run'] = (runId) =>
+  bridge().jobs.run(runId);
+export const runJobAlone: AppApi['jobs']['runOnly'] = (jobId) =>
+  bridge().jobs.runOnly(jobId);
 export const runAllJobs: AppApi['jobs']['runAll'] = () =>
   bridge().jobs.runAll();
-export const cancelJob: AppApi['jobs']['cancel'] = (id) =>
-  bridge().jobs.cancel(id);
-export const discardJob: AppApi['jobs']['discard'] = (id) =>
-  bridge().jobs.discard(id);
-export const dismissDoneJobs: AppApi['jobs']['dismissDone'] = () =>
+export const cancelRun: AppApi['jobs']['cancel'] = (runId) =>
+  bridge().jobs.cancel(runId);
+export const discardJob: AppApi['jobs']['discard'] = (jobId) =>
+  bridge().jobs.discard(jobId);
+export const dismissRun: AppApi['jobs']['dismiss'] = (runId) =>
+  bridge().jobs.dismiss(runId);
+export const dismissDoneRuns: AppApi['jobs']['dismissDone'] = () =>
   bridge().jobs.dismissDone();

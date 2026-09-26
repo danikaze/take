@@ -24,13 +24,16 @@ export {
 } from './private/ffmpeg';
 export { getPathForFile } from './private/files';
 export {
-  cancelJob,
+  cancelRun,
   createJob,
   discardJob,
-  dismissDoneJobs,
+  dismissDoneRuns,
+  dismissRun,
   listJobs,
+  listRuns,
   runAllJobs,
-  runJob,
+  runJobAlone,
+  startRun,
 } from './private/jobs';
 export {
   closeMediaFile,

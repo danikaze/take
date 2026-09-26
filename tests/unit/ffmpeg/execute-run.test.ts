@@ -12,7 +12,7 @@ import {
   RUN_PLUMBING_ARGS,
 } from '@main/ffmpeg';
 import type { RunPlan } from '@main/ffmpeg';
-import type { JobProgress } from '@shared/jobs';
+import type { RunProgress } from '@shared/jobs';
 
 import {
   createBinaryDirectory,
@@ -117,7 +117,7 @@ describe('executeRun', () => {
         outputDirectory: directory,
         content: '1\n00:00:00,500 --> 00:00:02,000\nWhere are we?\n',
       });
-      const progress: JobProgress[] = [];
+      const progress: RunProgress[] = [];
       const log: string[] = [];
 
       const result = await executeRun({ ffmpeg }, plan, {
@@ -159,7 +159,7 @@ describe('executeRun', () => {
         progressFile: PROGRESS_FIXTURE,
         outputDirectory: directory,
       });
-      const progress: JobProgress[] = [];
+      const progress: RunProgress[] = [];
       await executeRun({ ffmpeg }, plan, {
         onProgress: (update) => progress.push(update),
       });

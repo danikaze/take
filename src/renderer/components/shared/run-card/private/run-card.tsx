@@ -1,0 +1,132 @@
+import type { FC, ReactNode } from 'react';
+
+import { Button } from '@renderer/components/ui/button';
+import { Card } from '@renderer/components/ui/card';
+import { Code } from '@renderer/components/ui/code';
+import { ExecutionLog } from '@renderer/components/ui/execution-log';
+import { FileInfo } from '@renderer/components/ui/file-info';
+import {
+  CancelJobIcon,
+  CloseIcon,
+  RetryIcon,
+  RunJobIcon,
+} from '@renderer/components/ui/icons';
+import { ProgressBar } from '@renderer/components/ui/progress-bar';
+import { Tag } from '@renderer/components/ui/tag';
+import type { TagVariant } from '@renderer/components/ui/tag';
+import type { Run, RunStatus } from '@shared/jobs';
+import { formatJobDuration } from '@shared/utils/format';
+
+/**
+ * Props for {@link RunCard}. Every action callback is optional and gates its
+ * button: an omitted callback hides that action.
+ */
+export type RunCardProps = {
+  /** The run to render ({@link Run}). */
+  run: Run;
+  /** The run's job rows (`shared/job-row`), in the run's order. */
+  children: ReactNode;
+  /** Planned only: called by "Run now" — the whole run. */
+  onRun?: () => void;
+  /** Queued/running only: called by "Cancel". */
+  onCancel?: () => void;
+  /** Failed only: called by "Retry". */
+  onRetry?: () => void;
+  /**
+   * Done/failed only: called by "Dismiss" — clears the run and its jobs
+   * from the list. Nothing is undone.
+   */
+  onDismiss?: () => void;
+};
+
+/**
+ * The status a run shows: a `planned` run reads as `pending`, the word the
+ * rest of the shell uses for jobs waiting to run (the status bar's
+ * "2 jobs pending").
+ */
+function statusLabel(status: RunStatus): TagVariant & string {
+  return status === 'planned' ? 'pending' : status;
+}
+
+/**
+ * One run on the Jobs screen: the card of one ffmpeg invocation — its
+ * status, the SOURCE file it reads (every run has one, and a finished run
+ * outlives the file it came from, so the card stays attributable at a
+ * glance through `ui/file-info`), the run-level actions, its jobs as rows
+ * (`children`), the command line, the progress bar while running, the
+ * error excerpt when failed, and the collapsible log. See "Run cards and
+ * job rows" in AGENTS.md.
+ *
+ * @param props - {@link RunCardProps}.
+ * @returns The rendered run card.
+ */
+export const RunCard: FC<RunCardProps> = ({
+  run,
+  children,
+  onRun,
+  onCancel,
+  onRetry,
+  onDismiss,
+}) => {
+  const status = statusLabel(run.status);
+  const isActive = run.status === 'queued' || run.status === 'running';
+  const isFinished = run.status === 'done' || run.status === 'failed';
+
+  return (
+    <Card>
+      <div className="flex flex-col gap-1.5">
+        <header className="flex items-center gap-2">
+          <Tag variant={status}>{status}</Tag>
+          <span className="flex min-w-0 items-baseline gap-1.5 text-xs text-ink-soft">
+            <span>Source</span>
+            <FileInfo file={run.source} />
+          </span>
+          {run.status === 'done' && run.elapsed !== undefined && (
+            <span className="text-xs whitespace-nowrap text-ink-soft">
+              finished in {formatJobDuration(run.elapsed)}
+            </span>
+          )}
+          <span className="grow" />
+          {run.status === 'planned' && onRun && (
+            <Button variant="primary" size="sm" onClick={onRun}>
+              <RunJobIcon size={13} />
+              Run now
+            </Button>
+          )}
+          {isActive && onCancel && (
+            <Button size="sm" onClick={onCancel}>
+              <CancelJobIcon size={13} />
+              Cancel
+            </Button>
+          )}
+          {run.status === 'failed' && onRetry && (
+            <Button size="sm" onClick={onRetry}>
+              <RetryIcon size={13} />
+              Retry
+            </Button>
+          )}
+          {isFinished && onDismiss && (
+            <Button size="sm" onClick={onDismiss}>
+              <CloseIcon size={13} />
+              Dismiss
+            </Button>
+          )}
+        </header>
+        <ul className="divide-y divide-line-soft">{children}</ul>
+        {run.command && <Code block>{run.command}</Code>}
+        {run.status === 'running' && (
+          <ProgressBar
+            value={run.progress?.percent}
+            indeterminate={run.progress?.percent === undefined}
+          />
+        )}
+        {run.status === 'failed' && run.error && (
+          <p className="font-mono text-[11px] text-danger">
+            {run.error.excerpt}
+          </p>
+        )}
+        {run.log && <ExecutionLog>{run.log}</ExecutionLog>}
+      </div>
+    </Card>
+  );
+};

@@ -41,13 +41,15 @@ function getManager(): JobManager {
   manager = createJobManager({ binaries: resolveRunBinaries });
   manager.on('changed', (job) => emitApiEvent('jobs.changed', job));
   manager.on('removed', (id) => emitApiEvent('jobs.removed', { id }));
+  manager.on('runChanged', (run) => emitApiEvent('jobs.runChanged', run));
+  manager.on('runRemoved', (id) => emitApiEvent('jobs.runRemoved', { id }));
   return manager;
 }
 
-/** IPC arguments are untrusted: a job id is a non-empty string. */
-function assertJobId(id: unknown): asserts id is string {
+/** IPC arguments are untrusted: a job or run id is a non-empty string. */
+function assertId(id: unknown): asserts id is string {
   if (typeof id !== 'string' || id === '') {
-    throw new Error(`Invalid job id: ${JSON.stringify(id)}`);
+    throw new Error(`Invalid id: ${JSON.stringify(id)}`);
   }
 }
 
@@ -102,6 +104,10 @@ export const jobsHandlers: AppApi['jobs'] = {
     return getManager().list();
   },
 
+  async runs() {
+    return getManager().runs();
+  },
+
   async create(type, spec) {
     if (!isJobType(type) || !isJobSpec(type, spec)) {
       throw new Error(
@@ -112,23 +118,33 @@ export const jobsHandlers: AppApi['jobs'] = {
     return getManager().create(type, spec);
   },
 
-  async run(id) {
-    assertJobId(id);
-    getManager().run(id);
+  async run(runId) {
+    assertId(runId);
+    getManager().run(runId);
+  },
+
+  async runOnly(jobId) {
+    assertId(jobId);
+    getManager().runOnly(jobId);
   },
 
   async runAll() {
     getManager().runAll();
   },
 
-  async cancel(id) {
-    assertJobId(id);
-    getManager().cancel(id);
+  async cancel(runId) {
+    assertId(runId);
+    getManager().cancel(runId);
   },
 
-  async discard(id) {
-    assertJobId(id);
-    getManager().discard(id);
+  async discard(jobId) {
+    assertId(jobId);
+    getManager().discard(jobId);
+  },
+
+  async dismiss(runId) {
+    assertId(runId);
+    getManager().dismiss(runId);
   },
 
   async dismissDone() {

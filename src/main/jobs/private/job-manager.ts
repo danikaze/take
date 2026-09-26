@@ -12,33 +12,40 @@ import type {
   RunPlan,
 } from '@main/ffmpeg';
 import type { BinaryPaths } from '@shared/api';
-import { ACTIVE_JOB_STATUSES, isStructuralJob } from '@shared/jobs';
+import { ACTIVE_JOB_STATUSES, runOnlyGroup } from '@shared/jobs';
 import type {
   Job,
-  JobError,
   JobInputs,
   JobOf,
-  JobProgress,
   JobSpecs,
   JobType,
+  Run,
+  RunError,
+  RunProgress,
+  RunStatus,
 } from '@shared/jobs';
 import type { Milliseconds, Seconds } from '@shared/types';
 import { createEmitter } from '@shared/utils/emitter';
 import type { Unsubscribe } from '@shared/utils/emitter';
 
+import { compileRuns } from './compile-runs';
 import { defaultOutputPath } from './output-path';
 import { planRun } from './plan-run';
 
 /**
- * The job manager's events: `changed` carries a job's FULL new snapshot
- * (never a delta — idempotent and order-tolerant for the IPC mirror, see
- * roadmap 5.2), `removed` the id of a job that left the list.
+ * The job manager's events, each carrying a FULL new snapshot or the id of
+ * what left (never a delta — idempotent and order-tolerant for the IPC
+ * mirror, see roadmap 5.2).
  */
 export type JobManagerEvents = {
   /** A job was created or its state changed; the payload is its new snapshot. */
   changed: Job;
   /** A job was discarded or dismissed; the payload is its id. */
   removed: string;
+  /** A run was planned or changed; the payload is its new snapshot. */
+  runChanged: Run;
+  /** A run left the list — re-planned away, or dismissed; the payload is its id. */
+  runRemoved: string;
 };
 
 /** The binary a run spawns, resolved right before it starts. */
@@ -63,9 +70,11 @@ export type JobManagerOptions = {
    */
   binaries: () => Promise<RunBinaries | undefined>;
   /**
-   * Jobs to start with — a restored session (roadmap "Known TODOs") or a
-   * seed. A job restored as `queued`/`running` comes back `pending`: nothing
-   * was running when the manager didn't exist.
+   * Jobs to start with — a restored session (roadmap "Known TODOs"). A job
+   * restored as `queued`/`running` comes back `pending` and is re-planned:
+   * nothing was running when the manager didn't exist. Finished jobs keep
+   * their status, grouped into runs by their run id (no command or log
+   * survives — those aren't persisted).
    */
   initialJobs?: readonly Job[];
   /**
@@ -81,41 +90,52 @@ export type JobManagerOptions = {
 };
 
 /**
- * The main process's job manager — roadmap 5.1 B: it OWNS the job list, its
- * transitions, and the runs that execute them. The queue is SERIAL (one run
- * at a time; parallelism is deferred — it brings dependencies between
- * jobs); the output planning check and conflict results wait for roadmap
- * 5.5's dialog.
+ * The main process's job manager — roadmap 5.1 B: it OWNS the jobs, the
+ * runs that group and execute them, and every transition. A RUN is the
+ * unit that executes (roadmap 5.4/5.12): the pending jobs are COMPILED into
+ * `planned` runs — one per source by default, every output of the source
+ * in one ffmpeg pass — each previewing the command it would run, with ids
+ * that stay stable as jobs join or leave a group (a regrouped run inherits
+ * the id of the planned run it overlaps most). Run now admits a planned
+ * run; "Run only this" splits a job's own group (the jobs sharing its
+ * output — forced together, since two processes would each write their
+ * own edited copy) into a run of its own and admits it; Cancel returns a
+ * run's jobs to pending, where the compiler merges them back; Retry
+ * re-plans a failed run's jobs and admits them. The queue is SERIAL (one
+ * run at a time; parallelism across sources is deferred). The output
+ * planning check and conflict results wait for roadmap 5.5's dialog.
  *
- * It enforces the jobs-versus-runs rule (roadmap 5.4): a RUN is the unit
- * that executes. Extract jobs run alone; structural jobs on the same source
- * run together — Run now on one starts its waiting siblings, Retry on one
- * recompiles the group, Cancel on one cancels the run and returns every
- * job in it to `pending`. A run that starts resolves the binary, plans its
- * command (`planRun` → `buildRunArgs`; the jobs show it through
- * `formatCommand`), spawns it through the executor with one
- * `AbortController`, fans its progress and log out to every job of the
- * run — coalesced to a few updates a second, the log a bounded tail — and
- * finishes them `done` (with each output's size and the elapsed time) or
- * `failed` (with the error). Quit drains the runs (roadmap 5.8):
+ * A run that starts resolves the binary, plans its command (`planRun` →
+ * `buildRunArgs`, shown through `formatCommand`), spawns it through the
+ * executor with one `AbortController`, keeps its progress and log on the
+ * run snapshot — coalesced to a few updates a second, the log a bounded
+ * tail — and finishes `done` (each job's output size, the elapsed time)
+ * or `failed` (the error). Quit drains the runs (roadmap 5.8):
  * {@link JobManager.drain} cancels every run and resolves once each has
  * settled — their partial outputs deleted by the operation.
  */
 export type JobManager = {
   /**
-   * Every job, oldest first (queue order).
+   * Every job, oldest first.
    *
    * @returns The current job snapshots.
    */
   list(): readonly Job[];
   /**
-   * Adds a `pending` job, deriving its default output path (roadmap 5.5).
-   * IDEMPOTENT for structural jobs: when an active (pending/queued/running)
-   * job already stages the same change — the same stream removed from, or
-   * the same file added to, the same source — that job is returned instead
-   * and nothing is emitted. Main owns the list, so main is where "one staged
-   * change per stream" is guaranteed, whoever asks and however fast (two
-   * quick clicks race the mirror). Extract jobs are never deduplicated.
+   * Every run, oldest first — planned, executing and finished.
+   *
+   * @returns The current run snapshots.
+   */
+  runs(): readonly Run[];
+  /**
+   * Adds a `pending` job, deriving its default output path (roadmap 5.5)
+   * and compiling it into a planned run. IDEMPOTENT for structural jobs:
+   * when an active (pending/queued/running) job already stages the same
+   * change — the same stream removed from, or the same file added to, the
+   * same source — that job is returned instead and nothing is emitted.
+   * Main owns the list, so main is where "one staged change per stream" is
+   * guaranteed, whoever asks and however fast (two quick clicks race the
+   * mirror). Extract jobs are never deduplicated.
    *
    * @typeParam T - The job type.
    * @param type - The job type.
@@ -124,33 +144,49 @@ export type JobManager = {
    */
   create<T extends JobType>(type: T, spec: JobSpecs[T]): JobOf<T>;
   /**
-   * Runs a `pending` or `failed` job — `running` when nothing runs, else
-   * `queued` — together with its run group (waiting structural siblings on
-   * the same source). Any other status is a no-op.
+   * Admits a `planned` run — `running` when nothing runs, else `queued` —
+   * or, for a `failed` run, returns its jobs to pending, re-plans them
+   * (whatever waits on the source joins) and admits the result. Any other
+   * status, or an unknown id, is a no-op.
    *
-   * @param id - The job to run.
+   * @param runId - The run to run.
    */
-  run(id: string): void;
-  /** Runs every `pending` job, oldest first ("Run all"). */
+  run(runId: string): void;
+  /**
+   * Runs a pending job's own group alone: the jobs of its planned run that
+   * share its output split into a NEW run, admitted at once; the rest of
+   * the planned run stays planned (re-planned without them). When the
+   * group is the whole run, this is {@link JobManager.run}.
+   *
+   * @param jobId - The job to run alone.
+   */
+  runOnly(jobId: string): void;
+  /** Admits every `planned` run, oldest first ("Run all"). */
   runAll(): void;
   /**
-   * Cancels a `queued`/`running` job's WHOLE run: its process is aborted,
-   * every job in it returns to `pending`, and the oldest queued run is
-   * promoted. Any other status — or an id that already finished — is a
-   * no-op.
+   * Cancels a `queued`/`running` run: its process is aborted, every job in
+   * it returns to `pending` and is re-planned, and the oldest queued run is
+   * promoted. Any other status is a no-op.
    *
-   * @param id - The job to cancel.
+   * @param runId - The run to cancel.
    */
-  cancel(id: string): void;
+  cancel(runId: string): void;
   /**
-   * Removes a job from the list — un-staging a pending intent, or dismissing
-   * a finished card. A `queued`/`running` job is cancelled first (its run
-   * with it).
+   * Removes a job — un-staging a pending intent. A job of a `queued`/
+   * `running` run cancels that run first (its siblings return to pending).
+   * A finished run losing its last job leaves with it.
    *
-   * @param id - The job to remove.
+   * @param jobId - The job to remove.
    */
-  discard(id: string): void;
-  /** Removes every `done` job ("Clear finished"); failed ones stay. */
+  discard(jobId: string): void;
+  /**
+   * Removes a finished (`done`/`failed`) run together with its jobs — the
+   * card's Dismiss. Any other status is a no-op.
+   *
+   * @param runId - The run to remove.
+   */
+  dismiss(runId: string): void;
+  /** Removes every `done` run with its jobs ("Clear finished"); failed ones stay. */
   dismissDone(): void;
   /**
    * Whether any run is executing (or about to) — what the quit drain checks
@@ -160,10 +196,10 @@ export type JobManager = {
    */
   hasActiveRuns(): boolean;
   /**
-   * Cancels every active run and resolves once each has settled — the
-   * quit drain (roadmap 5.8): milliseconds, since a cancellation is awaited,
-   * never a completion. The jobs keep their `running` status; nothing is
-   * persisted yet.
+   * Cancels every executing run and resolves once each has settled — the
+   * quit drain (roadmap 5.8): milliseconds, since a cancellation is
+   * awaited, never a completion. The snapshots are left as they are;
+   * nothing is persisted yet.
    *
    * @returns Resolves when no run has a process any more.
    */
@@ -183,47 +219,47 @@ export type JobManager = {
 };
 
 /**
- * How often a running run's progress and log reach its jobs' snapshots —
- * and, through the events, the renderer. ffmpeg reports progress several
- * times a second and logs line by line; a full snapshot per line would
- * flood IPC for nothing the eye can follow.
+ * How often an executing run's progress and log reach its snapshot — and,
+ * through the events, the renderer. ffmpeg reports progress several times
+ * a second and logs line by line; a full snapshot per line would flood IPC
+ * for nothing the eye can follow.
  */
 export const RUN_UPDATE_INTERVAL: Milliseconds = 250;
 
-/** How many trailing log lines a job snapshot keeps (a two-hour remux prints thousands). */
+/** How many trailing log lines a run snapshot keeps (a two-hour remux prints thousands). */
 export const LOG_TAIL_LINES = 200;
 
 /** The excerpt of a run that found no ffmpeg to spawn. */
 export const NO_FFMPEG_EXCERPT =
   'No ffmpeg binary resolves (Settings → Advanced)';
 
-/** The fields a run patches on its jobs. */
-type RunPatch = Partial<
-  Pick<
-    Job,
-    | 'status'
-    | 'runId'
-    | 'progress'
-    | 'error'
-    | 'log'
-    | 'result'
-    | 'command'
-    | 'elapsed'
-  >
->;
+/** The fields a transition patches on a job. */
+type JobPatch = Partial<Pick<Job, 'status' | 'runId' | 'result'>>;
 
-/** A run with a process (or about to have one): its abort handle and its settle promise. */
-type ActiveRun = {
+/** The fields a transition patches on a run. */
+type RunPatch = Partial<Omit<Run, 'id'>>;
+
+/**
+ * One execution of a run. A run id can execute more than once (cancel,
+ * then Run now again — the planned run keeps its id), so every patch an
+ * execution makes checks it is still the CURRENT attempt of its run and
+ * not cancelled: a late settle of a superseded attempt changes nothing.
+ */
+type RunAttempt = {
+  /** The run being executed. */
+  runId: string;
   /** Aborting it stops the process (the operation's graceful `q`). */
   controller: AbortController;
-  /** Resolves once the run's execution settled, however it ended. */
+  /** Resolves once the execution settled, however it ended. */
   settled: Promise<void>;
+  /** Set by {@link JobManager.cancel}: the run moved on, the attempt only has to die. */
+  cancelled: boolean;
 };
 
 /** What {@link createRunUpdates} returns. */
 type RunUpdates = {
   /** Records the latest progress; flushed on the next tick. */
-  progress(update: JobProgress): void;
+  progress(update: RunProgress): void;
   /** Appends a log line to the bounded tail; flushed on the next tick. */
   log(line: string): void;
   /** Applies what is pending now — before the run's final patch. */
@@ -238,7 +274,7 @@ type RunUpdates = {
  * {@link LOG_TAIL_LINES} lines, applied together.
  */
 function createRunUpdates(apply: (patch: RunPatch) => void): RunUpdates {
-  let progress: JobProgress | undefined;
+  let progress: RunProgress | undefined;
   const tail: string[] = [];
   let dirty = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -283,14 +319,36 @@ function createRunUpdates(apply: (patch: RunPatch) => void): RunUpdates {
   };
 }
 
-/** Whether a job is waiting to be run (a Run/Retry target). */
-function isRunnable(job: Job): boolean {
-  return job.status === 'pending' || job.status === 'failed';
-}
-
 /** The message of any thrown value, for a failed run's excerpt. */
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** A copy without the `undefined`-valued keys — a cleared field leaves the snapshot. */
+function withoutUndefined<T extends object>(value: T): T {
+  return Object.fromEntries(
+    Object.entries(value).filter(([, field]) => field !== undefined)
+  ) as T;
+}
+
+/** The command a group of jobs would run, or `undefined` when it can't be planned. */
+function previewCommand(jobs: readonly Job[]): string | undefined {
+  try {
+    return formatCommand(buildRunArgs(planRun(jobs)));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether two planned snapshots would render the same (what a re-plan compares). */
+function samePlannedRun(a: Run, b: Run): boolean {
+  return (
+    a.status === b.status &&
+    a.command === b.command &&
+    a.source.path === b.source.path &&
+    a.jobIds.length === b.jobIds.length &&
+    a.jobIds.every((id, index) => id === b.jobIds[index])
+  );
 }
 
 /**
@@ -324,23 +382,26 @@ function stagingKey<T extends JobType>(
   }
 }
 
-/** A restored `queued`/`running` job comes back `pending` (see {@link JobManagerOptions}). */
+/**
+ * A restored `queued`/`running` job comes back `pending`, its run id
+ * cleared for the re-plan (see {@link JobManagerOptions}).
+ */
 function restored(job: Job): Job {
   if (job.status !== 'queued' && job.status !== 'running') return job;
-  return { ...job, status: 'pending', runId: undefined, progress: undefined };
+  return { ...job, status: 'pending', runId: '', result: undefined };
 }
 
 /**
  * Creates a {@link JobManager}.
  *
  * @param options - {@link JobManagerOptions}.
- * @returns The manager, with `options.initialJobs` loaded.
+ * @returns The manager, with `options.initialJobs` loaded and planned.
  * @example
  * ```ts
  * const jobs = createJobManager({ binaries: () => resolver.currentFfmpeg() });
- * jobs.on('changed', (job) => sendToRenderer('jobs.changed', job));
+ * jobs.on('runChanged', (run) => sendToRenderer('jobs.runChanged', run));
  * const job = jobs.create('extract-stream', { source, stream });
- * jobs.run(job.id);
+ * jobs.run(job.runId);
  * ```
  */
 export function createJobManager(options: JobManagerOptions): JobManager {
@@ -349,98 +410,204 @@ export function createJobManager(options: JobManagerOptions): JobManager {
   const execute = options.execute ?? executeRun;
   const now = options.now ?? Date.now;
   const emitter = createEmitter<JobManagerEvents>();
-  let jobs: readonly Job[] = (options.initialJobs ?? []).map(restored);
-
-  const find = (id: string): Job | undefined =>
-    jobs.find((job) => job.id === id);
-
-  const hasRunning = (): boolean =>
-    jobs.some((job) => job.status === 'running');
+  let jobs: readonly Job[] = [];
+  let runs: readonly Run[] = [];
 
   /**
    * Run ids currently `queued`, oldest first — the actual order runs were
-   * queued in, which needn't match job creation order (a job created earlier
-   * can be run later than one created after it). {@link promote} and
-   * {@link cancel} keep this in sync with the `queued` jobs in `jobs`.
+   * queued in, which needn't match creation order. {@link promote} and
+   * {@link cancel} keep this in sync with the `queued` runs.
    */
   const queuedRunOrder: string[] = [];
 
-  /** The runs with a process, by run id (see {@link ActiveRun}). */
-  const activeRuns = new Map<string, ActiveRun>();
+  /** The CURRENT execution attempt of each executing run, by run id. */
+  const currentAttempts = new Map<string, RunAttempt>();
 
-  /** Replaces the jobs `patch` selects with their patched snapshots, emitting each. */
-  function patchWhere(
+  /** Every attempt with a process, superseded ones included — what the drain awaits. */
+  const attempts = new Set<RunAttempt>();
+
+  const findJob = (id: string): Job | undefined =>
+    jobs.find((job) => job.id === id);
+  const findRun = (id: string): Run | undefined =>
+    runs.find((run) => run.id === id);
+  const runMembers = (runId: string): readonly Job[] =>
+    jobs.filter((job) => job.runId === runId);
+  const hasRunning = (): boolean =>
+    runs.some((run) => run.status === 'running');
+
+  /** Replaces the jobs `matches` selects with their patched snapshots, emitting each. */
+  function patchJobs(
     matches: (job: Job) => boolean,
-    patch: RunPatch | ((job: Job) => RunPatch)
+    patch: JobPatch | ((job: Job) => JobPatch)
   ): void {
     const changed: Job[] = [];
     jobs = jobs.map((job) => {
       if (!matches(job)) return job;
       const fields = typeof patch === 'function' ? patch(job) : patch;
-      const next = { ...job, ...fields } as Job;
+      const next = withoutUndefined({ ...job, ...fields }) as Job;
       changed.push(next);
       return next;
     });
     for (const job of changed) emitter.emit('changed', job);
   }
 
-  /**
-   * Patches the jobs STILL running under `runId`: a cancel returned them to
-   * `pending` without a run id, and a re-run gave them a new one, so a
-   * run's late progress or completion can never touch a job that moved on.
-   */
-  function patchRun(
+  /** Patches every job of a run (see {@link patchJobs}). */
+  function patchRunJobs(
     runId: string,
-    patch: RunPatch | ((job: Job) => RunPatch)
+    patch: JobPatch | ((job: Job) => JobPatch)
   ): void {
-    patchWhere((job) => job.runId === runId && job.status === 'running', patch);
+    patchJobs((job) => job.runId === runId, patch);
+  }
+
+  /** Replaces a run with its patched snapshot, emitting it. */
+  function updateRun(id: string, patch: RunPatch): void {
+    const run = findRun(id);
+    if (!run) return;
+    const next = withoutUndefined({ ...run, ...patch });
+    runs = runs.map((entry) => (entry.id === id ? next : entry));
+    emitter.emit('runChanged', next);
+  }
+
+  function removeRun(id: string): void {
+    if (!findRun(id)) return;
+    runs = runs.filter((run) => run.id !== id);
+    emitter.emit('runRemoved', id);
+  }
+
+  function removeJob(id: string): void {
+    if (!findJob(id)) return;
+    jobs = jobs.filter((job) => job.id !== id);
+    emitter.emit('removed', id);
   }
 
   /**
-   * The jobs that run together with `job`: itself, plus — for a structural
-   * job — its WAITING structural siblings on the same source. Siblings
-   * already queued or running stay in their own run.
+   * Re-plans the pending jobs: the compiler's groups become the `planned`
+   * runs, each keeping the id of the previous planned run it overlaps most
+   * (so a group only grows or shrinks in place — the card never
+   * reshuffles), new groups get new ids, emptied planned runs leave. Every
+   * pending job's run id is set to its group's. Runs are emitted only when
+   * their snapshot differs; jobs when their run id changed — which is also
+   * how a NEW job's first snapshot goes out, its run id set.
    */
-  function runGroup(job: Job): readonly Job[] {
-    if (!isStructuralJob(job)) return [job];
-    return jobs.filter(
-      (candidate) =>
-        isStructuralJob(candidate) &&
-        candidate.input.source.path === job.input.source.path &&
-        isRunnable(candidate)
-    );
+  function replan(): void {
+    const pending = jobs.filter((job) => job.status === 'pending');
+    const groups = compileRuns(pending);
+    const planned = runs.filter((run) => run.status === 'planned');
+    const claimed = new Set<string>();
+    const nextById = new Map<string, Run>();
+    const created: string[] = [];
+    for (const group of groups) {
+      const ids = new Set(group.jobs.map((job) => job.id));
+      let best: Run | undefined;
+      let bestOverlap = 0;
+      for (const candidate of planned) {
+        if (claimed.has(candidate.id)) continue;
+        const overlap = candidate.jobIds.filter((id) => ids.has(id)).length;
+        if (overlap > bestOverlap) {
+          best = candidate;
+          bestOverlap = overlap;
+        }
+      }
+      const id = best?.id ?? newId();
+      claimed.add(id);
+      const command = previewCommand(group.jobs);
+      nextById.set(id, {
+        id,
+        status: 'planned',
+        source: group.source,
+        jobIds: group.jobs.map((job) => job.id),
+        ...(command === undefined ? {} : { command }),
+      });
+      if (!best) created.push(id);
+    }
+
+    const removed: string[] = [];
+    const changed: Run[] = [];
+    const rebuilt: Run[] = [];
+    for (const run of runs) {
+      if (run.status !== 'planned') {
+        rebuilt.push(run);
+        continue;
+      }
+      const next = nextById.get(run.id);
+      if (!next) {
+        removed.push(run.id);
+        continue;
+      }
+      if (!samePlannedRun(run, next)) {
+        changed.push(next);
+      }
+      rebuilt.push(next);
+    }
+    for (const id of created) {
+      const run = nextById.get(id);
+      if (!run) continue;
+      rebuilt.push(run);
+      changed.push(run);
+    }
+    runs = rebuilt;
+
+    const runIdByJob = new Map<string, string>();
+    for (const run of nextById.values()) {
+      for (const jobId of run.jobIds) runIdByJob.set(jobId, run.id);
+    }
+    const changedJobs: Job[] = [];
+    jobs = jobs.map((job) => {
+      const runId = runIdByJob.get(job.id);
+      if (runId === undefined || job.runId === runId) return job;
+      const next = { ...job, runId };
+      changedJobs.push(next);
+      return next;
+    });
+
+    for (const run of changed) emitter.emit('runChanged', run);
+    for (const id of removed) emitter.emit('runRemoved', id);
+    for (const job of changedJobs) emitter.emit('changed', job);
   }
 
-  /** Ends a run: its final patch (plus the elapsed time), then the next queued run. */
+  /** Whether an attempt may still touch its run: current, and not cancelled. */
+  function isLive(attempt: RunAttempt): boolean {
+    return currentAttempts.get(attempt.runId) === attempt && !attempt.cancelled;
+  }
+
+  /** Patches the run of a live attempt (see {@link RunAttempt}). */
+  function patchAttemptRun(attempt: RunAttempt, patch: RunPatch): void {
+    if (!isLive(attempt)) return;
+    updateRun(attempt.runId, patch);
+  }
+
+  /** Ends a live attempt's run: its final patch plus the elapsed time, then the next queued run. */
   function finishRun(
-    runId: string,
+    attempt: RunAttempt,
     startedAt: number,
-    patch: RunPatch | ((job: Job) => RunPatch)
+    status: RunStatus,
+    patch: RunPatch,
+    jobPatch: (job: Job) => JobPatch
   ): void {
+    if (!isLive(attempt)) return;
     const elapsed: Seconds = (now() - startedAt) / 1000;
-    patchRun(runId, (job) => ({
-      ...(typeof patch === 'function' ? patch(job) : patch),
-      elapsed,
-    }));
+    updateRun(attempt.runId, { ...patch, status, elapsed });
+    patchRunJobs(attempt.runId, jobPatch);
     promote();
   }
 
   /**
-   * Executes one run: resolves the binary, plans the command, spawns it,
-   * fans progress and log out, finishes the jobs. Every outcome is handled
-   * here — a cancellation leaves the jobs as {@link cancel} put them.
+   * Executes one attempt: resolves the binary, plans the command, spawns
+   * it, keeps progress and log on the run, finishes the run and its jobs.
+   * Every outcome is handled here — a cancellation leaves the snapshots as
+   * {@link JobManager.cancel} put them.
    */
-  async function executeRunJobs(
-    runId: string,
-    controller: AbortController
-  ): Promise<void> {
+  async function executeAttempt(attempt: RunAttempt): Promise<void> {
+    const { runId, controller } = attempt;
     const startedAt = now();
-    const fail = (error: JobError): void => {
-      finishRun(runId, startedAt, { status: 'failed', error });
+    const fail = (error: RunError): void => {
+      finishRun(attempt, startedAt, 'failed', { error }, () => ({
+        status: 'failed',
+      }));
     };
 
     const paths = await binaries();
-    if (controller.signal.aborted) return;
+    if (!isLive(attempt)) return;
     if (!paths) {
       fail({ kind: 'binary-missing', excerpt: NO_FFMPEG_EXCERPT });
       return;
@@ -449,15 +616,17 @@ export function createJobManager(options: JobManagerOptions): JobManager {
     let plan: RunPlan;
     let args: string[];
     try {
-      plan = planRun(jobs.filter((job) => job.runId === runId));
+      plan = planRun(runMembers(runId));
       args = buildRunArgs(plan);
     } catch (error) {
       fail({ kind: 'exit', excerpt: errorMessage(error) });
       return;
     }
-    patchRun(runId, { command: formatCommand(args) });
+    patchAttemptRun(attempt, { command: formatCommand(args) });
 
-    const updates = createRunUpdates((patch) => patchRun(runId, patch));
+    const updates = createRunUpdates((patch) =>
+      patchAttemptRun(attempt, patch)
+    );
     let result: ExecuteRunResult;
     try {
       result = await execute(paths, plan, {
@@ -479,7 +648,7 @@ export function createJobManager(options: JobManagerOptions): JobManager {
     const sizes = new Map(
       result.value.outputs.map((output) => [output.outputPath, output.size])
     );
-    finishRun(runId, startedAt, (job) => {
+    finishRun(attempt, startedAt, 'done', {}, (job) => {
       const size = sizes.get(job.input.outputPath);
       return {
         status: 'done',
@@ -491,20 +660,38 @@ export function createJobManager(options: JobManagerOptions): JobManager {
     });
   }
 
-  /** Registers and starts the run whose jobs just became `running`. */
+  /** Registers and starts an attempt for the run that just became `running`. */
   function startRun(runId: string): void {
-    const controller = new AbortController();
-    const active: ActiveRun = { controller, settled: Promise.resolve() };
-    activeRuns.set(runId, active);
-    active.settled = executeRunJobs(runId, controller)
+    const attempt: RunAttempt = {
+      runId,
+      controller: new AbortController(),
+      settled: Promise.resolve(),
+      cancelled: false,
+    };
+    currentAttempts.set(runId, attempt);
+    attempts.add(attempt);
+    attempt.settled = executeAttempt(attempt)
       .catch((error: unknown) => {
         console.error(`Run ${runId} crashed:`, error);
       })
       .finally(() => {
-        if (activeRuns.get(runId) === active) {
-          activeRuns.delete(runId);
+        attempts.delete(attempt);
+        if (currentAttempts.get(runId) === attempt) {
+          currentAttempts.delete(runId);
         }
       });
+  }
+
+  /** Moves a planned run and its jobs to `running` or `queued`, starting it when running. */
+  function admit(runId: string): void {
+    const run = findRun(runId);
+    if (!run || run.status !== 'planned') return;
+    const queued = hasRunning();
+    if (queued) queuedRunOrder.push(runId);
+    const status = queued ? 'queued' : 'running';
+    updateRun(runId, { status });
+    patchRunJobs(runId, { status, result: undefined });
+    if (!queued) startRun(runId);
   }
 
   /** Starts the oldest queued run (by actual queuing order) while the (single) slot is free. */
@@ -512,18 +699,53 @@ export function createJobManager(options: JobManagerOptions): JobManager {
     if (hasRunning()) return;
     const runId = queuedRunOrder.shift();
     if (runId === undefined) return;
-    patchWhere((job) => job.runId === runId, { status: 'running' });
+    updateRun(runId, { status: 'running' });
+    patchRunJobs(runId, { status: 'running' });
     startRun(runId);
   }
 
-  function remove(id: string): void {
-    if (!find(id)) return;
-    jobs = jobs.filter((job) => job.id !== id);
-    emitter.emit('removed', id);
+  // Load the initial jobs: finished ones keep their runs (by run id, an
+  // orphan getting one of its own), the rest are planned afresh.
+  {
+    const initial = (options.initialJobs ?? []).map(restored);
+    jobs = initial;
+    const finished = new Map<string, Run>();
+    for (const job of initial) {
+      if (job.status !== 'done' && job.status !== 'failed') continue;
+      const runId = job.runId === '' ? newId() : job.runId;
+      const run = finished.get(runId);
+      if (run) {
+        finished.set(runId, { ...run, jobIds: [...run.jobIds, job.id] });
+        continue;
+      }
+      finished.set(runId, {
+        id: runId,
+        status: job.status,
+        source: job.input.source,
+        jobIds: [job.id],
+      });
+    }
+    runs = [...finished.values()];
+    jobs = jobs.map((job) =>
+      job.status === 'done' || job.status === 'failed'
+        ? {
+            ...job,
+            runId:
+              job.runId === ''
+                ? ([...finished.values()].find((run) =>
+                    run.jobIds.includes(job.id)
+                  )?.id ?? '')
+                : job.runId,
+          }
+        : job
+    );
+    replan();
   }
 
   const manager: JobManager = {
     list: () => jobs,
+
+    runs: () => runs,
 
     create(type, spec) {
       const key = stagingKey(type, spec);
@@ -545,78 +767,150 @@ export function createJobManager(options: JobManagerOptions): JobManager {
         type,
         status: 'pending',
         input,
+        runId: '',
       };
       jobs = [...jobs, job as Job];
-      emitter.emit('changed', job as Job);
-      return job;
+      replan();
+      return (findJob(job.id) ?? job) as JobOf<typeof type>;
     },
 
-    run(id) {
-      const job = find(id);
-      if (!job || !isRunnable(job)) return;
-      const ids = new Set(runGroup(job).map((member) => member.id));
-      const runId = newId();
-      const queued = hasRunning();
-      if (queued) queuedRunOrder.push(runId);
-      patchWhere((candidate) => ids.has(candidate.id), {
-        status: queued ? 'queued' : 'running',
-        runId,
+    run(runId) {
+      const run = findRun(runId);
+      if (!run) return;
+      if (run.status === 'planned') {
+        admit(runId);
+        return;
+      }
+      if (run.status !== 'failed') return;
+      const memberIds = run.jobIds;
+      updateRun(runId, {
+        status: 'planned',
         command: undefined,
         progress: undefined,
         error: undefined,
         log: undefined,
-        result: undefined,
         elapsed: undefined,
       });
-      if (!queued) startRun(runId);
+      patchRunJobs(runId, { status: 'pending', result: undefined });
+      replan();
+      const targets = new Set<string>();
+      for (const id of memberIds) {
+        const target = findJob(id)?.runId;
+        if (target !== undefined) targets.add(target);
+      }
+      for (const target of targets) admit(target);
+    },
+
+    runOnly(jobId) {
+      const job = findJob(jobId);
+      if (!job || job.status !== 'pending') return;
+      const run = findRun(job.runId);
+      if (!run || run.status !== 'planned') return;
+      const members = runMembers(run.id);
+      const group = runOnlyGroup(job, members);
+      if (group.length === members.length) {
+        admit(run.id);
+        return;
+      }
+      const id = newId();
+      const groupIds = new Set(group.map((member) => member.id));
+      const queued = hasRunning();
+      if (queued) queuedRunOrder.push(id);
+      const status = queued ? 'queued' : 'running';
+      const command = previewCommand(group);
+      const split: Run = {
+        id,
+        status,
+        source: run.source,
+        jobIds: group.map((member) => member.id),
+        ...(command === undefined ? {} : { command }),
+      };
+      runs = [...runs, split];
+      emitter.emit('runChanged', split);
+      patchJobs((candidate) => groupIds.has(candidate.id), {
+        runId: id,
+        status,
+        result: undefined,
+      });
+      if (!queued) startRun(id);
+      replan();
     },
 
     runAll() {
-      // Snapshot the ids: running one job may take its siblings along, so
-      // re-check each job's status as we go.
-      const pendingIds = jobs
-        .filter((job) => job.status === 'pending')
-        .map((job) => job.id);
-      for (const id of pendingIds) {
-        if (find(id)?.status !== 'pending') continue;
-        manager.run(id);
-      }
+      const plannedIds = runs
+        .filter((run) => run.status === 'planned')
+        .map((run) => run.id);
+      for (const id of plannedIds) admit(id);
     },
 
-    cancel(id) {
-      const job = find(id);
-      if (!job || (job.status !== 'queued' && job.status !== 'running')) {
+    cancel(runId) {
+      const run = findRun(runId);
+      if (!run || (run.status !== 'queued' && run.status !== 'running')) {
         return;
       }
-      if (job.runId !== undefined) {
-        const index = queuedRunOrder.indexOf(job.runId);
-        if (index !== -1) queuedRunOrder.splice(index, 1);
-        activeRuns.get(job.runId)?.controller.abort();
+      const index = queuedRunOrder.indexOf(runId);
+      if (index !== -1) queuedRunOrder.splice(index, 1);
+      const attempt = currentAttempts.get(runId);
+      if (attempt) {
+        attempt.cancelled = true;
+        attempt.controller.abort();
+        currentAttempts.delete(runId);
       }
-      patchWhere((candidate) => candidate.runId === job.runId, {
-        status: 'pending',
-        runId: undefined,
+      updateRun(runId, {
+        status: 'planned',
+        command: undefined,
         progress: undefined,
+        log: undefined,
       });
+      patchRunJobs(runId, { status: 'pending', result: undefined });
       promote();
+      replan();
     },
 
-    discard(id) {
-      manager.cancel(id);
-      remove(id);
+    discard(jobId) {
+      const job = findJob(jobId);
+      if (!job) return;
+      const run = findRun(job.runId);
+      if (run && (run.status === 'queued' || run.status === 'running')) {
+        manager.cancel(run.id);
+      }
+      const runId = findJob(jobId)?.runId ?? job.runId;
+      removeJob(jobId);
+      const owner = findRun(runId);
+      if (owner) {
+        const remaining = runMembers(runId);
+        if (remaining.length === 0) {
+          removeRun(runId);
+        } else if (owner.status !== 'planned') {
+          updateRun(runId, { jobIds: remaining.map((member) => member.id) });
+        }
+      }
+      replan();
+    },
+
+    dismiss(runId) {
+      const run = findRun(runId);
+      if (!run || (run.status !== 'done' && run.status !== 'failed')) return;
+      for (const jobId of run.jobIds) removeJob(jobId);
+      removeRun(runId);
     },
 
     dismissDone() {
-      const done = jobs.filter((job) => job.status === 'done');
-      for (const job of done) remove(job.id);
+      const doneIds = runs
+        .filter((run) => run.status === 'done')
+        .map((run) => run.id);
+      for (const id of doneIds) manager.dismiss(id);
     },
 
-    hasActiveRuns: () => activeRuns.size > 0,
+    hasActiveRuns: () => attempts.size > 0,
 
     async drain() {
-      const active = [...activeRuns.values()];
-      for (const run of active) run.controller.abort();
-      await Promise.allSettled(active.map((run) => run.settled));
+      const live = [...attempts];
+      for (const attempt of live) {
+        attempt.cancelled = true;
+        attempt.controller.abort();
+      }
+      await Promise.allSettled(live.map((attempt) => attempt.settled));
     },
 
     on: (name, listener) => emitter.on(name, listener),

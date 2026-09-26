@@ -134,7 +134,10 @@ subtitle synchronization (global delay, per-line time/duration edits).
      index) carry `aria-label`s; the e2e scopes the rail by name and asserts
      all three theme modes drive the `dark` class (system via emulated
      `prefers-color-scheme`).
-   - 3.8 ✅ Jobs screen: the queue as `JobCard`s (newest first; one
+   - 3.8 ✅ Jobs screen (HISTORY — since 5.12 commit 2, 2026-09-26, the
+     screen lists RUN cards with their jobs as rows: `shared/run-card` +
+     `shared/job-row`, one `private/run-list-item.tsx` per run; see 5.12
+     and B): the queue as `JobCard`s (newest first; one
      state-subscribed row component per id — `private/job-list-item.tsx` —
      so progress ticks re-render only the affected card), per-status actions
      wired to the jobs domain (Run now/Discard/Cancel/Retry), "Run all"
@@ -473,8 +476,10 @@ subtitle synchronization (global delay, per-line time/duration edits).
      about discarding. `loadDemoMedia`/`loadMediaPath` are module-private
      now — nothing can bypass the flow (before, `Open media…` over a loaded
      file silently replaced it and orphaned its staged jobs in the queue).
-     **Job cards name their source file** (`JobCard`'s shell renders
-     `ui/file-info` for `job.source`, uniformly — not the per-type bodies)
+     **Run cards name their source file** (since 5.12 commit 2 the RUN
+     card's header renders `ui/file-info` for `run.source`; before,
+     `JobCard`'s shell did for `job.source` — uniformly, never the per-type
+     bodies)
      precisely because finished jobs outlive the file they came from.
      **Stray drops no longer navigate.** Chromium loads a dropped file AS
      the page when nothing handles the drop — before, that was prevented
@@ -893,7 +898,75 @@ readPaths, writePaths, probe?, detect? })` → `current()` (awaits the
        of the multitrack asset (outputs land next to the source), Run now
        → done with the command, the elapsed time, ffmpeg's log and the SRT
        on disk, Run all → the edited copy on disk, Clear finished, and the
-       `output-exists` refusal with Retry/Dismiss, the file untouched. **`create` is IDEMPOTENT for structural jobs**
+       `output-exists` refusal with Retry/Dismiss, the file untouched.
+       ✅ **Runs and the compiler landed 2026-09-26 (5.12 commit 2).** The
+       manager OWNS two lists — `list()` jobs and `runs()` — and every job
+       carries a REQUIRED `runId`: `create` appends the job with an empty
+       one and `replan()` assigns it, so a job's first `changed` snapshot
+       already names its run (the run's `runChanged` goes out first).
+       `replan()` runs after every change to the pending set:
+       `compileRuns` (`private/compile-runs.ts`, pure — rules (1) and (2)
+       collapse to one group per source until an isolating output kind
+       exists, the hook for rule (3)) groups the pending jobs, each group
+       becomes a `planned` run with a preview `command`
+       (`formatCommand(buildRunArgs(planRun(jobs)))`, absent when the plan
+       throws) and KEEPS the id of the previous planned run it overlaps
+       most (a group only grows or shrinks in place; new groups get new
+       ids; emptied planned runs emit `runRemoved`); runs are emitted only
+       when the snapshot differs (`samePlannedRun`). The run-centric API:
+       `run(runId)` admits a planned run (`admit`: `running`, or `queued`
+       in `queuedRunOrder`) or, on a FAILED run, returns its jobs to
+       pending, re-plans (whatever waits on the source joins) and admits
+       the result; `runOnly(jobId)` splits `runOnlyGroup(job, members)`
+       (`@shared/jobs` — the jobs sharing the job's OUTPUT, rule (1)) into
+       a NEW run admitted at once and re-plans the remainder, or is a
+       plain `run` when the group is the whole run; `runAll` admits every
+       planned run oldest first; `cancel(runId)` aborts the attempt,
+       returns the run to `planned` (command/progress/log cleared) and its
+       jobs to `pending`, promotes, then re-plans (the compiler merges them
+       back); `discard(jobId)` cancels an executing run first, removes the
+       job, drops a run left empty, and re-plans; `dismiss(runId)` removes
+       a finished run WITH its jobs; `dismissDone` dismisses every done
+       run. Executions are ATTEMPTS (`RunAttempt`: run id, controller,
+       settle promise, a `cancelled` flag): a run id can execute more than
+       once — cancel, then Run now again keeps the planned run's id — so
+       every patch an attempt makes checks it is still the CURRENT attempt
+       of its run and not cancelled (`isLive`), which is what makes a
+       superseded attempt's late settle a no-op; `attempts` (all,
+       superseded included) is what the drain awaits. The process-side
+       fields moved off `Job` onto `Run` (`command`, `progress`, `error`,
+       `log`, `elapsed`; `JobProgress`/`JobError` renamed `RunProgress`/
+       `RunError`), and `initialJobs` restores finished jobs into runs by
+       their run id (no command or log survives) and re-plans the rest.
+       Contract: `jobs.runs`, `jobs.run(runId)`, `jobs.runOnly(jobId)`,
+       `jobs.cancel(runId)`, `jobs.dismiss(runId)` + the events
+       `jobs.runChanged`/`jobs.runRemoved` (full snapshots, like the job
+       ones). Renderer: `runsAtom` next to `jobsAtom`, both mirrored by
+       `jobs-sync.ts` and hydrated together (`Promise.all([list, runs])`,
+       the same add-only merge); hooks `useRunIds`/`useRun`/`useRunJobs`/
+       `useHasPlannedRuns`/`useHasDoneRuns`; actions `runNow`/`runOnly`/
+       `cancelRun`/`retryRun`/`discardJob`/`dismissRun`/`runAllJobs`/
+       `dismissDoneRuns`. The Jobs screen lists RUN cards
+       (`shared/run-card`: the status tag — `planned` reads `pending`, the
+       shell's word — the SOURCE through `ui/file-info`, elapsed when
+       done, Run now/Cancel/Retry/Dismiss, the command, the progress bar
+       while running, the error excerpt when failed, the collapsible log)
+       holding JOB rows (`shared/job-row`, the former `job-card`: headline,
+       per-type body, "Run only this" — shown only while
+       `canRunOnly(job, members)`, i.e. the run holds another output — and
+       Discard; Show in folder / Open in editor still unwired), one
+       state-subscribed `private/run-list-item.tsx` per run. Unit tests
+       (`tests/unit/jobs/`): the grouping, planning (the preview command,
+       stable ids as jobs join and leave, an unplannable group),
+       run/runOnly/runAll/cancel/discard/dismiss/dismissDone, restore, and
+       the execution suite over the fake executor (asserting on runs, with
+       the cancel → re-run → superseded-settle case). e2e
+       (`jobs-run.spec.ts`): the merged planned card previews BOTH outputs
+       in one command and offers "Run only this" on each row; the extract
+       runs alone through it, the removal's card loses the extract from its
+       preview and its single row loses the button; Run all, Clear
+       finished, the `output-exists` refusal with Retry/Dismiss.
+       **`create` is IDEMPOTENT for structural jobs**
        (owner decision after the 5.3 review): a remove-stream job is keyed by
        source path + stream index, an add-stream job by source path + the
        added file's path, and while a job with that key is active
@@ -1031,8 +1104,9 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
      enums, job types and event names; `isVideoFileName` rejects a bare
      `.mkv` like `fileExtension` does.
    - 5.4 **Jobs versus runs (decided: one card per change; the service maps
-     jobs to runs — REVISED in 5.12, 2026-09-25: runs are first-class
-     snapshots and the extracts on a source join its run).** A JOB is what the user sees and acts on (a card: Run,
+     jobs to runs — REVISED in 5.12, decided 2026-09-25 and landed
+     2026-09-26: runs are first-class snapshots and the extracts on a
+     source join its run).** A JOB is what the user sees and acts on (a card: Run,
      Discard, Retry). A RUN is what has a process, a command line, a log,
      progress, an exit code and a cancel. Extract/export: one job = one run.
      Structural jobs (add/remove stream, later metadata edits and the subtitle
@@ -1258,13 +1332,15 @@ pipe:1` — ffmpeg converts whatever TEXT codec the track has (`subrip`,
      "source" for job dedup/staged marks) until the preload's lookup landed
      with 5.9 and made the path real. `Job` is
      NESTED (owner decision): `JobOf<T>` holds `id`, `type: T`, `status`,
-     `input: JobInputs[T]`, `runId?`, `command?`, `log?`, `progress?`,
-     `error?`, `result?: JobResults[T]`, `elapsed?`; and
+     `input: JobInputs[T]`, `runId` (REQUIRED since 5.12 commit 2 — every
+     job sits in a run) and `result?: JobResults[T]` — `command`, `log`,
+     `progress`, `error` and `elapsed` moved onto `Run` with 5.12; and
      `Job = { [T in JobType]: JobOf<T> }[JobType]`
      (distributive, so `switch (job.type)` still narrows in the card
      factory); `JobSpecs[T]` = the input minus the derived `outputPath` (what
-     `create` takes); `JobProgress` (percent, out time, speed) and `JobError`
-     (`kind`, `exitCode?`, `excerpt`) are ONE uniform type each — every ffmpeg
+     `create` takes); `RunProgress` (percent, out time, speed) and `RunError`
+     (`kind`, `exitCode?`, `excerpt`; `JobProgress`/`JobError` until 5.12)
+     are ONE uniform type each — every ffmpeg
      run reports the same fields, the UI has one `ProgressBar` and one
      `ExecutionLog`; `STRUCTURAL_JOB_TYPES`/`isStructuralJob` name the
      add/remove types that both the 5.4 grouping and the workspace's
@@ -1475,11 +1551,11 @@ found` rows) and drives `setPaths` with paths that are missing/not
        5.8 drain, adapter validation, the real-jobs e2e on the multitrack
        asset under item (7)'s skip rule; the mock seeds went here (a
        spawned run on the demo path would fail instantly and break the
-       seeded flows); (2) runs and the compiler — the `Run` type and
-       events, `planRun` generalized into the compiler with the merge rules
-       and stable planned ids, "Run only this", the manager's run-centric
-       API, the mirror, the grouped Jobs screen, stories and e2e
-       adjustments. The planning check and the consent dialog (5.5) stay
+       seeded flows); (2) ✅ runs and the compiler (2026-09-26 — see B
+       above) — the `Run` type and events, `compileRuns` + `planRun` as the
+       compiler with the merge rules and stable planned ids, "Run only
+       this", the manager's run-centric API, the mirror, the Jobs screen
+       of run cards and job rows, stories and the e2e. The planning check and the consent dialog (5.5) stay
        deferred, safely: layer A's `output-exists` refusal makes an
        existing output a clean failure, never a hang.
 6. ⏳ Implement real actions. The "Save into the edited stream" job (see "Known
@@ -1655,11 +1731,12 @@ src/
               binaries/ = the binary resolver (which
               ffmpeg/ffprobe to spawn: configured path or system detection,
               probed; settings access injected), jobs/ = the job service
-              (roadmap 5.1 B: job list, transitions, the 5.4 grouping, serial
-              queue, the runs registry executing each run through ffmpeg/
-              from the plan `plan-run.ts` builds, coalesced progress/log
-              fan-out, the quit drain; the planning check is still to
-              come). Dependency direction is strictly
+              (roadmap 5.1 B: jobs AND runs, transitions, the compiler —
+              `compile-runs.ts` groups, `plan-run.ts` plans — serial queue,
+              the attempts executing each run through ffmpeg/, coalesced
+              progress/log on the run snapshot, the quit drain; the
+              planning check is still to come). Dependency direction is
+              strictly
               api/ → jobs/ → binaries/ → ffmpeg/.
   preload/    Preload script — bridges the allowlisted API via contextBridge
               (window.appApi) and exposes the static app constants
@@ -1743,8 +1820,9 @@ src/
 tests/
   unit/       vitest — pure logic (bridge mapping, settings guards, formatters,
               file-path helpers, the media URL and byte-range parsers; jobs/ =
-              the job manager (its execution over a fake executor) and the
-              plan builder; ffmpeg/ = the spawn runner against
+              the job manager (planning and execution over a fake
+              executor), the compiler's grouping and the plan builder;
+              ffmpeg/ = the spawn runner against
               `process.execPath -e` as a fake binary, the version probe,
               the queries and the run operation, the parsers and the arg
               builder against tests/fixtures; binaries/ = the resolver and
@@ -1767,8 +1845,9 @@ tests/
               dialogs are stubbed in main (dialogs.ts); ffmpeg.spec.ts covers
               the binary resolution on ANY machine (it branches on what main
               resolved and skips its persistence test when nothing was
-              found); jobs-run.spec.ts runs real jobs on a temp copy of the
-              multitrack asset (skips without ffmpeg)
+              found); jobs-run.spec.ts previews the merged run and runs
+              real jobs on a temp copy of the multitrack asset (skips
+              without ffmpeg)
   assets/     Real (tiny, synthetic) media fixtures committed to the repo —
               shared by the e2e suite AND `PanelVideo`'s `WithVideoElement`
               Storybook story (served at the Storybook root by `staticDirs`,
@@ -1999,8 +2078,9 @@ src/renderer/
              testable and reusable across screens. Domain DATA types they render
              (StreamDescriptor, Job, …) come from `src/renderer/shared` (see
              "Project structure"). e.g. panel-video, panel-subtitle,
-             panel-streams, stream-list-item, timeline, cue-table, job-card (+ per-type
-             cards, see factory below), settings-group, app-top-bar, app-nav-bar,
+             panel-streams, stream-list-item, timeline, cue-table, run-card (one run's
+             card) and job-row (+ per-type bodies, see factory below),
+             settings-group, app-top-bar, app-nav-bar,
              app-status-bar (jobs summary, or the degraded-state warning that
              replaces it — roadmap 4.6), discard-changes-dialog, open-media-error-dialog
              (the two dialogs the app shell drives from the workspace state)
@@ -2034,13 +2114,17 @@ The `ui` → `shared` arrow is one-way: `ui` MUST NOT import from `shared`, whil
   arrive, colocate them the same way (`<name>.test.tsx`); the top-level `tests/unit/`
   stays for cross-cutting logic (IPC bridge, ffmpeg command building, …).
 
-### Job cards — factory pattern
+### Run cards and job rows — factory pattern
 
-`JobCard` is a factory/dispatcher: it renders the shared shell (title, status tag, ffmpeg
-command, collapsible log) and switches on `job.type` to a per-type body component
-(`extract-stream-job`, `add-stream-job`, `remove-stream-job`, `merge-subtitles-job`, …),
-each declaring its own per-status actions (pending: Run/Discard · running: Cancel · done:
-type-specific, e.g. Show in folder, Open in editor · failed: Retry + error excerpt).
+`RunCard` (`shared/run-card`) renders one RUN — the unit that executes (roadmap 5.12):
+the shared shell (status tag, the source file, the run-level actions — planned: Run now ·
+queued/running: Cancel · failed: Retry · finished: Dismiss — the ffmpeg command, the
+progress bar, the error excerpt, the collapsible log) around its job rows. `JobRow`
+(`shared/job-row`) is the factory/dispatcher for ONE job inside it: the headline and a
+per-type body component (`extract-stream-job`, `add-stream-job`, `remove-stream-job`,
+`merge-subtitles-job`, …), plus the job-level actions (pending: "Run only this" — only
+while the run holds another output — and Discard · done: type-specific, e.g. Show in
+folder, Open in editor).
 
 ### State management — jotai (decided)
 
@@ -2054,7 +2138,8 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   import atoms directly: each domain exposes custom hooks (`useLoadedMedia()`,
   `usePendingMediaRequest()`, `useStreamsPanel()`, `usePlayback()`, `useLayoutPreset()`,
   `useSubtitleEditing()`, `useTimeline()`, `useSubtitleOverlayText()`,
-  `useJobIds()`, `useJob(id)`, `useJobsSummary()`, `useJobActions()`,
+  `useRunIds()`, `useRun(id)`, `useRunJobs(ids)`, `useJob(id)`, `useJobsSummary()`,
+  `useHasPlannedRuns()`, `useHasDoneRuns()`, `useJobActions()`,
   `useSetting(key)`, `useThemeClass()`, `useNavigation()`, `useAppInfo()`,
   `useFfmpegStatus()`, `useFfmpegAvailability()`, `useFfmpegActions()`).
 - **State is the only caller of `renderer/api`** (enforced by the boundaries

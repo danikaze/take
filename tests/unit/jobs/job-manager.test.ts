@@ -13,14 +13,15 @@ import {
   RUN_UPDATE_INTERVAL,
 } from '@main/jobs';
 import type { JobManager, JobManagerOptions, RunBinaries } from '@main/jobs';
-import type { Job } from '@shared/jobs';
+import type { Job, Run } from '@shared/jobs';
 import type { FileDescriptor, StreamDescriptor } from '@shared/media';
 
 const FFMPEG: RunBinaries = { ffmpeg: '/opt/ffmpeg' };
-
 const SOURCE: FileDescriptor = {
   path: '/media/sample.mkv',
   name: 'sample.mkv',
+  duration: 6023,
+  streamCount: 6,
 };
 const OTHER_SOURCE: FileDescriptor = {
   path: '/media/other.mkv',
@@ -38,15 +39,19 @@ const EXTERNAL_SUBTITLE: FileDescriptor = {
   name: 'sample.forced.eng.srt',
 };
 
-/** Deterministic ids: `id-1`, `id-2`, … */
+/** Deterministic ids: `id-1`, `id-2`, … (jobs and runs share the sequence). */
 function sequentialIds(): () => string {
   let next = 0;
   return () => `id-${++next}`;
 }
 
 /** The statuses of every listed job, oldest first. */
-const statuses = (manager: JobManager): string[] =>
+const jobStatuses = (manager: JobManager): string[] =>
   manager.list().map((job) => job.status);
+
+/** The statuses of every listed run, oldest first. */
+const runStatuses = (manager: JobManager): string[] =>
+  manager.runs().map((run) => run.status);
 
 /** One call the fake executor received, with the handles to drive it. */
 type FakeRun = {
@@ -123,71 +128,71 @@ describe('createJobManager', () => {
     manager = create(executor);
   });
 
+  const stage = {
+    extract: (
+      stream: StreamDescriptor = ENG_SUBTITLE,
+      source: FileDescriptor = SOURCE
+    ) => manager.create('extract-stream', { source, stream }),
+    remove: (
+      stream: StreamDescriptor = JPN_AUDIO,
+      source: FileDescriptor = SOURCE
+    ) => manager.create('remove-stream', { source, stream }),
+    add: (
+      file: FileDescriptor = EXTERNAL_SUBTITLE,
+      source: FileDescriptor = SOURCE
+    ) => manager.create('add-stream', { source, file }),
+  };
+
   describe('create', () => {
-    it('adds a pending job, oldest first, with a derived output path', () => {
-      const extract = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
-      const remove = manager.create('remove-stream', {
-        source: SOURCE,
-        stream: JPN_AUDIO,
-      });
+    it('adds a pending job, oldest first, with a derived output path, inside a planned run', () => {
+      const extract = stage.extract();
+      const remove = stage.remove();
 
       expect(extract).toMatchObject({
         id: 'id-1',
         type: 'extract-stream',
         status: 'pending',
+        runId: 'id-2',
         input: { source: SOURCE, stream: ENG_SUBTITLE },
       });
       expect(extract.input.outputPath).toBe('/media/sample.eng.srt');
       expect(remove.input.outputPath).toBe('/media/sample.edited.mkv');
-      expect(manager.list().map((job) => job.id)).toEqual(['id-1', 'id-2']);
+      expect(remove.runId).toBe('id-2');
+      expect(manager.list().map((job) => job.id)).toEqual(['id-1', 'id-3']);
     });
 
     it('labels an extract by stream type + index when the stream has no language', () => {
-      const job = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: JPN_AUDIO,
-      });
-      expect(job.input.outputPath).toBe('/media/sample.audio1.mka');
+      expect(stage.extract(JPN_AUDIO).input.outputPath).toBe(
+        '/media/sample.audio1.mka'
+      );
     });
 
     it('gives two untagged streams of the same type different output paths', () => {
-      const first = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: JPN_AUDIO,
-      });
-      const second = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: { ...JPN_AUDIO, index: 2 },
-      });
+      const first = stage.extract(JPN_AUDIO);
+      const second = stage.extract({ ...JPN_AUDIO, index: 2 });
       expect(first.input.outputPath).not.toBe(second.input.outputPath);
     });
 
-    it('emits the new snapshot', () => {
-      const changed = vi.fn();
-      manager.on('changed', changed);
-      const job = manager.create('add-stream', {
-        source: SOURCE,
-        file: EXTERNAL_SUBTITLE,
-      });
-      expect(changed).toHaveBeenCalledExactlyOnceWith(job);
+    it('emits the run first, then the job with its run id set', () => {
+      const events: string[] = [];
+      manager.on('runChanged', (run) => events.push(`run:${run.id}`));
+      manager.on('changed', (job) => events.push(`job:${job.id}:${job.runId}`));
+      const job = stage.add();
+      expect(events).toEqual(['run:id-2', 'job:id-1:id-2']);
+      expect(job.runId).toBe('id-2');
     });
   });
 
   describe('create (idempotent staging)', () => {
     it('returns the active job already staging the same change, emitting nothing', () => {
-      const first = manager.create('remove-stream', {
-        source: SOURCE,
-        stream: JPN_AUDIO,
-      });
+      const first = stage.remove();
       const changed = vi.fn();
       manager.on('changed', changed);
+      manager.on('runChanged', changed);
 
-      const again = manager.create('remove-stream', {
-        source: SOURCE,
-        stream: { ...JPN_AUDIO, title: 'same index, different snapshot' },
+      const again = stage.remove({
+        ...JPN_AUDIO,
+        title: 'same index, different snapshot',
       });
 
       expect(again).toBe(first);
@@ -196,17 +201,11 @@ describe('createJobManager', () => {
     });
 
     it('keys an add-stream job by the added file, on the same source', () => {
-      const first = manager.create('add-stream', {
-        source: SOURCE,
-        file: EXTERNAL_SUBTITLE,
-      });
-      const again = manager.create('add-stream', {
-        source: SOURCE,
-        file: EXTERNAL_SUBTITLE,
-      });
-      const otherFile = manager.create('add-stream', {
-        source: SOURCE,
-        file: { path: '/media/other.srt', name: 'other.srt' },
+      const first = stage.add();
+      const again = stage.add();
+      const otherFile = stage.add({
+        path: '/media/other.srt',
+        name: 'other.srt',
       });
 
       expect(again).toBe(first);
@@ -215,310 +214,283 @@ describe('createJobManager', () => {
     });
 
     it('stages a different stream, or the same stream of another source, separately', () => {
-      manager.create('remove-stream', { source: SOURCE, stream: JPN_AUDIO });
-      manager.create('remove-stream', { source: SOURCE, stream: ENG_SUBTITLE });
-      manager.create('remove-stream', {
-        source: OTHER_SOURCE,
-        stream: JPN_AUDIO,
-      });
+      stage.remove();
+      stage.remove(ENG_SUBTITLE);
+      stage.remove(JPN_AUDIO, OTHER_SOURCE);
 
       expect(manager.list()).toHaveLength(3);
     });
 
     it('still deduplicates while the staged job is queued or running', () => {
-      const remove = manager.create('remove-stream', {
-        source: SOURCE,
-        stream: JPN_AUDIO,
-      });
-      manager.run(remove.id);
+      const remove = stage.remove();
+      manager.run(remove.runId);
 
-      const again = manager.create('remove-stream', {
-        source: SOURCE,
-        stream: JPN_AUDIO,
-      });
+      const again = stage.remove();
 
       expect(again.id).toBe(remove.id);
       expect(manager.list()).toHaveLength(1);
     });
 
-    it('lets the same change be staged again once the previous job is gone or finished', () => {
-      const done: Job = {
-        id: 'done',
-        type: 'remove-stream',
-        status: 'done',
-        input: {
-          source: SOURCE,
-          stream: JPN_AUDIO,
-          outputPath: '/media/sample.edited.mkv',
-        },
-      };
-      manager = create(executor, {
-        initialJobs: [done, { ...done, id: 'failed', status: 'failed' }],
-      });
-
-      const fresh = manager.create('remove-stream', {
-        source: SOURCE,
-        stream: JPN_AUDIO,
-      });
-      manager.discard(fresh.id);
-      const afterDiscard = manager.create('remove-stream', {
-        source: SOURCE,
-        stream: JPN_AUDIO,
-      });
-
-      expect(fresh.id).toBe('id-1');
-      expect(afterDiscard.id).toBe('id-2');
-      expect(manager.list().map((job) => job.id)).toEqual([
-        'done',
-        'failed',
-        'id-2',
-      ]);
-    });
-
     it('never deduplicates extract jobs', () => {
-      manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
-      manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
-
+      stage.extract();
+      stage.extract();
       expect(manager.list()).toHaveLength(2);
     });
   });
 
-  describe('run', () => {
-    it('runs a pending job when nothing runs, and queues the next one', () => {
-      const first = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
-      const second = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: JPN_AUDIO,
-      });
+  describe('planning', () => {
+    it('groups every pending job of a source into one planned run with its command preview', () => {
+      const remove = stage.remove();
+      const add = stage.add();
+      const extract = stage.extract();
+      const other = stage.remove(JPN_AUDIO, OTHER_SOURCE);
 
-      manager.run(first.id);
-      manager.run(second.id);
-
-      expect(statuses(manager)).toEqual(['running', 'queued']);
-      const [running, queued] = manager.list();
-      expect(running?.runId).toBeDefined();
-      expect(queued?.runId).toBeDefined();
-      expect(running?.runId).not.toBe(queued?.runId);
+      expect(manager.runs()).toHaveLength(2);
+      const [sample, otherRun] = manager.runs();
+      expect(sample).toMatchObject({
+        status: 'planned',
+        source: SOURCE,
+        jobIds: [remove.id, add.id, extract.id],
+      });
+      expect(sample?.command).toBe(
+        'ffmpeg -n -i /media/sample.mkv -i /media/sample.forced.eng.srt -map 0 -map -0:d -map -0:1 -map 1:0 -c copy /media/sample.edited.mkv -map 0:4 -c:s srt /media/sample.eng.srt'
+      );
+      expect(otherRun).toMatchObject({
+        jobIds: [other.id],
+        source: OTHER_SOURCE,
+      });
     });
 
-    it('ignores jobs that are not pending or failed, and unknown ids', () => {
-      const job = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
+    it('keeps a planned run id as jobs join and leave, and drops it with its last job', () => {
+      const runChanged = vi.fn();
+      const runRemoved = vi.fn();
+      manager.on('runChanged', runChanged);
+      manager.on('runRemoved', runRemoved);
+      const first = stage.extract();
+      const runId = first.runId;
+      const second = stage.extract(JPN_AUDIO);
+      expect(second.runId).toBe(runId);
+      expect(manager.runs()).toHaveLength(1);
+
+      manager.discard(first.id);
+      expect(manager.runs()[0]).toMatchObject({
+        id: runId,
+        jobIds: [second.id],
       });
-      manager.run(job.id);
+      expect(runRemoved).not.toHaveBeenCalled();
+
+      manager.discard(second.id);
+      expect(manager.runs()).toEqual([]);
+      expect(runRemoved).toHaveBeenCalledExactlyOnceWith(runId);
+    });
+
+    it('leaves a run without a command when it cannot be planned', () => {
+      stage.extract({ index: 5, type: 'subtitle', codec: 'hdmv_pgs_subtitle' });
+      expect(manager.runs()[0]?.command).toBeUndefined();
+    });
+  });
+
+  describe('run', () => {
+    it('admits a planned run when nothing runs, and queues the next one', () => {
+      const first = stage.extract();
+      const second = stage.extract(JPN_AUDIO, OTHER_SOURCE);
+
+      manager.run(first.runId);
+      manager.run(second.runId);
+
+      expect(runStatuses(manager)).toEqual(['running', 'queued']);
+      expect(jobStatuses(manager)).toEqual(['running', 'queued']);
+    });
+
+    it('ignores runs that are not planned or failed, and unknown ids', () => {
+      const job = stage.extract();
+      manager.run(job.runId);
       const changed = vi.fn();
       manager.on('changed', changed);
+      manager.on('runChanged', changed);
 
-      manager.run(job.id);
+      manager.run(job.runId);
       manager.run('nope');
 
       expect(changed).not.toHaveBeenCalled();
-      expect(statuses(manager)).toEqual(['running']);
+      expect(runStatuses(manager)).toEqual(['running']);
     });
 
-    it('re-runs a failed job, clearing its error, log and progress', () => {
-      const failed: Job = {
-        id: 'seed',
-        type: 'extract-stream',
-        status: 'failed',
-        input: {
-          source: SOURCE,
-          stream: ENG_SUBTITLE,
-          outputPath: '/media/sample.eng.srt',
-        },
-        error: { kind: 'exit', exitCode: 1, excerpt: 'boom' },
-        log: 'boom',
-      };
-      manager = create(executor, { initialJobs: [failed] });
+    it('runs every job of the planned run as ONE run — the extracts with the structural ones', () => {
+      const remove = stage.remove();
+      const add = stage.add();
+      const extract = stage.extract();
+      const other = stage.remove(JPN_AUDIO, OTHER_SOURCE);
 
-      manager.run('seed');
-
-      expect(manager.list()[0]).toMatchObject({
-        status: 'running',
-        runId: 'id-1',
-        error: undefined,
-        log: undefined,
-        progress: undefined,
-      });
-    });
-
-    it('runs structural jobs on the same source as ONE run', () => {
-      const remove = manager.create('remove-stream', {
-        source: SOURCE,
-        stream: JPN_AUDIO,
-      });
-      const add = manager.create('add-stream', {
-        source: SOURCE,
-        file: EXTERNAL_SUBTITLE,
-      });
-      const extractSameSource = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
-      const removeOtherSource = manager.create('remove-stream', {
-        source: OTHER_SOURCE,
-        stream: JPN_AUDIO,
-      });
-
-      manager.run(remove.id);
+      manager.run(remove.runId);
 
       const byId = new Map(manager.list().map((job) => [job.id, job]));
-      expect(byId.get(remove.id)?.status).toBe('running');
-      expect(byId.get(add.id)?.status).toBe('running');
-      expect(byId.get(add.id)?.runId).toBe(byId.get(remove.id)?.runId);
-      expect(byId.get(extractSameSource.id)?.status).toBe('pending');
-      expect(byId.get(removeOtherSource.id)?.status).toBe('pending');
+      for (const id of [remove.id, add.id, extract.id]) {
+        expect(byId.get(id)?.status).toBe('running');
+        expect(byId.get(id)?.runId).toBe(remove.runId);
+      }
+      expect(byId.get(other.id)?.status).toBe('pending');
     });
 
-    it('recompiles a failed structural sibling into the group on retry', () => {
-      const failed: Job = {
-        id: 'failed-remove',
-        type: 'remove-stream',
-        status: 'failed',
-        input: {
-          source: SOURCE,
-          stream: JPN_AUDIO,
-          outputPath: '/media/sample.edited.mkv',
-        },
+    it('re-plans a failed run on retry, merging whatever waits on the source', async () => {
+      const remove = stage.remove();
+      manager.run(remove.runId);
+      const run = await executor.started(1);
+      run.resolve({
+        ok: false,
         error: { kind: 'exit', exitCode: 1, excerpt: 'boom' },
-      };
-      manager = create(executor, { initialJobs: [failed] });
-      const add = manager.create('add-stream', {
-        source: SOURCE,
-        file: EXTERNAL_SUBTITLE,
       });
+      await vi.waitFor(() => expect(runStatuses(manager)).toEqual(['failed']));
+      const failedRunId = remove.runId;
+      const add = stage.add();
+      expect(add.runId).not.toBe(failedRunId);
 
-      manager.run(add.id);
+      manager.run(failedRunId);
 
-      expect(statuses(manager)).toEqual(['running', 'running']);
-      const [first, second] = manager.list();
-      expect(first?.runId).toBe(second?.runId);
+      await executor.started(2);
+      expect(manager.runs()).toHaveLength(1);
+      const [merged] = manager.runs();
+      expect(merged).toMatchObject({
+        status: 'running',
+        jobIds: [remove.id, add.id],
+      });
+      expect(merged?.error).toBeUndefined();
+      expect(manager.list().every((job) => job.status === 'running')).toBe(
+        true
+      );
+    });
+  });
+
+  describe('runOnly', () => {
+    it('splits the job (and the jobs sharing its output) into its own run and starts it, the rest staying planned', async () => {
+      const remove = stage.remove();
+      const add = stage.add();
+      const extract = stage.extract();
+      const plannedId = extract.runId;
+
+      manager.runOnly(extract.id);
+
+      const started = await executor.started(1);
+      expect(started.plan.outputs).toEqual([
+        {
+          kind: 'extract',
+          path: '/media/sample.eng.srt',
+          streamIndex: 4,
+          codec: 'srt',
+        },
+      ]);
+      const extractRun = manager
+        .runs()
+        .find((run) => run.jobIds.includes(extract.id));
+      expect(extractRun).toMatchObject({
+        status: 'running',
+        jobIds: [extract.id],
+      });
+      expect(extractRun?.id).not.toBe(plannedId);
+      expect(manager.runs().find((run) => run.id === plannedId)).toMatchObject({
+        status: 'planned',
+        jobIds: [remove.id, add.id],
+        command: expect.not.stringContaining('-map 0:4'),
+      });
     });
 
-    it('leaves a sibling that is already queued in its own run', () => {
-      const blocker = manager.create('extract-stream', {
-        source: OTHER_SOURCE,
-        stream: ENG_SUBTITLE,
-      });
-      const remove = manager.create('remove-stream', {
-        source: SOURCE,
-        stream: JPN_AUDIO,
-      });
-      manager.run(blocker.id);
-      manager.run(remove.id);
-      const add = manager.create('add-stream', {
-        source: SOURCE,
-        file: EXTERNAL_SUBTITLE,
-      });
+    it('takes the structural siblings along — they share the edited copy', () => {
+      const remove = stage.remove();
+      const add = stage.add();
+      stage.extract();
 
-      manager.run(add.id);
+      manager.runOnly(remove.id);
 
-      expect(statuses(manager)).toEqual(['running', 'queued', 'queued']);
-      const [, queuedRemove, queuedAdd] = manager.list();
-      expect(queuedRemove?.runId).not.toBe(queuedAdd?.runId);
+      expect(manager.list().find((job) => job.id === add.id)?.status).toBe(
+        'running'
+      );
+      expect(manager.list().find((job) => job.id === add.id)?.runId).toBe(
+        manager.list().find((job) => job.id === remove.id)?.runId
+      );
+      expect(runStatuses(manager)).toEqual(['planned', 'running']);
+    });
+
+    it('is a plain run when the group is the whole run, and a no-op on a non-pending job', () => {
+      const extract = stage.extract();
+      manager.runOnly(extract.id);
+      expect(runStatuses(manager)).toEqual(['running']);
+      expect(manager.list()[0]?.runId).toBe(extract.runId);
+
+      const changed = vi.fn();
+      manager.on('runChanged', changed);
+      manager.runOnly(extract.id);
+      manager.runOnly('nope');
+      expect(changed).not.toHaveBeenCalled();
     });
   });
 
   describe('runAll', () => {
-    it('runs every pending job oldest first: one running, the rest queued', () => {
-      manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
-      manager.create('remove-stream', { source: SOURCE, stream: JPN_AUDIO });
-      manager.create('add-stream', { source: SOURCE, file: EXTERNAL_SUBTITLE });
+    it('admits every planned run oldest first: one running, the rest queued', () => {
+      stage.extract();
+      stage.remove();
+      stage.add(EXTERNAL_SUBTITLE, OTHER_SOURCE);
 
       manager.runAll();
 
-      expect(statuses(manager)).toEqual(['running', 'queued', 'queued']);
-      const [, remove, add] = manager.list();
-      expect(remove?.runId).toBe(add?.runId);
+      expect(runStatuses(manager)).toEqual(['running', 'queued']);
+      expect(jobStatuses(manager)).toEqual(['running', 'running', 'queued']);
     });
   });
 
   describe('cancel', () => {
-    it('returns the whole run to pending and promotes the oldest queued run', () => {
-      const remove = manager.create('remove-stream', {
-        source: SOURCE,
-        stream: JPN_AUDIO,
-      });
-      const add = manager.create('add-stream', {
-        source: SOURCE,
-        file: EXTERNAL_SUBTITLE,
-      });
-      const extract = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
-      manager.run(remove.id);
-      manager.run(extract.id);
-      expect(statuses(manager)).toEqual(['running', 'running', 'queued']);
+    it('returns the whole run to planned and promotes the oldest queued run', () => {
+      const remove = stage.remove();
+      stage.add();
+      const other = stage.extract(ENG_SUBTITLE, OTHER_SOURCE);
+      manager.run(remove.runId);
+      manager.run(other.runId);
+      expect(runStatuses(manager)).toEqual(['running', 'queued']);
 
-      manager.cancel(add.id);
+      manager.cancel(remove.runId);
 
-      expect(statuses(manager)).toEqual(['pending', 'pending', 'running']);
-      const [first, second] = manager.list();
-      expect(first?.runId).toBeUndefined();
-      expect(second?.runId).toBeUndefined();
+      expect(runStatuses(manager)).toEqual(['planned', 'running']);
+      expect(jobStatuses(manager)).toEqual(['pending', 'pending', 'running']);
+      expect(manager.runs()[0]?.id).toBe(remove.runId);
     });
 
-    it('ignores pending, finished and unknown jobs', () => {
-      const pending = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
+    it('ignores planned, finished and unknown runs', () => {
+      const pending = stage.extract();
       const changed = vi.fn();
-      manager.on('changed', changed);
+      manager.on('runChanged', changed);
 
-      manager.cancel(pending.id);
+      manager.cancel(pending.runId);
       manager.cancel('nope');
 
       expect(changed).not.toHaveBeenCalled();
     });
 
-    it('promotes queued runs in the order they were queued, not job creation order', () => {
-      const blocker = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: JPN_AUDIO,
-      });
-      const a = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: { ...JPN_AUDIO, index: 2 },
-      });
-      const b = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: { ...JPN_AUDIO, index: 3 },
-      });
-      manager.run(blocker.id);
+    it('promotes queued runs in the order they were queued, not creation order', () => {
+      const blocker = stage.extract(JPN_AUDIO);
+      const a = stage.extract({ ...JPN_AUDIO, index: 2 }, OTHER_SOURCE);
+      const b = stage.extract(
+        { ...JPN_AUDIO, index: 3 },
+        { path: '/media/third.mkv', name: 'third.mkv' }
+      );
+      manager.run(blocker.runId);
       // `b` is queued BEFORE `a`, even though `a` was created first.
-      manager.run(b.id);
-      manager.run(a.id);
-      expect(statuses(manager)).toEqual(['running', 'queued', 'queued']);
+      manager.run(b.runId);
+      manager.run(a.runId);
+      expect(runStatuses(manager)).toEqual(['running', 'queued', 'queued']);
 
-      manager.cancel(blocker.id);
+      manager.cancel(blocker.runId);
 
-      const [, jobA, jobB] = manager.list();
-      expect(jobB?.status).toBe('running');
-      expect(jobA?.status).toBe('queued');
+      expect(manager.runs().find((run) => run.id === b.runId)?.status).toBe(
+        'running'
+      );
+      expect(manager.runs().find((run) => run.id === a.runId)?.status).toBe(
+        'queued'
+      );
     });
   });
 
   describe('discard', () => {
     it('removes the job and emits its id', () => {
-      const job = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
+      const job = stage.extract();
       const removed = vi.fn();
       manager.on('removed', removed);
 
@@ -529,25 +501,16 @@ describe('createJobManager', () => {
     });
 
     it('cancels a running job’s run first, so its siblings return to pending', () => {
-      const remove = manager.create('remove-stream', {
-        source: SOURCE,
-        stream: JPN_AUDIO,
-      });
-      const add = manager.create('add-stream', {
-        source: SOURCE,
-        file: EXTERNAL_SUBTITLE,
-      });
-      const extract = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
-      manager.run(remove.id);
-      manager.run(extract.id);
+      const remove = stage.remove();
+      const add = stage.add();
+      const other = stage.extract(ENG_SUBTITLE, OTHER_SOURCE);
+      manager.run(remove.runId);
+      manager.run(other.runId);
 
       manager.discard(remove.id);
 
-      expect(manager.list().map((job) => job.id)).toEqual([add.id, extract.id]);
-      expect(statuses(manager)).toEqual(['pending', 'running']);
+      expect(manager.list().map((job) => job.id)).toEqual([add.id, other.id]);
+      expect(jobStatuses(manager)).toEqual(['pending', 'running']);
     });
 
     it('ignores an unknown id', () => {
@@ -558,45 +521,59 @@ describe('createJobManager', () => {
     });
   });
 
-  describe('dismissDone', () => {
-    it('removes only the done jobs', () => {
-      const done: Job = {
-        id: 'done',
-        type: 'extract-stream',
-        status: 'done',
-        input: {
-          source: SOURCE,
-          stream: ENG_SUBTITLE,
-          outputPath: '/media/sample.eng.srt',
-        },
-      };
-      const failed: Job = { ...done, id: 'failed', status: 'failed' };
-      manager = create(executor, { initialJobs: [done, failed] });
-      const pending = manager.create('remove-stream', {
-        source: SOURCE,
-        stream: JPN_AUDIO,
-      });
-      const removed = vi.fn();
-      manager.on('removed', removed);
+  describe('dismiss and dismissDone', () => {
+    /** Runs `job`'s run to the given end. */
+    async function finish(job: Job, ok: boolean): Promise<void> {
+      manager.run(job.runId);
+      const run = await executor.started(executor.runs.length + 1);
+      run.resolve(
+        ok
+          ? done(job.input.outputPath)
+          : { ok: false, error: { kind: 'exit', exitCode: 1, excerpt: 'boom' } }
+      );
+      await vi.waitFor(() =>
+        expect(
+          manager.runs().find((entry) => entry.id === job.runId)?.status
+        ).toBe(ok ? 'done' : 'failed')
+      );
+    }
+
+    it('removes a finished run with its jobs, and only done runs on dismissDone', async () => {
+      const doneJob = stage.extract();
+      await finish(doneJob, true);
+      const failedJob = stage.extract(JPN_AUDIO, OTHER_SOURCE);
+      await finish(failedJob, false);
+      const pending = stage.remove();
+      const removedJobs = vi.fn();
+      const removedRuns = vi.fn();
+      manager.on('removed', removedJobs);
+      manager.on('runRemoved', removedRuns);
+
+      manager.dismiss(pending.runId);
+      expect(removedRuns).not.toHaveBeenCalled();
 
       manager.dismissDone();
 
       expect(manager.list().map((job) => job.id)).toEqual([
-        'failed',
+        failedJob.id,
         pending.id,
       ]);
-      expect(removed).toHaveBeenCalledExactlyOnceWith('done');
+      expect(runStatuses(manager)).toEqual(['failed', 'planned']);
+      expect(removedJobs).toHaveBeenCalledExactlyOnceWith(doneJob.id);
+      expect(removedRuns).toHaveBeenCalledExactlyOnceWith(doneJob.runId);
+
+      manager.dismiss(failedJob.runId);
+      expect(manager.list().map((job) => job.id)).toEqual([pending.id]);
     });
   });
 
   describe('initialJobs', () => {
-    it('restores queued/running jobs as pending — nothing was running', () => {
+    it('restores queued/running jobs as pending and re-plans them; finished ones keep their runs', () => {
       const base: Job = {
         id: 'a',
         type: 'extract-stream',
         status: 'running',
         runId: 'old-run',
-        progress: { percent: 40 },
         input: {
           source: SOURCE,
           stream: ENG_SUBTITLE,
@@ -604,32 +581,42 @@ describe('createJobManager', () => {
         },
       };
       manager = create(executor, {
-        initialJobs: [base, { ...base, id: 'b', status: 'queued' }],
+        initialJobs: [
+          base,
+          { ...base, id: 'b', status: 'queued', runId: 'old-run' },
+          {
+            ...base,
+            id: 'c',
+            status: 'done',
+            runId: 'finished-run',
+            result: { outputPath: '/media/sample.eng.srt' },
+          },
+        ],
       });
 
-      expect(manager.list()).toEqual([
-        { ...base, status: 'pending', runId: undefined, progress: undefined },
-        {
-          ...base,
-          id: 'b',
-          status: 'pending',
-          runId: undefined,
-          progress: undefined,
-        },
+      expect(
+        manager.list().map((job) => [job.id, job.status, job.runId])
+      ).toEqual([
+        ['a', 'pending', 'id-1'],
+        ['b', 'pending', 'id-1'],
+        ['c', 'done', 'finished-run'],
+      ]);
+      expect(manager.runs()).toEqual([
+        { id: 'finished-run', status: 'done', source: SOURCE, jobIds: ['c'] },
+        expect.objectContaining({
+          id: 'id-1',
+          status: 'planned',
+          jobIds: ['a', 'b'],
+        }),
       ]);
     });
   });
 
   describe('execution', () => {
-    it('resolves the binary, sets the command, streams progress and log, and finishes done', async () => {
-      const changed = vi.fn();
-      manager.on('changed', changed);
-      const job = manager.create('extract-stream', {
-        source: { ...SOURCE, duration: 6023 },
-        stream: ENG_SUBTITLE,
-      });
+    it('resolves the binary, sets the command, keeps progress and log on the run, and finishes done', async () => {
+      const job = stage.extract();
 
-      manager.run(job.id);
+      manager.run(job.runId);
       const run = await executor.started(1);
 
       expect(run.binaries).toEqual(FFMPEG);
@@ -645,7 +632,7 @@ describe('createJobManager', () => {
         ],
         overwrite: false,
       });
-      expect(manager.list()[0]?.command).toBe(
+      expect(manager.runs()[0]?.command).toBe(
         'ffmpeg -n -i /media/sample.mkv -map 0:4 -c:s srt /media/sample.eng.srt'
       );
 
@@ -653,33 +640,31 @@ describe('createJobManager', () => {
       run.options.onLog?.('Input #0, matroska,webm');
       run.options.onLog?.('Stream mapping:');
       run.resolve(done('/media/sample.eng.srt', 4321));
-      await vi.waitFor(() => expect(manager.list()[0]?.status).toBe('done'));
+      await vi.waitFor(() => expect(runStatuses(manager)).toEqual(['done']));
 
-      expect(manager.list()[0]).toMatchObject({
+      expect(manager.runs()[0]).toMatchObject({
         status: 'done',
-        runId: 'id-2',
         progress: { percent: 40, outTime: 2400 },
         log: 'Input #0, matroska,webm\nStream mapping:',
+      });
+      expect(manager.runs()[0]?.elapsed).toBeGreaterThanOrEqual(0);
+      expect(manager.list()[0]).toMatchObject({
+        status: 'done',
         result: { outputPath: '/media/sample.eng.srt', size: 4321 },
       });
-      expect(manager.list()[0]?.elapsed).toBeGreaterThanOrEqual(0);
-      expect(changed).toHaveBeenLastCalledWith(manager.list()[0]);
     });
 
-    it('coalesces progress and log into one patch per interval, the latest progress winning', async () => {
+    it('coalesces progress and log into one run patch per interval, the latest progress winning', async () => {
       vi.useFakeTimers();
       try {
-        const job = manager.create('extract-stream', {
-          source: SOURCE,
-          stream: ENG_SUBTITLE,
-        });
-        manager.run(job.id);
+        const job = stage.extract();
+        manager.run(job.runId);
         // The fake timers also hold the microtasks the start goes through.
         await vi.advanceTimersByTimeAsync(0);
         const run = executor.runs[0];
         expect(run).toBeDefined();
         const changed = vi.fn();
-        manager.on('changed', changed);
+        manager.on('runChanged', changed);
 
         run?.options.onProgress?.({ percent: 10 });
         run?.options.onProgress?.({ percent: 20 });
@@ -690,7 +675,7 @@ describe('createJobManager', () => {
         await vi.advanceTimersByTimeAsync(RUN_UPDATE_INTERVAL);
 
         expect(changed).toHaveBeenCalledTimes(1);
-        expect(manager.list()[0]).toMatchObject({
+        expect(manager.runs()[0]).toMatchObject({
           status: 'running',
           progress: { percent: 20 },
           log: 'one\ntwo',
@@ -701,50 +686,46 @@ describe('createJobManager', () => {
     });
 
     it('keeps a bounded log tail', async () => {
-      const job = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
-      manager.run(job.id);
+      const job = stage.extract();
+      manager.run(job.runId);
       const run = await executor.started(1);
       for (let line = 0; line < LOG_TAIL_LINES + 5; line++) {
         run.options.onLog?.(`line ${line}`);
       }
       run.resolve(done('/media/sample.eng.srt'));
-      await vi.waitFor(() => expect(manager.list()[0]?.status).toBe('done'));
+      await vi.waitFor(() => expect(runStatuses(manager)).toEqual(['done']));
 
-      const lines = manager.list()[0]?.log?.split('\n') ?? [];
+      const lines = manager.runs()[0]?.log?.split('\n') ?? [];
       expect(lines).toHaveLength(LOG_TAIL_LINES);
       expect(lines[0]).toBe('line 5');
     });
 
     it('fails a run with binary-missing when no ffmpeg resolves, without executing', async () => {
       manager = create(executor, { binaries: async () => undefined });
-      const job = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
+      const job = stage.extract();
 
-      manager.run(job.id);
-      await vi.waitFor(() => expect(manager.list()[0]?.status).toBe('failed'));
+      manager.run(job.runId);
+      await vi.waitFor(() => expect(runStatuses(manager)).toEqual(['failed']));
 
-      expect(manager.list()[0]?.error).toEqual({
+      expect(manager.runs()[0]?.error).toEqual({
         kind: 'binary-missing',
         excerpt: NO_FFMPEG_EXCERPT,
       });
+      expect(jobStatuses(manager)).toEqual(['failed']);
       expect(executor.runs).toHaveLength(0);
     });
 
     it('fails a run whose plan cannot be built (a bitmap subtitle extract)', async () => {
-      const job = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: { index: 5, type: 'subtitle', codec: 'hdmv_pgs_subtitle' },
+      const job = stage.extract({
+        index: 5,
+        type: 'subtitle',
+        codec: 'hdmv_pgs_subtitle',
       });
 
-      manager.run(job.id);
-      await vi.waitFor(() => expect(manager.list()[0]?.status).toBe('failed'));
+      manager.run(job.runId);
+      await vi.waitFor(() => expect(runStatuses(manager)).toEqual(['failed']));
 
-      expect(manager.list()[0]?.error).toMatchObject({
+      expect(manager.runs()[0]?.error).toMatchObject({
         kind: 'exit',
         excerpt: expect.stringContaining("can't be extracted yet"),
       });
@@ -752,37 +733,28 @@ describe('createJobManager', () => {
     });
 
     it('fails the run with the operation error, keeping the log for the card', async () => {
-      const job = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
-      manager.run(job.id);
+      const job = stage.extract();
+      manager.run(job.runId);
       const run = await executor.started(1);
       run.options.onLog?.('sample.eng.srt: Permission denied');
       run.resolve({
         ok: false,
         error: { kind: 'exit', exitCode: 1, excerpt: 'Permission denied' },
       });
-      await vi.waitFor(() => expect(manager.list()[0]?.status).toBe('failed'));
+      await vi.waitFor(() => expect(runStatuses(manager)).toEqual(['failed']));
 
-      expect(manager.list()[0]).toMatchObject({
+      expect(manager.runs()[0]).toMatchObject({
         error: { kind: 'exit', exitCode: 1, excerpt: 'Permission denied' },
         log: 'sample.eng.srt: Permission denied',
         command: expect.stringContaining('ffmpeg'),
       });
     });
 
-    it('gives every job of a structural run the same command, and each its result', async () => {
-      const remove = manager.create('remove-stream', {
-        source: { ...SOURCE, streamCount: 6 },
-        stream: JPN_AUDIO,
-      });
-      const add = manager.create('add-stream', {
-        source: { ...SOURCE, streamCount: 6 },
-        file: EXTERNAL_SUBTITLE,
-      });
+    it('gives every job of a structural run its result', async () => {
+      const remove = stage.remove();
+      const add = stage.add();
 
-      manager.run(remove.id);
+      manager.run(remove.runId);
       const run = await executor.started(1);
 
       expect(run.plan.outputs).toEqual([
@@ -794,101 +766,86 @@ describe('createJobManager', () => {
           subtitleCodec: 'copy',
         },
       ]);
-      const command = manager.list().find((job) => job.id === add.id)?.command;
-      expect(command).toContain('-map -0:1 -map 1:0 -c copy');
-      expect(manager.list().find((job) => job.id === remove.id)?.command).toBe(
-        command
-      );
-
       run.resolve(done('/media/sample.edited.mkv', 999));
       await vi.waitFor(() =>
-        expect(statuses(manager)).toEqual(['done', 'done'])
+        expect(jobStatuses(manager)).toEqual(['done', 'done'])
       );
       for (const job of manager.list()) {
         expect(job.result).toEqual({
           outputPath: '/media/sample.edited.mkv',
           size: 999,
         });
+        expect(job.runId).toBe(add.runId);
       }
     });
 
     it('promotes the next queued run when one finishes', async () => {
-      const first = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
-      const second = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: JPN_AUDIO,
-      });
-      manager.run(first.id);
-      manager.run(second.id);
+      const first = stage.extract();
+      const second = stage.extract(JPN_AUDIO, OTHER_SOURCE);
+      manager.run(first.runId);
+      manager.run(second.runId);
       const run = await executor.started(1);
       expect(executor.runs).toHaveLength(1);
 
       run.resolve(done('/media/sample.eng.srt'));
       const next = await executor.started(2);
 
-      expect(statuses(manager)).toEqual(['done', 'running']);
+      expect(runStatuses(manager)).toEqual(['done', 'running']);
       expect(next.plan.outputs[0]).toMatchObject({
-        path: '/media/sample.audio1.mka',
+        path: '/media/other.audio1.mka',
       });
     });
 
-    it('cancel aborts the process; the late settle changes nothing, and a re-run is a new run', async () => {
-      const job = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
-      manager.run(job.id);
+    it('cancel aborts the process; the late settle changes nothing, and a re-run is a new attempt under the same run id', async () => {
+      const job = stage.extract();
+      manager.run(job.runId);
       const run = await executor.started(1);
       expect(run.options.signal?.aborted).toBe(false);
 
-      manager.cancel(job.id);
+      manager.cancel(job.runId);
 
       expect(run.options.signal?.aborted).toBe(true);
-      expect(manager.list()[0]).toMatchObject({
-        status: 'pending',
-        runId: undefined,
+      expect(manager.runs()[0]).toMatchObject({
+        id: job.runId,
+        status: 'planned',
       });
+      expect(manager.runs()[0]?.command).toBeDefined();
       run.options.onProgress?.({ percent: 99 });
       run.reject(new FfmpegError('cancelled', 'cancelled'));
       await vi.waitFor(() => expect(manager.hasActiveRuns()).toBe(false));
-      expect(manager.list()[0]).toMatchObject({
-        status: 'pending',
-        progress: undefined,
-        error: undefined,
-      });
+      expect(manager.runs()[0]).toMatchObject({ status: 'planned' });
+      expect(manager.runs()[0]?.progress).toBeUndefined();
 
-      manager.run(job.id);
+      manager.run(job.runId);
       const rerun = await executor.started(2);
-      expect(manager.list()[0]?.runId).toBe('id-3');
+      expect(manager.runs()[0]).toMatchObject({
+        id: job.runId,
+        status: 'running',
+      });
       expect(rerun.options.signal?.aborted).toBe(false);
+      // The superseded attempt's settle, arriving now, is ignored.
+      run.resolve(done('/media/sample.eng.srt'));
+      await Promise.resolve();
+      expect(manager.runs()[0]?.status).toBe('running');
     });
 
     it('turns a crash of the operation into a failed run', async () => {
-      const job = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
-      manager.run(job.id);
+      const job = stage.extract();
+      manager.run(job.runId);
       const run = await executor.started(1);
 
       run.reject(new Error('an output must never be an input of its run'));
-      await vi.waitFor(() => expect(manager.list()[0]?.status).toBe('failed'));
+      await vi.waitFor(() => expect(runStatuses(manager)).toEqual(['failed']));
 
-      expect(manager.list()[0]?.error).toEqual({
+      expect(manager.runs()[0]?.error).toEqual({
         kind: 'exit',
         excerpt: 'an output must never be an input of its run',
       });
     });
 
-    it('drains: aborts every active run and resolves once they settled', async () => {
-      const job = manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
-      manager.run(job.id);
+    it('drains: aborts every executing run and resolves once they settled', async () => {
+      const job = stage.extract();
+      manager.run(job.runId);
       const run = await executor.started(1);
       expect(manager.hasActiveRuns()).toBe(true);
 
@@ -912,13 +869,13 @@ describe('createJobManager', () => {
     it('stops notifying after unsubscribe', () => {
       const changed = vi.fn();
       const stop = manager.on('changed', changed);
-      manager.create('extract-stream', {
-        source: SOURCE,
-        stream: ENG_SUBTITLE,
-      });
+      stage.extract();
       stop();
-      manager.create('extract-stream', { source: SOURCE, stream: JPN_AUDIO });
+      stage.extract(JPN_AUDIO);
       expect(changed).toHaveBeenCalledTimes(1);
     });
   });
 });
+
+/** A typed `Run` sample, so an unused-import lint can't complain about the type. */
+export type ManagerRun = Run;

@@ -2,12 +2,12 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import type { Job } from '@shared/jobs';
 
-import { JobCard } from './index';
+import { JobRow } from './index';
 
 const meta = {
-  title: 'shared/JobCard',
-  component: JobCard,
-} satisfies Meta<typeof JobCard>;
+  title: 'shared/JobRow',
+  component: JobRow,
+} satisfies Meta<typeof JobRow>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -23,6 +23,7 @@ const EXTRACT_DONE: Job = {
   id: 'job-1',
   type: 'extract-stream',
   status: 'done',
+  runId: 'run-1',
   input: {
     source: SOURCE,
     stream: {
@@ -34,10 +35,7 @@ const EXTRACT_DONE: Job = {
     },
     outputPath: '/media/sample.eng.srt',
   },
-  command: 'ffmpeg -i sample.mkv -map 0:s:1 -c:s srt sample.eng.srt',
-  elapsed: 2.1,
   result: { outputPath: '/media/sample.eng.srt', size: 43008 },
-  log: '[srt @ 0x55d3] ...\nsize=      42kB time=00:24:10.00 bitrate=   0.2kbits/s speed=1.2e+03x',
 };
 
 const noop = (): void => undefined;
@@ -47,19 +45,19 @@ export const ExtractDone: Story = {
     job: EXTRACT_DONE,
     onShowInFolder: noop,
     onOpenInEditor: noop,
-    onDismiss: noop,
   },
 };
 
-export const AllStatuses: Story = {
+export const AllTypes: Story = {
   args: { job: EXTRACT_DONE },
   render: () => (
-    <div className="flex max-w-2xl flex-col gap-3">
-      <JobCard
+    <div className="flex max-w-2xl flex-col divide-y divide-line-soft">
+      <JobRow
         job={{
           id: 'job-2',
           type: 'add-stream',
           status: 'pending',
+          runId: 'run-2',
           input: {
             source: SOURCE,
             file: {
@@ -69,56 +67,38 @@ export const AllStatuses: Story = {
             },
             outputPath: '/media/sample.edited.mkv',
           },
-          command:
-            'ffmpeg -i sample.mkv -i eng-forced.srt -map 0 -map 1:0 -c copy sample.edited.mkv',
         }}
-        onRun={noop}
         onDiscard={noop}
       />
-      <JobCard
+      <JobRow
         job={{
           id: 'job-3',
           type: 'extract-stream',
-          status: 'running',
+          status: 'pending',
+          runId: 'run-2',
           input: {
             source: SOURCE,
             stream: { index: 1, type: 'audio', codec: 'aac', language: 'jpn' },
-            outputPath: '/media/sample.jpn.m4a',
+            outputPath: '/media/sample.jpn.mka',
           },
-          command: 'ffmpeg -i sample.mkv -map 0:a:0 -c copy sample.jpn.m4a',
-          progress: { percent: 62, outTime: 898_120, speed: 411 },
-          log: 'size=   12032kB time=00:14:58.12 bitrate= 320.1kbits/s speed= 411x',
         }}
-        onCancel={noop}
+        onRunOnly={noop}
+        onDiscard={noop}
       />
-      <JobCard
-        job={EXTRACT_DONE}
-        onShowInFolder={noop}
-        onOpenInEditor={noop}
-        onDismiss={noop}
-      />
-      <JobCard
+      <JobRow
         job={{
           id: 'job-4',
           type: 'remove-stream',
           status: 'failed',
+          runId: 'run-3',
           input: {
             source: SOURCE,
             stream: { index: 2, type: 'audio', codec: 'ac3', language: 'eng' },
             outputPath: '/media/sample.edited.mkv',
           },
-          command:
-            'ffmpeg -i sample.mkv -map 0 -map -0:a:1 -c copy sample.edited.mkv',
-          error: {
-            kind: 'exit',
-            exitCode: 1,
-            excerpt: 'sample.edited.mkv: Permission denied',
-          },
-          log: '[matroska @ 0x7f8] Failed to open output\nsample.edited.mkv: Permission denied',
         }}
-        onRetry={noop}
-        onDismiss={noop}
       />
+      <JobRow job={EXTRACT_DONE} onShowInFolder={noop} onOpenInEditor={noop} />
     </div>
   ),
 };

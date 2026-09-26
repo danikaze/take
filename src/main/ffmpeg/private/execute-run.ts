@@ -1,7 +1,7 @@
 import { stat, unlink } from 'node:fs/promises';
 
 import type { BinaryPaths } from '@shared/api';
-import type { JobError, JobOutput, JobProgress } from '@shared/jobs';
+import type { JobOutput, RunError, RunProgress } from '@shared/jobs';
 import type { Milliseconds } from '@shared/types';
 
 import { buildRunArgs } from './build-run-args';
@@ -20,8 +20,8 @@ export type ExecuteRunOptions = {
    * the runner's `cancelled` error.
    */
   signal?: AbortSignal;
-  /** Called with every progress block ffmpeg reports, mapped onto the job progress shape. */
-  onProgress?: (progress: JobProgress) => void;
+  /** Called with every progress block ffmpeg reports, mapped onto the run progress shape. */
+  onProgress?: (progress: RunProgress) => void;
   /** Called with every line ffmpeg writes to stderr — its log; progress never appears here. */
   onLog?: (line: string) => void;
 };
@@ -43,8 +43,8 @@ export type ExecuteRunResult =
   | {
       /** Discriminant. */
       ok: false;
-      /** Why the run failed — the job error shape, ONE for every run (roadmap 5.7). */
-      error: JobError;
+      /** Why the run failed — the run error shape, ONE for every run (roadmap 5.7). */
+      error: RunError;
     };
 
 /**
@@ -115,16 +115,16 @@ async function removeTouchedOutputs(
 }
 
 /**
- * Maps a progress block onto the job progress shape: percent = out time
+ * Maps a progress block onto the run progress shape: percent = out time
  * over the source duration (the final block is 100 whatever ffmpeg's last
  * out time — a subtitle track ends before the media does), or no percent
  * at all when the duration is unknown (an indeterminate bar).
  */
-function toJobProgress(
+function toRunProgress(
   block: ProgressBlock,
   duration: Milliseconds | undefined
-): JobProgress {
-  const progress: JobProgress = {};
+): RunProgress {
+  const progress: RunProgress = {};
   if (block.outTime !== undefined) {
     progress.outTime = block.outTime;
   }
@@ -143,11 +143,11 @@ function toJobProgress(
 }
 
 /**
- * Maps a runner failure onto the job error kinds. `cancelled` is rethrown
+ * Maps a runner failure onto the run error kinds. `cancelled` is rethrown
  * before reaching here; `timeout` can't happen (a run has no time budget)
  * and is typed for exhaustiveness.
  */
-function classifyRunFailure(error: FfmpegError): JobError {
+function classifyRunFailure(error: FfmpegError): RunError {
   switch (error.kind) {
     case 'binary-missing':
       return { kind: 'binary-missing', excerpt: error.message };
@@ -242,7 +242,7 @@ export async function executeRun(
         onStdout: (line) => {
           const block = parser.push(line);
           if (!block) return;
-          onProgress?.(toJobProgress(block, plan.source.duration));
+          onProgress?.(toRunProgress(block, plan.source.duration));
         },
         onStderr: (line) => {
           stderrTail.push(line);

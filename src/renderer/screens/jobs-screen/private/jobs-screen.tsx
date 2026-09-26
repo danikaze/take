@@ -4,48 +4,49 @@ import { Button } from '@renderer/components/ui/button';
 import { EmptyState } from '@renderer/components/ui/empty-state';
 import { CloseIcon, JobsIcon, RunJobIcon } from '@renderer/components/ui/icons';
 import {
-  useHasDoneJobs,
-  useHasPendingJobs,
+  useHasDoneRuns,
+  useHasPlannedRuns,
   useJobActions,
-  useJobIds,
+  useRunIds,
 } from '@renderer/state/jobs';
 
-import { JobListItem } from './job-list-item';
+import { RunListItem } from './run-list-item';
 
 /**
- * The Jobs screen: the background ffmpeg operations as a list of job cards
- * (newest first) with per-status actions, "Run all" for the pending ones,
- * "Clear finished" for the successfully finished ones (failed jobs stay
- * until retried or dismissed individually), and a guidance empty state
- * until the first job arrives.
+ * The Jobs screen: the background ffmpeg operations as a list of RUN cards
+ * (newest first), each holding its jobs as rows — the compiler's grouping,
+ * previewed with the command it will run (roadmap 5.12) — with run-level
+ * actions, "Run all" for the planned runs, "Clear finished" for the
+ * successfully finished ones (failed runs stay until retried or dismissed
+ * individually), and a guidance empty state until the first job arrives.
  *
  * @returns The rendered Jobs screen.
  */
 export const JobsScreen: FC = () => {
-  const jobIds = useJobIds();
-  const hasPendingJobs = useHasPendingJobs();
-  const hasDoneJobs = useHasDoneJobs();
-  const { runAllJobs, dismissDoneJobs } = useJobActions();
+  const runIds = useRunIds();
+  const hasPlannedRuns = useHasPlannedRuns();
+  const hasDoneRuns = useHasDoneRuns();
+  const { runAllJobs, dismissDoneRuns } = useJobActions();
 
   return (
     <section className="p-4">
       <header className="mb-1 flex max-w-205 items-center gap-2">
         <h1 className="text-lg font-semibold text-ink">Jobs</h1>
         <span className="grow" />
-        {hasDoneJobs && (
-          <Button size="sm" onClick={dismissDoneJobs}>
+        {hasDoneRuns && (
+          <Button size="sm" onClick={dismissDoneRuns}>
             <CloseIcon size={13} />
             Clear finished
           </Button>
         )}
-        {hasPendingJobs && (
+        {hasPlannedRuns && (
           <Button variant="primary" size="sm" onClick={runAllJobs}>
             <RunJobIcon size={13} />
             Run all
           </Button>
         )}
       </header>
-      {jobIds.length === 0 ? (
+      {runIds.length === 0 ? (
         <EmptyState
           icon={<JobsIcon size={26} />}
           title="Nothing here yet"
@@ -60,13 +61,13 @@ export const JobsScreen: FC = () => {
       ) : (
         <>
           <p className="mb-3.5 text-xs text-ink-soft">
-            Background ffmpeg operations. Jobs keep running while you continue
-            working.
+            Background ffmpeg operations, grouped into the runs that execute
+            them together. Jobs keep running while you continue working.
           </p>
           <ul className="flex max-w-205 flex-col gap-2.5">
-            {jobIds.map((id) => (
+            {runIds.map((id) => (
               <li key={id}>
-                <JobListItem id={id} />
+                <RunListItem id={id} />
               </li>
             ))}
           </ul>
