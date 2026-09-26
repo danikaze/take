@@ -136,6 +136,44 @@ describe('spawnBinary', () => {
     expect(error.kind).toBe('cancelled');
   });
 
+  it('writes the graceful q on abort under gracefulStop and still rejects cancelled on exit 0', async () => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 50);
+    const stdout: string[] = [];
+    const error = await failure(
+      spawnBinary(
+        node,
+        script(
+          `process.stdin.on('data', (chunk) => {` +
+            `if (String(chunk).includes('q')) { process.stdout.write('quit\\n'); process.exit(0); }` +
+            `}); setTimeout(() => {}, 10_000);`
+        ),
+        {
+          signal: controller.signal,
+          gracefulStop: 5_000,
+          onStdout: (line) => stdout.push(line),
+        }
+      )
+    );
+    expect(error.kind).toBe('cancelled');
+    expect(stdout).toEqual(['quit']);
+  });
+
+  it('kills a child that ignores the q once the grace runs out', async () => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 50);
+    const started = Date.now();
+    const error = await failure(
+      spawnBinary(
+        node,
+        script(`process.stdin.resume(); setTimeout(() => {}, 10_000);`),
+        { signal: controller.signal, gracefulStop: 100 }
+      )
+    );
+    expect(error.kind).toBe('cancelled');
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
   it('rejects at once when the signal is already aborted', async () => {
     const error = await failure(
       spawnBinary(node, script(`process.exit(0);`), {

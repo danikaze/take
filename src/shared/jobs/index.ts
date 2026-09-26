@@ -114,8 +114,10 @@ export type JobErrorKind =
   | 'binary-missing'
   /** The process could not be spawned for another reason. */
   | 'spawn'
-  /** The process ran and exited with a non-zero code. */
-  | 'exit';
+  /** The process ran and exited with a non-zero code — or with zero but without writing an output. */
+  | 'exit'
+  /** An output already existed and the run carried no consent to replace it (roadmap 5.5). */
+  | 'output-exists';
 
 /** A failed job's error — ONE shape for every type, like {@link JobProgress}. */
 export type JobError = {

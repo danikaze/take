@@ -10,10 +10,19 @@ import { FfmpegError } from './ffmpeg-error';
 
 /** Options of {@link spawnBinary}. */
 export type SpawnBinaryOptions = {
-  /** Aborting kills the child; the run then rejects with kind `cancelled`. */
+  /** Aborting stops the child (see `gracefulStop`); the run then rejects with kind `cancelled`. */
   signal?: AbortSignal;
   /** Kills the child after this long; the run then rejects with kind `timeout`. */
   timeout?: Milliseconds;
+  /**
+   * How an abort stops the child. With it, the abort writes ffmpeg's
+   * graceful `q` to stdin — ffmpeg stops reading, flushes, writes the
+   * trailers and exits 0 — and only kills a child still alive after this
+   * long (one that isn't listening); without it (the default, for queries
+   * that write nothing to disk) an abort kills at once. The outcome is
+   * `cancelled` either way: the abort flag decides, never the exit code.
+   */
+  gracefulStop?: Milliseconds;
   /** Called with every complete line the child writes to stdout (ignored with `onStdoutData`). */
   onStdout?: (line: string) => void;
   /**
@@ -72,8 +81,9 @@ async function readBytes(
  * ONLY through {@link FfmpegError}s: `binary-missing` (the path doesn't
  * exist), `spawn` (the OS wouldn't start it), `exit` (a non-zero code, with
  * the stderr tail), `cancelled` (the `signal` fired) or `timeout`. A
- * zero exit resolves. stdin is piped (nothing is written to it yet — the
- * graceful `q` of an operation arrives with the operations).
+ * zero exit resolves. stdin is piped for the graceful `q` an abort writes
+ * under `gracefulStop` — the cross-platform stop, since `child.kill()` is
+ * `TerminateProcess` on Windows, with no signal to catch.
  *
  * @param binary - Path of the executable.
  * @param args - Its arguments, one per element.
@@ -93,7 +103,8 @@ export async function spawnBinary(
   args: readonly string[],
   options: SpawnBinaryOptions = {}
 ): Promise<void> {
-  const { signal, timeout, onStdout, onStdoutData, onStderr } = options;
+  const { signal, timeout, gracefulStop, onStdout, onStdoutData, onStderr } =
+    options;
   if (signal?.aborted) {
     throw new FfmpegError(
       'cancelled',
@@ -122,9 +133,15 @@ export async function spawnBinary(
       child.kill('SIGKILL');
     }
   };
+  let graceTimer: ReturnType<typeof setTimeout> | undefined;
   const onAbort = (): void => {
     aborted = true;
-    kill();
+    if (gracefulStop === undefined || child.stdin.destroyed) {
+      kill();
+      return;
+    }
+    child.stdin.write('q\n');
+    graceTimer = setTimeout(kill, gracefulStop);
   };
   signal?.addEventListener('abort', onAbort, { once: true });
   const timer =
@@ -195,6 +212,9 @@ export async function spawnBinary(
   } finally {
     if (timer !== undefined) {
       clearTimeout(timer);
+    }
+    if (graceTimer !== undefined) {
+      clearTimeout(graceTimer);
     }
     signal?.removeEventListener('abort', onAbort);
   }

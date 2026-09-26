@@ -7,7 +7,10 @@
  * {@link probeMedia}, the stream listing behind `media.probe`,
  * {@link readSubtitleStream}, the cue read behind `media.readSubtitles`, and
  * {@link readWaveform}, the peaks behind `media.readWaveform` (all roadmap
- * 5.6); `extractStream` and `remux` follow.
+ * 5.6), and {@link executeRun}, THE operation: one ffmpeg invocation over a
+ * {@link RunPlan} — the source, its extra inputs and every output written
+ * in one pass (roadmap 5.12) — with its pure companions `buildRunArgs`,
+ * `formatCommand` and `createProgressParser`.
  *
  * {@link spawnBinary} — the untyped runner underneath — is exported ONLY so
  * `tests/unit/ffmpeg` can drive it with `process.execPath -e "…"` as a fake
@@ -62,5 +65,30 @@ export type {
   ReadSubtitlesResult,
   ReadSubtitleStreamOptions,
 } from './private/read-subtitle-stream';
+export { buildRunArgs } from './private/build-run-args';
+export {
+  CANCEL_GRACE_TIMEOUT,
+  executeRun,
+  RUN_PLUMBING_ARGS,
+} from './private/execute-run';
+export type {
+  ExecuteRunOptions,
+  ExecuteRunResult,
+  RunOutcome,
+} from './private/execute-run';
+export { formatCommand } from './private/format-command';
+export { createProgressParser } from './private/parse-progress';
+export type { ProgressBlock, ProgressParser } from './private/parse-progress';
+export type {
+  AddedStream,
+  EditedOutput,
+  EditedSubtitleCodec,
+  ExtractCodec,
+  ExtractOutput,
+  RunInput,
+  RunOutput,
+  RunPlan,
+  RunSource,
+} from './private/run-plan';
 export { spawnBinary, STDERR_TAIL_LINES } from './private/spawn-binary';
 export type { SpawnBinaryOptions } from './private/spawn-binary';

@@ -668,15 +668,49 @@ subtitle synchronization (global delay, per-line time/duration edits).
        or a `BinaryError` mapped from the runner's kinds (`binary-missing` →
        `missing`, `spawn` → `not-executable`, `exit`/no banner →
        `not-ffmpeg`, `timeout` → `timeout`); a cancellation rethrows; 5 s
-       `PROBE_TIMEOUT`). Operations:
-       `extractStream`, `remux` —
-       `(binaries, input, { signal, onProgress, onLog }) → Promise<Result>`.
+       `PROBE_TIMEOUT`). THE operation (✅ 2026-09-25, runner commit 1 of
+       5.12): `executeRun(binaries, plan, { signal, onProgress, onLog }) →
+Promise<ExecuteRunResult>` over a `RunPlan` (`run-plan.ts` — ONE
+       ffmpeg invocation as data: the `source` with its `duration` for the
+       percentage and its probe-listed `streamCount` for an edited output's
+       added-stream tags, the extra `inputs`, the `outputs` — `extract`
+       (one source stream, `codec` `copy` | `srt`) and `edited` (the source
+       minus `removedStreams` and data streams, plus `addedStreams` with
+       `language`/`title` tags, `subtitleCodec` `copy` | `mov_text` for MP4)
+       — and the `overwrite` consent, `-y` vs `-n`, global as ffmpeg's flag
+       is). Layer B's compiler (5.12) produces the plan; nothing in the
+       function is parameterized by "which job", so the one-function-per-
+       feature rule holds at the level of the output kinds. Result union:
+       `{ outputs: JobOutput[] }` (each output stat-ed after the run) or a
+       `JobError`; an abort throws `cancelled` after the cleanup. Two
+       guards the exit code doesn't give — VERIFIED on ffmpeg 9.0.1: `-n`
+       on an existing output prints "already exists. Exiting." and exits 0,
+       leaving the other outputs unwritten — so the operation refuses an
+       existing output ITSELF when the plan carries no consent
+       (`output-exists`, a new `JobErrorKind`) and, after a zero exit,
+       fails when an output is missing (`exit` with code 0). Partial-output
+       cleanup (5.8) is decided by BEFORE/AFTER snapshots (size + mtime),
+       not by consent: a failed or cancelled run deletes the outputs it
+       created or rewrote (`-y` truncates), and leaves an existing file it
+       never opened — a refused `-n` output, a failure before opening —
+       untouched. An output naming the source or an input THROWS (a plan
+       the compiler must never produce: `-y` would truncate the file being
+       read). Progress: `-progress pipe:1` on stdout, parsed per block;
+       percent = `out_time` over `source.duration` (100 on `progress=end`
+       whatever the last out time — a subtitle track ends before the
+       media), no percent without a duration (indeterminate bar). Log:
+       every stderr line through `onLog`, progress never among them
+       (`-nostats` drops the redraw line). `RUN_PLUMBING_ARGS`
+       (`-hide_banner -nostats -loglevel info -progress pipe:1`) are
+       prepended at spawn and kept OUT of the displayed command.
        `private/` holds the UNTYPED runner (`spawn-binary.ts` ✅:
        `spawnBinary(binary, args, { signal, timeout, onStdout, onStderr })` —
        `spawn` with an args ARRAY, never `exec`/a shell string (file names
        with spaces/`$`, `maxBuffer`, and no streaming); `windowsHide: true`;
-       stdin piped for the graceful `q`, so NO `-nostdin` (the `q` itself
-       arrives with the operations); resolves on exit 0 and otherwise
+       stdin piped for the graceful `q`, so NO `-nostdin` — under the
+       `gracefulStop` option an abort writes `q\n` and only SIGKILLs a child
+       still alive after that grace (`CANCEL_GRACE_TIMEOUT`, 3 s; the
+       queries keep the immediate kill); resolves on exit 0 and otherwise
        rejects an `FfmpegError`; lines through `readline` over utf8-decoded
        streams — multibyte-safe across chunks, splitting on a bare `\r` too,
        which `-stats` uses to redraw — with the stderr tail bounded to
@@ -684,16 +718,27 @@ subtitle synchronization (global delay, per-line time/duration edits).
        `events.once(child, 'close')` would reject on the spawn `error` event
        it needs to classify. Exported from `index.ts` ONLY so
        `tests/unit/ffmpeg` can drive it with a fake binary — the layer's one
-       non-feature export, nothing outside the folder calls it), the pure parsers (`parse-progress.ts` for
-       `-progress pipe:1 -nostats` key=value blocks — `out_time_us`, `total_size`,
-       `speed`, `progress=continue|end`; percent = `out_time` over the source
-       duration — and `parse-probe.ts` for
+       non-feature export, nothing outside the folder calls it), the pure parsers (`parse-progress.ts` ✅:
+       `createProgressParser()` folds `-progress pipe:1` key=value lines
+       into one `ProgressBlock` per `progress=continue|end` line —
+       `outTime` from `out_time_us`, else `out_time_ms` (MICROSECONDS too,
+       misnamed in every ffmpeg), else the `out_time` clock; `totalSize`;
+       `speed` (`N/A` and the negative garbage before the first packet drop
+       to `undefined`) — and `parse-probe.ts` for
        `ffprobe -print_format json -show_format -show_streams`: fraction frame
-       rates like `24000/1001`, tags, dispositions), the pure arg builders
-       (`build-extract-args.ts`,
-       `build-remux-args.ts` — add + remove compile into ONE `-map` list),
-       `format-command.ts` (args → the display string the cards show, NEVER
-       executed) and `ffmpeg-error.ts` ✅ (the typed error the runner throws:
+       rates like `24000/1001`, tags, dispositions), the pure arg builder
+       `build-run-args.ts` ✅ (`buildRunArgs(plan)` → the ESSENTIAL args:
+       the consent flag, `-i` source then the extra inputs, then each
+       output's positional block — an extract is `-map 0:N` + `-c copy` or
+       `-c:s srt` + path; an edited output is `-map 0 -map -0:d`, a `-map
+-0:N` per removal, a `-map k:j` per added stream, `-c copy` (+ `-c:s
+mov_text`), then the added streams' `-metadata:s:<output index>`
+       tags, the index being kept streams + position — all VERIFIED against
+       the real ffmpeg, including that a negative data map on a file without
+       data streams is accepted), `format-command.ts` ✅ (`formatCommand(args)`
+       → `ffmpeg` by NAME + the args, POSIX-quoted only where a space or a
+       shell character needs it — display only, never executed, never
+       shell-parsed) and `ffmpeg-error.ts` ✅ (the typed error the runner throws:
        `kind` ∈ `binary-missing` — spawn `ENOENT` arrives as the child's `error`
        EVENT, not an exit code — | `spawn` (`EACCES`: a non-executable file or
        a directory) | `exit` (non-zero code + stderr tail) | `cancelled` |
@@ -703,18 +748,31 @@ subtitle synchronization (global delay, per-line time/duration edits).
        through a `StringDecoder`/`readline` (chunks split lines AND multibyte
        characters). Cancellation: `child.kill()` is `TerminateProcess` on
        Windows (no signals), so the cross-platform graceful stop is writing
-       `q\n` to stdin with a `SIGKILL` fallback after a timeout; a cancelled run
-       exits non-zero and is classified `cancelled`, never `exit`. Unit-tested
+       `q\n` to stdin with a `SIGKILL` fallback after a timeout; VERIFIED:
+       ffmpeg finishes the trailers and exits 0 after a `q`, so the abort
+       flag decides the outcome — `cancelled`, never `exit`, whatever the
+       code. Unit-tested
        under vitest: the parsers/builders against committed fixture output
        (`tests/fixtures/` — ffprobe JSON of the `tests/assets` files, captured
        `-progress` blocks), the runner against `process.execPath -e "…"` as a
        fake binary that prints, sleeps and exits with a chosen code (✅
        `tests/unit/ffmpeg/`: the runner's every outcome — exit codes and the
        tail, ENOENT/EACCES, timeout, abort, a multibyte character split
-       across two writes, a bare `\r` — and the probe against
+       across two writes, a bare `\r`, the graceful `q` and its kill
+       fallback — and the probe against
        `process.execPath` (`node -version` is a bad option: exit 9 →
        `not-ffmpeg`) plus `#!/bin/sh` fakes from
-       `tests/unit/helpers/fake-binary.ts`, skipped on Windows).
+       `tests/unit/helpers/fake-binary.ts`, skipped on Windows; the progress
+       parser against `tests/fixtures/progress/sample-multitrack.mkv.progress`
+       — ONE real capture of an extraction under `-re`, committed by hand
+       and NOT re-captured by `fixtures:capture`, since speeds and sizes
+       change on every run — and `executeRun` against `createFakeFfmpeg`
+       fakes that echo their args, replay that stream, write whatever
+       argument sits under the output directory and exit as told: done
+       with sizes and percentages, no percentage without a duration, the
+       `-n` refusal before spawning, consent, the stderr-tail excerpt with
+       the partial deleted, an untouched existing file kept, exit 0
+       without the output, and a cooperative fake that waits for the `q`).
      - **`src/main/binaries/` — the binary resolver (stateful, `electron`-free;
        landed 2026-09 with step 4's resolver core).** `createBinaryResolver({
 readPaths, writePaths, probe?, detect? })` → `current()` (awaits the
@@ -917,7 +975,8 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
      enums, job types and event names; `isVideoFileName` rejects a bare
      `.mkv` like `fileExtension` does.
    - 5.4 **Jobs versus runs (decided: one card per change; the service maps
-     jobs to runs).** A JOB is what the user sees and acts on (a card: Run,
+     jobs to runs — REVISED in 5.12, 2026-09-25: runs are first-class
+     snapshots and the extracts on a source join its run).** A JOB is what the user sees and acts on (a card: Run,
      Discard, Retry). A RUN is what has a process, a command line, a log,
      progress, an exit code and a cancel. Extract/export: one job = one run.
      Structural jobs (add/remove stream, later metadata edits and the subtitle
@@ -1282,10 +1341,12 @@ pipe:1` — ffmpeg converts whatever TEXT codec the track has (`subrip`,
      dev-only entry; (5) ✅ the 4.3 path
      settings (5.10) — landed as step 4's resolver core, with
      `probeBinaryVersion` and the spawn runner as layer A's first pieces; (6) the rest of layer A — `probeMedia` + `parse-probe.ts` +
-     `tests/fixtures/ffprobe` ✅ (5.6's first slice, 2026-09-25); the cue
-     reads and the operations still to come — with its
-     unit tests + `tests/fixtures`, wired into B (progress, completion, the
-     planning check, the drain); (7) e2e against real jobs on the
+     `tests/fixtures/ffprobe` ✅ (5.6's first slice, 2026-09-25), the cue
+     reads ✅, the waveform ✅, and the operation ✅ (`executeRun` over a
+     `RunPlan`, 2026-09-25 — runner commit 1 of 5.12) — with its unit
+     tests + `tests/fixtures`; its wiring into B (the compiler, progress,
+     completion, the drain) follows 5.12's commit order, the planning check
+     after that; (7) e2e against real jobs on the
      `tests/assets` fixtures, skipping the ffmpeg-dependent specs when no
      binary is configured on the machine (ffmpeg is not an app dependency).
      Already in that spirit: `tests/e2e/ffmpeg.spec.ts` asserts only what
@@ -1297,9 +1358,113 @@ found` rows) and drives `setPaths` with paths that are missing/not
      (`no background jobs`, `1 job pending` in `app.spec.ts`) presuppose a
      resolvable ffmpeg, because without one the status bar shows the
      warning instead; they join this skip rule when the real-jobs specs do.
+   - 5.12 **Runs as the unit, jobs inside them — the compiler and the merge
+     rules (DECIDED 2026-09-25; lands in three commits, in order).** ffmpeg
+     takes any number of inputs and outputs in ONE invocation, each output
+     with its own `-map` list and codec options, so everything that reads
+     the same source can be one pass — the structural changes AND the
+     extracts (extracting the very track being removed included); decoding,
+     when any, happens once per input stream. Hence:
+     - **The model.** A RUN is a first-class snapshot (`Run`: id, source,
+       job ids, lifecycle `planned | queued | running | done | failed`,
+       command, progress, error, elapsed, a bounded log tail) and a JOB
+       keeps identity, type, input, status and result — exactly 5.4's own
+       definition of a run, now typed. The mirror gains `runChanged`/
+       `runRemoved` next to the job events and `jobs.runs` next to
+       `jobs.list`.
+     - **The compiler** (layer B, pure): pending jobs → one `RunPlan` per
+       group, one output per distinct output path (structural jobs and the
+       subtitle Save share the edited output; each extract is its own).
+       Rules, in order: (1) jobs sharing an OUTPUT always share a run;
+       (2) jobs sharing only a SOURCE share a run by default; (3) an output
+       flagged as isolating (re-encodes, when they exist) never shares a
+       run with other outputs — a slow encode must not hold a quick sidecar
+       extract; (4) different sources are different runs (parallelism
+       across sources stays deferred). Main recompiles on every change and
+       emits the PLANNED runs as snapshots — the Jobs screen previews the
+       grouping with the real command, from the same code that executes;
+       planned ids stay stable as jobs join or leave a group (a new group
+       inherits the id of the old one it overlaps most) and carry through
+       queued/running/done.
+     - **Actions.** "Run now" on a planned group admits the whole group.
+       "Run only this" on a card appears only when its group has outputs
+       beyond the card's own: it splits the job into its own planned run
+       and admits it (a structural card still carries its output's
+       siblings — rule 1 is forced). A cancelled run returns its jobs to
+       pending and the compiler merges them back. Run all admits every
+       planned run, oldest first.
+     - **Jobs screen.** One group per run: header (source, command, status,
+       progress bar, group actions Run now / Cancel / Retry / Dismiss), the
+       job cards inside (per-type body; Run only this / Discard / Show in
+       folder / Open in editor), the group's collapsible log at the bottom.
+       The card factory stays for the bodies.
+     - **What merging costs, accepted:** failure is all-or-nothing (one
+       unopenable output aborts the invocation at init; a disk-full mid-run
+       kills every output — every job in the run fails with the same error,
+       the cleanup removes what the run touched); consent is global (`-y`
+       iff some output carries consent, else `-n` — sound only because the
+       planning check guarantees no unconsented existing output at spawn,
+       and layer A refuses one regardless); all outputs finish together;
+       the edited output keeps the source container, so an MP4 gets
+       `-c:s mov_text` while Matroska copies.
+     - **Commits:** (1) ✅ layer A primitives — `RunPlan`, the progress
+       parser, `buildRunArgs`, `formatCommand`, the runner's `gracefulStop`,
+       `executeRun`, fixtures and tests (2026-09-25); (2) runs and the
+       compiler with NO process yet — the `Run` type and events, the
+       compiler with stable planned ids, "Run only this", the manager's
+       run-centric API, the mirror, the grouped Jobs screen, stories and
+       e2e adjustments; admitted runs stay placeholders as today, but every
+       group already shows its real command; (3) execution wiring — the
+       registry (one `AbortController` per run), progress fan-out coalesced
+       to a few updates a second, completion, cancel → abort, the 5.8
+       drain, adapter validation, the real-jobs e2e on the multitrack asset
+       under item (7)'s skip rule; the mock seeds go here (a spawned run on
+       the demo path would fail instantly and break the seeded flows). The
+       planning check and the consent dialog (5.5) stay deferred, safely:
+       layer A's `output-exists` refusal makes an existing output a clean
+       failure, never a hang.
 6. ⏳ Implement real actions. The "Save into the edited stream" job (see "Known
    TODOs") lands here as a structural job of its source's run; it produces a NEW
    file until the deferred replace-the-source improvement exists.
+7. ⏳ **Logs (DECIDED 2026-09-25; three commits after — or interleaved with —
+   5.12's, a separate scope).** Two producers, one capture point each, sinks
+   attached from outside:
+   - **Session log.** A logger in a new leaf folder `src/main/logs`
+     (`electron`-free, below layer A in the dependency order, importable by
+     every main module). Entries are structured: index, time, level
+     (`error | warn | info | debug`), category (`app` | `run`), an optional
+     run id, the message. A `logLevel` setting (Settings → Advanced) filters
+     at capture. Sinks, attached by the adapter: the file
+     `<userData>/logs/<launch date and time>.txt` (opened at launch, appended
+     per entry, swept to the last N launches at startup; dashes, not colons
+     — Windows), the Logs screen (a new nav entry hydrated by `logs.list`
+     and kept live by an INDEX-KEYED append event, subscribed only while
+     mounted — a deliberate, stated exception to 5.2's full-snapshot rule:
+     an index-keyed append is idempotent and order-tolerant too), and the
+     dev console in non-packaged runs. Main's current `console` calls
+     become logger calls as they are met, not in a sweep.
+   - **Run log.** Per run, in the manager: a bounded ring buffer of entries
+     fed by `executeRun`'s `onLog`, with the command as header and the exit
+     as footer. Progress never enters it (stdout is the progress pipe,
+     parsed into the coalesced run snapshot; `-nostats` keeps ffmpeg's
+     redraw line off stderr), so its size is roughly independent of the
+     media's duration — ffmpeg collapses repeated messages by default, the
+     ring caps the rest. The group's log section on the Jobs screen shows
+     its tail.
+   - **The bridge.** ffmpeg runs with the `level` flag (`-loglevel
+level+info`, `verbose` when the setting is `debug`), which prefixes
+     every line with its own level (`[info] `, `[warning] `, …), so each
+     run entry is classified and stripped. The run log keeps everything
+     ffmpeg printed for the group's section; the session logger receives
+     the same lines through the setting's filter, tagged with the run — at
+     the default `warn`, the group shows the details and the file holds
+     warnings and errors.
+   - **Commits:** (4) the session logger and the file sink — folder,
+     levels, the setting, the file, the sweep, the dev console; (5) the run
+     log capture — ring buffer, header and footer, the level prefixes, the
+     group's log tail, the bridge (depends on 5.12's commit 3); (6) the
+     Logs screen — the namespace, hydration and the append event, the
+     screen with level and category filters, a "Show logs folder" button.
 
 ## Stack
 
@@ -1422,9 +1587,12 @@ src/
               adapter and the resolver read through it). Beneath them, three
               `electron`-free folders (eslint-enforced; roadmap 5.1 and 4):
               ffmpeg/ = the typed ffmpeg/ffprobe library (one exported
-              function per app feature — `probeBinaryVersion` today;
-              private/ = the untyped spawn runner, the error type, parsers,
-              arg builders), binaries/ = the binary resolver (which
+              function per app feature — the queries `probeBinaryVersion`,
+              `probeMedia`, `readSubtitleStream`, `readWaveform`, and THE
+              operation `executeRun` over a `RunPlan`; private/ = the
+              untyped spawn runner, the error type, the parsers, the
+              run-plan type, the arg builder and the command formatter),
+              binaries/ = the binary resolver (which
               ffmpeg/ffprobe to spawn: configured path or system detection,
               probed; settings access injected), jobs/ = the job service
               (roadmap 5.1 B: job list, transitions, the 5.4 grouping, serial
@@ -1514,19 +1682,22 @@ tests/
   unit/       vitest — pure logic (bridge mapping, settings guards, formatters,
               file-path helpers, the media URL and byte-range parsers; jobs/ =
               the job manager; ffmpeg/ = the spawn runner against
-              `process.execPath -e` as a fake binary + the version probe;
-              binaries/ = the resolver and system detection over fakes;
-              helpers/ = shared test seams, e.g. fake-binary.ts, which writes
-              `#!/bin/sh` stand-ins for ffmpeg (POSIX-only, those tests skip
-              on Windows); later the ffmpeg parsers/arg builders against
-              tests/fixtures)
+              `process.execPath -e` as a fake binary, the version probe,
+              the queries and the run operation, the parsers and the arg
+              builder against tests/fixtures; binaries/ = the resolver and
+              system detection over fakes; helpers/ = shared test seams,
+              e.g. fake-binary.ts, which writes `#!/bin/sh` stand-ins for
+              ffmpeg — `createFakeFfmpeg` replays a progress stream and
+              writes the outputs it finds among its arguments — POSIX-only,
+              those tests skip on Windows)
   fixtures/   Captured tool output committed for the unit tests, written
               byte-identical by `npm run fixtures:capture` (prettier-ignored):
               ffprobe/ = the ffprobe JSON of every tests/assets media file,
               plus handcrafted cases (bitmap subtitles, a font, a data
               stream); srt/ = the SRT ffmpeg writes for each text subtitle
-              track of those assets; `-progress` blocks arrive with the
-              operations
+              track of those assets; progress/ = ONE `-progress pipe:1`
+              stream of a real extraction, captured by hand and never
+              re-captured (its speeds and sizes differ on every run)
   e2e/        Playwright Electron — drives the built app in out/; every launch
               gets an isolated user-data dir (launch.ts) since settings persist
               on disk; drops carry real-path Files (drop.ts) and the native OS
@@ -2168,7 +2339,8 @@ type-specific, e.g. Show in folder, Open in editor · failed: Retry + error exce
   extension must follow the codec — `-c copy` keeps `ass`/`webvtt` as
   `.ass`/`.vtt`, and bitmap streams become `.sup` (PGS) or `.idx`+`.sub`
   / an `.mks` (VobSub) — and the copy-versus-convert choice is the extract
-  command's. Until then the row's Extract button is DISABLED for bitmap
+  command's: the run plan's `ExtractCodec` (`copy` | `srt`, 5.12 commit 1)
+  is where it lands. Until then the row's Extract button is DISABLED for bitmap
   subtitles (tooltip: "Bitmap subtitles can't be extracted yet"), the
   `extractStream` action refuses them too, and the follow-up re-enables
   the button with the right extension.
