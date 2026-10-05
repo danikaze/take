@@ -7,6 +7,7 @@ export { formatFrameRate } from './private/format-frame-rate';
 export { formatIsoDate } from './private/format-iso-date';
 export { formatJobDuration } from './private/format-job-duration';
 export { formatJobsStatus } from './private/format-jobs-status';
+export { formatLogTime, formatLogTimestamp } from './private/format-log-time';
 export { formatMediaDuration } from './private/format-media-duration';
 export { formatResolution } from './private/format-resolution';
 export { formatSampleRate } from './private/format-sample-rate';

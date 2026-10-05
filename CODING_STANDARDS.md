@@ -200,6 +200,42 @@ with its own quote marks, an empty string, …) — quote characters in prose
 are ambiguous both visually and typographically (straight vs curly), and
 don't distinguish "this is literal data" from ordinary emphasis.
 
+## Logging
+
+### Log through the app's `log`, never `console`
+
+App code logs through the application logger: `log` from `@main/logs` in the
+main process, `log` from `@renderer/state/logs` in the renderer (state code and
+screens — `shared/` and `ui/` components are props-only and never log). Both
+are called like `console`: `log.error('Could not write the file:', error)`.
+`no-console` is an eslint error under `src/`.
+
+```ts
+// Bad
+console.error('System detection of ffmpeg failed:', error);
+
+// Good
+log.error('System detection of ffmpeg failed:', error);
+```
+
+Why: the logger's transports decide where an entry goes — the log file (at the
+level the user picked), the dev console, and the Logs screen, which a user can
+read and a bug report can quote. A `console` call reaches none of them in a
+packaged build.
+
+Pick the level by what the entry means, not by how loud it should be:
+
+- `error` — something failed (a run, a write, an uncaught exception).
+- `warn` — something is off but the app carried on (a healed setting, a binary
+  that didn't resolve, a file that couldn't be opened).
+- `info` — a notable step of the app's life (a run finished, a file opened, a
+  setting that changes behavior changed).
+- `debug` — detail for diagnosing (the command a run spawns, a job staged).
+
+Pass an `Error` as its own argument (`log.error('Saving failed:', error)`), not
+interpolated into the string: the logger prints its stack and cause. A run's
+ffmpeg output is NOT application log — it stays on the run (`Run.log`).
+
 ## Comments / TSDoc
 
 Every exported function, React component, hook, and utility carries a TSDoc block

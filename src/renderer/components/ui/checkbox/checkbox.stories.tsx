@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
+
+import { InfoIcon } from '@renderer/components/ui/icons';
 
 import { Checkbox } from './index';
 
@@ -12,7 +14,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const InteractiveCheckbox: FC<{ label?: string }> = ({ label }) => {
+const InteractiveCheckbox: FC<{ label?: ReactNode }> = ({ label }) => {
   const [checked, setChecked] = useState(true);
   return <Checkbox checked={checked} onChange={setChecked} label={label} />;
 };
@@ -20,6 +22,20 @@ const InteractiveCheckbox: FC<{ label?: string }> = ({ label }) => {
 export const WithLabel: Story = {
   args: { checked: true, onChange: () => undefined, label: 'Follow playback' },
   render: () => <InteractiveCheckbox label="Follow playback" />,
+};
+
+export const WithIconLabel: Story = {
+  args: {
+    checked: true,
+    onChange: () => undefined,
+    label: (
+      <>
+        <InfoIcon size={14} className="text-accent" />
+        Info <span className="text-ink-soft">12</span>
+      </>
+    ),
+  },
+  render: (args) => <InteractiveCheckbox label={args.label} />,
 };
 
 export const Bare: Story = {

@@ -1,5 +1,6 @@
 import { stat, unlink } from 'node:fs/promises';
 
+import { log } from '@main/logs';
 import type { BinaryPaths } from '@shared/api';
 import type { JobOutput, RunError, RunProgress } from '@shared/jobs';
 import type { Milliseconds } from '@shared/types';
@@ -109,7 +110,16 @@ async function removeTouchedOutputs(
         after.size === snapshot.size &&
         after.mtimeMs === snapshot.mtimeMs;
       if (untouched) return;
-      await unlink(snapshot.path).catch(() => undefined);
+      try {
+        await unlink(snapshot.path);
+        log.info(`Deleted the partial output ${snapshot.path}`);
+      } catch (error) {
+        // The run's junk stays next to the source: the user has to know.
+        log.warn(
+          `Could not delete the partial output ${snapshot.path}:`,
+          error
+        );
+      }
     })
   );
 }

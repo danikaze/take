@@ -3,6 +3,7 @@ import type { DragEvent, FC } from 'react';
 
 import { Code } from '@renderer/components/ui/code';
 import { useDialog } from '@renderer/components/ui/dialog';
+import { log } from '@renderer/state/logs';
 import { isVideoFileName } from '@shared/utils/video-file';
 
 /** The drag-and-drop handlers {@link useFileDrop} returns — spread onto the target element. */
@@ -103,9 +104,15 @@ export function useFileDrop(onOpen: (file: File) => void): UseFileDropResult {
     event.preventDefault();
     dragDepth.current = 0;
     setIsDragOver(false);
-    const file = event.dataTransfer.files[0];
+    const { files } = event.dataTransfer;
+    const file = files[0];
     if (!file) return;
+    if (files.length > 1) {
+      log.debug(`${files.length} files dropped: only ${file.name} is used`);
+    }
     if (!isVideoFileName(file.name)) {
+      // Expected, and the user is told: a note, not a malfunction.
+      log.info(`Rejected the dropped ${file.name}: not a supported video file`);
       setRejectedName(file.name);
       show();
       return;

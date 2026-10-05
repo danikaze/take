@@ -7,15 +7,21 @@ import {
 } from '@renderer/components/shared/settings-group';
 import { Button } from '@renderer/components/ui/button';
 import { Code } from '@renderer/components/ui/code';
+import { Select } from '@renderer/components/ui/select';
+import type { SelectOption } from '@renderer/components/ui/select';
 import { Spinner } from '@renderer/components/ui/spinner';
 import { Tag } from '@renderer/components/ui/tag';
+import { TooltipIcon } from '@renderer/components/ui/tooltip-icon';
 import { useFfmpegActions, useFfmpegStatus } from '@renderer/state/ffmpeg';
+import { log } from '@renderer/state/logs';
+import { useSetting } from '@renderer/state/settings';
 import type {
   BinaryErrorKind,
   BinaryName,
   BinarySource,
   BinaryStatus,
 } from '@shared/api';
+import type { LogThreshold } from '@shared/logs';
 
 import { rowMatches } from './settings-section';
 import type { SettingsSectionProps } from './settings-section';
@@ -28,6 +34,21 @@ const FFPROBE_ROW = 'ffprobe version path system install configured not found';
 
 /** Displayed text of the detection row. */
 const DETECT_ROW = 'System install Detect again looks for an installed copy';
+
+/** The log-file level select's entries, quietest first. */
+const FILE_LOG_LEVEL_OPTIONS: SelectOption<LogThreshold>[] = [
+  { value: 'off', label: 'Off' },
+  { value: 'error', label: 'Errors' },
+  { value: 'warn', label: 'Warnings and errors' },
+  { value: 'info', label: 'Info and above' },
+  { value: 'debug', label: 'Everything (debug)' },
+];
+
+/** Displayed text of the log-file level row (label + its options). */
+const FILE_LOG_LEVEL_ROW = [
+  'Log file',
+  ...FILE_LOG_LEVEL_OPTIONS.map(({ label }) => label),
+].join(' ');
 
 /** The source tag's copy per {@link BinarySource}. */
 const SOURCE_LABELS: Record<BinarySource, string> = {
@@ -92,8 +113,10 @@ const BinaryStatusRow: FC<BinaryStatusRowProps> = ({ name, status }) => {
  * The Advanced settings group: the resolved `ffmpeg`/`ffprobe` binaries
  * (roadmap step 4) — per binary, the version main probed, its source and
  * path, or the probe's failure — and "Detect again", which looks for a
- * system install once more and re-resolves. Choosing a path by hand, and
- * the managed download, join this section with roadmap 4.1 b/c.
+ * system install once more and re-resolves; then what the log file
+ * records (roadmap 7 — main's file transport follows it live). Choosing a
+ * path by hand, and the managed download, join this section with roadmap
+ * 4.1 b/c.
  *
  * @param props - {@link SettingsSectionProps}.
  * @returns The rendered group.
@@ -102,13 +125,14 @@ export const SettingsAdvanced: FC<SettingsSectionProps> = ({ query }) => {
   const status = useFfmpegStatus();
   const { detectSystemBinaries } = useFfmpegActions();
   const [detecting, setDetecting] = useState(false);
+  const [fileLogLevel, setFileLogLevel] = useSetting('fileLogLevel');
 
   const detectAgain = async (): Promise<void> => {
     setDetecting(true);
     try {
       await detectSystemBinaries();
     } catch (error) {
-      console.error('System detection of ffmpeg failed:', error);
+      log.error('System detection of ffmpeg failed:', error);
     } finally {
       setDetecting(false);
     }
@@ -136,6 +160,26 @@ export const SettingsAdvanced: FC<SettingsSectionProps> = ({ query }) => {
           </Button>
         </SettingsRow>
       )}
+      {rowMatches(query, ADVANCED_SECTION, FILE_LOG_LEVEL_ROW) && (
+        <SettingsRow
+          label={
+            <>
+              Log file{' '}
+              <TooltipIcon align="start">
+                What the app writes to its log file — the Logs screen always
+                shows every entry, whatever this says
+              </TooltipIcon>
+            </>
+          }
+        >
+          <Select
+            size="sm"
+            options={FILE_LOG_LEVEL_OPTIONS}
+            value={fileLogLevel}
+            onChange={setFileLogLevel}
+          />
+        </SettingsRow>
+      )}
     </SettingsGroup>
   );
 };
@@ -144,7 +188,7 @@ export const SettingsAdvanced: FC<SettingsSectionProps> = ({ query }) => {
 export const ADVANCED_SECTION = {
   id: 'advanced',
   label: 'Advanced',
-  rows: [FFMPEG_ROW, FFPROBE_ROW, DETECT_ROW],
+  rows: [FFMPEG_ROW, FFPROBE_ROW, DETECT_ROW, FILE_LOG_LEVEL_ROW],
   alsoMatches: [
     'binary',
     'binaries',
@@ -153,6 +197,10 @@ export const ADVANCED_SECTION = {
     'homebrew',
     'detect',
     'executable',
+    'logs',
+    'logging',
+    'verbosity',
+    'debug',
   ],
   View: SettingsAdvanced,
 } as const;

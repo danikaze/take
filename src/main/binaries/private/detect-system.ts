@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { isFfmpegError, probeBinaryVersion, spawnBinary } from '@main/ffmpeg';
 import type { BinaryVersionResult } from '@main/ffmpeg';
+import { log } from '@main/logs';
 import { BINARY_NAMES, isBinaryName } from '@shared/api';
 import type { BinaryName, DetectedBinary, SystemDetection } from '@shared/api';
 import type { Milliseconds } from '@shared/types';
@@ -138,7 +139,21 @@ async function lookupPaths(
     if (!isFfmpegError(error) || error.kind === 'cancelled') {
       throw error;
     }
-    if (error.kind !== 'exit') return [];
+    if (error.kind === 'timeout') {
+      // A slow login profile delays every detection by the whole timeout.
+      log.warn(
+        `Looking the binaries up with ${command} timed out:`,
+        error.message
+      );
+      return [];
+    }
+    if (error.kind !== 'exit') {
+      log.debug(
+        `Looking the binaries up with ${command} failed:`,
+        error.message
+      );
+      return [];
+    }
   }
   return parseShellLookup(lines.join('\n'));
 }
@@ -174,7 +189,15 @@ async function probeCandidates(
   const detected: DetectedBinary[] = [];
   results.forEach((result, index) => {
     const candidate = candidates[index];
-    if (!result.ok || result.value.name !== name || candidate === undefined) {
+    if (candidate === undefined) return;
+    if (!result.ok) {
+      log.debug(
+        `Detection skipped ${candidate}: its probe failed (${result.error.kind})`
+      );
+      return;
+    }
+    if (result.value.name !== name) {
+      log.debug(`Detection skipped ${candidate}: it is ${result.value.name}`);
       return;
     }
     detected.push({ path: candidate, version: result.value.version });
@@ -251,5 +274,19 @@ export async function detectSystem(
       probeCandidates(name, candidates[name], probe, signal)
     )
   );
-  return { ffmpeg: ffmpeg ?? [], ffprobe: ffprobe ?? [] };
+  const found: SystemDetection = {
+    ffmpeg: ffmpeg ?? [],
+    ffprobe: ffprobe ?? [],
+  };
+  for (const name of BINARY_NAMES) {
+    const binaries = found[name]
+      .map((binary) => `${binary.path} (${binary.version})`)
+      .join(', ');
+    log.debug(
+      binaries === ''
+        ? `Detection found no ${name}`
+        : `Detection found ${name}: ${binaries}`
+    );
+  }
+  return found;
 }

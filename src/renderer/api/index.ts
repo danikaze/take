@@ -35,6 +35,7 @@ export {
   runJobAlone,
   startRun,
 } from './private/jobs';
+export { listLogEntries, showLogsFolder, writeLogEntry } from './private/logs';
 export {
   closeMediaFile,
   openMediaFile,

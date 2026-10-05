@@ -2,7 +2,7 @@
  * Single source of truth for the renderer-callable application API.
  *
  * The API is organized in **namespaces** (`app`, `settings`, `jobs`, `media`,
- * `dialogs`, `ffmpeg`, …): the renderer calls
+ * `dialogs`, `ffmpeg`, `logs`, …): the renderer calls
  * `window.appApi.<namespace>.<method>(…)`, and main pushes notifications the
  * renderer receives through `window.appApi.events.on('<namespace>.<event>', …)`
  * — one IPC channel per method AND per event, under one naming rule
@@ -27,6 +27,8 @@ import { FFMPEG_EVENT_NAMES, FFMPEG_METHOD_NAMES } from './ffmpeg';
 import type { FfmpegApiEvents, FfmpegApiNamespace } from './ffmpeg';
 import { JOBS_EVENT_NAMES, JOBS_METHOD_NAMES } from './jobs';
 import type { JobsApiEvents, JobsApiNamespace } from './jobs';
+import { LOGS_EVENT_NAMES, LOGS_METHOD_NAMES } from './logs';
+import type { LogsApiEvents, LogsApiNamespace } from './logs';
 import { MEDIA_METHOD_NAMES } from './media';
 import type { MediaApiNamespace } from './media';
 import { SETTINGS_METHOD_NAMES } from './settings';
@@ -38,6 +40,7 @@ export * from './app-files';
 export * from './dialogs';
 export * from './ffmpeg';
 export * from './jobs';
+export * from './logs';
 export * from './media';
 export * from './settings';
 
@@ -58,6 +61,8 @@ export type AppApi = {
   dialogs: DialogsApiNamespace;
   /** The ffmpeg/ffprobe binary resolution (`src/main/binaries`). */
   ffmpeg: FfmpegApiNamespace;
+  /** The application log (`src/main/logs`). */
+  logs: LogsApiNamespace;
 };
 
 /** A namespace of the application API. */
@@ -74,6 +79,7 @@ export const API_METHOD_NAMES = {
   media: MEDIA_METHOD_NAMES,
   dialogs: DIALOGS_METHOD_NAMES,
   ffmpeg: FFMPEG_METHOD_NAMES,
+  logs: LOGS_METHOD_NAMES,
 } as const satisfies {
   readonly [N in ApiNamespaceName]: readonly (keyof AppApi[N] & string)[];
 };
@@ -103,7 +109,7 @@ export const ALL_API_METHODS_LISTED: AssertAllMethodsListed = true;
  * from each namespace's `<Namespace>ApiEvents`. Payloads are FULL snapshots,
  * never deltas (see roadmap 5.2 in AGENTS.md).
  */
-export type AppApiEvents = JobsApiEvents & FfmpegApiEvents;
+export type AppApiEvents = JobsApiEvents & FfmpegApiEvents & LogsApiEvents;
 
 /** A push event's name (`<namespace>.<event>`). */
 export type ApiEventName = keyof AppApiEvents;
@@ -115,6 +121,7 @@ export type ApiEventName = keyof AppApiEvents;
 export const API_EVENT_NAMES = [
   ...JOBS_EVENT_NAMES,
   ...FFMPEG_EVENT_NAMES,
+  ...LOGS_EVENT_NAMES,
 ] as const satisfies readonly ApiEventName[];
 
 /** Compile-time guard: every `AppApiEvents` key must be in `API_EVENT_NAMES`. */

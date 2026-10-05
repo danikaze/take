@@ -35,15 +35,15 @@ const noStorybook = {
   message: 'Storybook imports belong only in *.stories.tsx files.',
 };
 
-// Main's electron-free layers (roadmap 5.1 and 4): the job manager, the
-// binary resolver and the ffmpeg library hold the logic worth unit-testing,
-// and vitest can only load them while nothing in them imports Electron. The
-// IPC adapters (src/main/api) are the one place main touches `electron` on
-// their behalf.
+// Main's electron-free layers (roadmap 5.1, 4 and 7): the job manager, the
+// binary resolver, the ffmpeg library and the logger hold the logic worth
+// unit-testing, and vitest can only load them while nothing in them imports
+// Electron. The IPC adapters (src/main/api) are the one place main touches
+// `electron` on their behalf.
 const noElectron = {
   group: ['electron', 'electron/*', '@electron/*'],
   message:
-    'src/main/jobs, src/main/binaries and src/main/ffmpeg must stay electron-free (unit-testable); wire Electron in src/main/api instead.',
+    'src/main/jobs, src/main/binaries, src/main/ffmpeg and src/main/logs must stay electron-free (unit-testable); wire Electron in src/main/api instead.',
 };
 
 // Keeps IDE auto-imports from dragging Playwright into app or unit-test code.
@@ -137,8 +137,25 @@ export default tseslint.config(
     rules: restrictedImports(noHeadlessUi, noPlaywright),
   },
   {
+    // App code logs through the application logger (`log` from
+    // src/main/logs, or src/renderer/state/logs in the renderer), never
+    // straight to the console: the logger's transports decide where an
+    // entry goes (file, dev console, the Logs screen). Only the console
+    // transports themselves touch `console`: main's is its own file,
+    // exempted here; the renderer's echo (state/logs.ts) is two lines,
+    // each disabled inline with its reason.
+    files: ['src/**'],
+    ignores: ['src/main/logs/private/console-transport.ts'],
+    rules: { 'no-console': 'error' },
+  },
+  {
     // Main's electron-free layers — see noElectron.
-    files: ['src/main/jobs/**', 'src/main/binaries/**', 'src/main/ffmpeg/**'],
+    files: [
+      'src/main/jobs/**',
+      'src/main/binaries/**',
+      'src/main/ffmpeg/**',
+      'src/main/logs/**',
+    ],
     rules: restrictedImports(
       noHeadlessUi,
       noStorybook,

@@ -11,6 +11,7 @@ import type {
   ExecuteRunResult,
   RunPlan,
 } from '@main/ffmpeg';
+import { log } from '@main/logs';
 import type { BinaryPaths } from '@shared/api';
 import { ACTIVE_JOB_STATUSES, runOnlyGroup } from '@shared/jobs';
 import type {
@@ -27,6 +28,7 @@ import type {
 import type { Milliseconds, Seconds } from '@shared/types';
 import { createEmitter } from '@shared/utils/emitter';
 import type { Unsubscribe } from '@shared/utils/emitter';
+import { formatJobDuration } from '@shared/utils/format';
 
 import { compileRuns } from './compile-runs';
 import { defaultOutputPath } from './output-path';
@@ -586,6 +588,15 @@ export function createJobManager(options: JobManagerOptions): JobManager {
   ): void {
     if (!isLive(attempt)) return;
     const elapsed: Seconds = (now() - startedAt) / 1000;
+    if (patch.error) {
+      log.error(
+        `Run ${attempt.runId} failed after ${formatJobDuration(elapsed)} (${patch.error.kind}): ${patch.error.excerpt}`
+      );
+    } else {
+      log.info(
+        `Run ${attempt.runId} finished in ${formatJobDuration(elapsed)}`
+      );
+    }
     updateRun(attempt.runId, { ...patch, status, elapsed });
     patchRunJobs(attempt.runId, jobPatch);
     promote();
@@ -622,7 +633,9 @@ export function createJobManager(options: JobManagerOptions): JobManager {
       fail({ kind: 'exit', excerpt: errorMessage(error) });
       return;
     }
-    patchAttemptRun(attempt, { command: formatCommand(args) });
+    const command = formatCommand(args);
+    patchAttemptRun(attempt, { command });
+    log.debug(`Run ${runId} starting (${paths.ffmpeg}): ${command}`);
 
     const updates = createRunUpdates((patch) =>
       patchAttemptRun(attempt, patch)
@@ -672,7 +685,7 @@ export function createJobManager(options: JobManagerOptions): JobManager {
     attempts.add(attempt);
     attempt.settled = executeAttempt(attempt)
       .catch((error: unknown) => {
-        console.error(`Run ${runId} crashed:`, error);
+        log.error(`Run ${runId} crashed:`, error);
       })
       .finally(() => {
         attempts.delete(attempt);
@@ -687,7 +700,10 @@ export function createJobManager(options: JobManagerOptions): JobManager {
     const run = findRun(runId);
     if (!run || run.status !== 'planned') return;
     const queued = hasRunning();
-    if (queued) queuedRunOrder.push(runId);
+    if (queued) {
+      queuedRunOrder.push(runId);
+      log.debug(`Run ${runId} queued: another run is executing`);
+    }
     const status = queued ? 'queued' : 'running';
     updateRun(runId, { status });
     patchRunJobs(runId, { status, result: undefined });
@@ -770,6 +786,9 @@ export function createJobManager(options: JobManagerOptions): JobManager {
         runId: '',
       };
       jobs = [...jobs, job as Job];
+      log.debug(
+        `Staged ${type} job ${job.id}: ${spec.source.path} → ${input.outputPath}`
+      );
       replan();
       return (findJob(job.id) ?? job) as JobOf<typeof type>;
     },
@@ -782,6 +801,7 @@ export function createJobManager(options: JobManagerOptions): JobManager {
         return;
       }
       if (run.status !== 'failed') return;
+      log.debug(`Retrying run ${runId}`);
       const memberIds = run.jobIds;
       updateRun(runId, {
         status: 'planned',
@@ -813,6 +833,9 @@ export function createJobManager(options: JobManagerOptions): JobManager {
         return;
       }
       const id = newId();
+      log.debug(
+        `Job ${jobId} runs alone: ${group.length} job(s) split from run ${run.id} into run ${id}`
+      );
       const groupIds = new Set(group.map((member) => member.id));
       const queued = hasRunning();
       if (queued) queuedRunOrder.push(id);
@@ -856,6 +879,7 @@ export function createJobManager(options: JobManagerOptions): JobManager {
         attempt.controller.abort();
         currentAttempts.delete(runId);
       }
+      log.info(`Run ${runId} cancelled (it was ${run.status})`);
       updateRun(runId, {
         status: 'planned',
         command: undefined,
@@ -876,6 +900,7 @@ export function createJobManager(options: JobManagerOptions): JobManager {
       }
       const runId = findJob(jobId)?.runId ?? job.runId;
       removeJob(jobId);
+      log.debug(`Discarded ${job.type} job ${jobId}`);
       const owner = findRun(runId);
       if (owner) {
         const remaining = runMembers(runId);
@@ -893,6 +918,9 @@ export function createJobManager(options: JobManagerOptions): JobManager {
       if (!run || (run.status !== 'done' && run.status !== 'failed')) return;
       for (const jobId of run.jobIds) removeJob(jobId);
       removeRun(runId);
+      log.debug(
+        `Dismissed ${run.status} run ${runId} with ${run.jobIds.length} job(s)`
+      );
     },
 
     dismissDone() {

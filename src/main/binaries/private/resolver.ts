@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 
 import { probeBinaryVersion } from '@main/ffmpeg';
 import type { BinaryVersionResult } from '@main/ffmpeg';
+import { log } from '@main/logs';
 import { BINARY_NAMES } from '@shared/api';
 import type {
   BinaryError,
@@ -189,7 +190,7 @@ export function createBinaryResolver(
       detection ??
       (needsDetection
         ? await detect().catch((error: unknown) => {
-            console.error('System detection of ffmpeg failed:', error);
+            log.error('System detection of ffmpeg failed:', error);
             return undefined;
           })
         : undefined);

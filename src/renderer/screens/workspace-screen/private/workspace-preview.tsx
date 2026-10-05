@@ -4,6 +4,7 @@ import type { FC } from 'react';
 import { PanelVideo } from '@renderer/components/shared/panel-video';
 import { Code } from '@renderer/components/ui/code';
 import { useDialog } from '@renderer/components/ui/dialog';
+import { log } from '@renderer/state/logs';
 import { useSubtitleOverlayCues } from '@renderer/state/subtitle-editing';
 import { useLoadedMedia, usePlayback } from '@renderer/state/workspace';
 import type { LoadedMedia } from '@renderer/state/workspace';
@@ -123,7 +124,14 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
     }
     if (playing) {
       if (video.paused) {
-        video.play().catch(() => undefined);
+        video.play().catch((error: unknown) => {
+          // A pause or seek interrupting the start is routine; anything
+          // else means the clock runs while the picture stands still.
+          if (error instanceof DOMException && error.name === 'AbortError') {
+            return;
+          }
+          log.warn(`The preview could not start playing ${video.src}:`, error);
+        });
       }
     } else if (!video.paused) {
       video.pause();
@@ -174,6 +182,39 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
     applyAudioTrack();
   }, [applyAudioTrack]);
 
+  /**
+   * Logs what the element made of a real file once its metadata loaded —
+   * and warns when its audio track list doesn't match the probe's audio
+   * streams: the selection maps by position, so a mismatch plays the wrong
+   * track (or none switches at all without the Blink feature).
+   */
+  const logLoadedMetadata = (video: VideoWithAudioTracks): void => {
+    const tracks = video.audioTracks?.length;
+    log.debug(
+      `The preview loaded ${media.file.path}: ${video.videoWidth}x${video.videoHeight}, ${video.duration.toFixed(3)} s, audio tracks: ${tracks ?? 'unavailable'}`
+    );
+    if (tracks === undefined) {
+      if (audioStreams.length < 2) return;
+      log.warn(
+        'The preview cannot switch audio tracks: the audioTracks list is unavailable'
+      );
+      return;
+    }
+    if (audioStreams.length === 0 || tracks === audioStreams.length) return;
+    log.warn(
+      `The preview lists ${tracks} audio track(s) but the probe found ${audioStreams.length}: the selected track may not be the one playing`
+    );
+  };
+
+  /** Logs why a real file can't play, then shows the dialog that closes it. */
+  const reportPlaybackError = (video: HTMLVideoElement): void => {
+    const reason = video.error
+      ? `media error ${video.error.code}: ${video.error.message || 'no detail'}`
+      : 'no media error reported';
+    log.warn(`The preview could not play ${media.file.path} (${reason})`);
+    showPlaybackError();
+  };
+
   return (
     <>
       <PanelVideo
@@ -209,6 +250,7 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
                       event.currentTarget.duration * 1000
                     );
                     applyAudioTrack();
+                    logLoadedMetadata(event.currentTarget);
                   }
             }
             onTimeUpdate={
@@ -219,7 +261,11 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
                       event.currentTarget.currentTime * 1000
                     )
             }
-            onError={isDemoVideo ? undefined : showPlaybackError}
+            onError={
+              isDemoVideo
+                ? undefined
+                : (event) => reportPlaybackError(event.currentTarget)
+            }
           />
         )}
       </PanelVideo>

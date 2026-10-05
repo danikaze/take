@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog } from 'electron';
 import type { OpenDialogOptions } from 'electron';
 
+import { log } from '@main/logs';
 import type { AppApi } from '@shared/api';
 import { VIDEO_FILE_EXTENSIONS } from '@shared/utils/video-file';
 
@@ -34,7 +35,12 @@ export const dialogsHandlers: AppApi['dialogs'] = {
     const result = parent
       ? await dialog.showOpenDialog(parent, options)
       : await dialog.showOpenDialog(options);
-    if (result.canceled) return undefined;
-    return result.filePaths[0];
+    const [picked] = result.canceled ? [] : result.filePaths;
+    log.debug(
+      picked === undefined
+        ? 'Open media dialog cancelled'
+        : `Open media dialog picked ${picked}`
+    );
+    return picked;
   },
 };

@@ -8,6 +8,7 @@ import { DiscardChangesDialog } from '@renderer/components/shared/discard-change
 import { OpenMediaErrorDialog } from '@renderer/components/shared/open-media-error-dialog';
 import { AboutScreen } from '@renderer/screens/about-screen';
 import { JobsScreen } from '@renderer/screens/jobs-screen';
+import { LogsScreen } from '@renderer/screens/logs-screen';
 import { SettingsScreen } from '@renderer/screens/settings-screen';
 import { WorkspaceScreen } from '@renderer/screens/workspace-screen';
 import { useAppConstants } from '@renderer/shared/app-constants';
@@ -34,6 +35,7 @@ const SCREEN_VIEWS: Record<ScreenName, ReactNode> = {
   workspace: <WorkspaceScreen />,
   jobs: <JobsScreen />,
   settings: <SettingsScreen />,
+  logs: <LogsScreen />,
   about: <AboutScreen />,
 };
 

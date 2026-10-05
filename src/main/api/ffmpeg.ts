@@ -1,8 +1,9 @@
 import { createBinaryResolver } from '@main/binaries';
 import type { BinaryResolver } from '@main/binaries';
+import { log } from '@main/logs';
 import { readSetting, writeSetting } from '@main/settings';
-import { isBinaryPaths } from '@shared/api';
-import type { AppApi } from '@shared/api';
+import { BINARY_NAMES, isBinaryPaths } from '@shared/api';
+import type { AppApi, FfmpegStatus } from '@shared/api';
 
 import { emitApiEvent } from './events';
 
@@ -14,6 +15,25 @@ import { emitApiEvent } from './events';
  * once, so the snapshot is usually ready before the renderer asks.
  */
 let resolver: BinaryResolver | undefined;
+
+/**
+ * Logs a new resolution snapshot, one entry per binary: what resolved
+ * (`info`), or why it didn't (`warn` — the app is degraded without it).
+ */
+function logStatus(status: FfmpegStatus): void {
+  for (const name of BINARY_NAMES) {
+    const { source, path, version, error } = status[name];
+    if (version !== undefined) {
+      log.info(`${name} ${version} resolved (${source}): ${path}`);
+    } else if (error) {
+      log.warn(
+        `${name}: the configured path ${path} failed its probe (${error.kind}): ${error.message}`
+      );
+    } else {
+      log.warn(`${name}: no path is configured and none was detected`);
+    }
+  }
+}
 
 /**
  * The resolver, created on first use (see {@link resolver}). `registerAppApi`
@@ -34,9 +54,10 @@ export function getBinaryResolver(): BinaryResolver {
       writeSetting('ffprobePath', ffprobe);
     },
   });
-  resolver.on('changed', (status) =>
-    emitApiEvent('ffmpeg.statusChanged', status)
-  );
+  resolver.on('changed', (status) => {
+    logStatus(status);
+    emitApiEvent('ffmpeg.statusChanged', status);
+  });
   void resolver.resolve();
   return resolver;
 }
@@ -62,6 +83,14 @@ export const ffmpegHandlers: AppApi['ffmpeg'] = {
     if (!isBinaryPaths(paths)) {
       throw new Error(`Invalid binary paths: ${JSON.stringify(paths)}`);
     }
-    return getBinaryResolver().setPaths(paths);
+    const result = await getBinaryResolver().setPaths(paths);
+    if (result.ok) {
+      log.info(
+        `Binary paths set (an empty one means auto-detect): ffmpeg "${paths.ffmpeg}", ffprobe "${paths.ffprobe}"`
+      );
+    } else {
+      log.warn('Binary paths rejected, nothing stored:', result.errors);
+    }
+    return result;
   },
 };

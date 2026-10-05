@@ -10,6 +10,8 @@
  * jotai (`src/renderer/state/settings.ts`) and writes through here — except
  * the {@link MAIN_OWNED_SETTING_KEYS}, which only main writes.
  */
+import { isLogThreshold } from '@shared/logs';
+import type { LogThreshold } from '@shared/logs';
 import type { Seconds } from '@shared/types';
 import { isOneOf } from '@shared/utils/one-of';
 
@@ -104,6 +106,13 @@ export type AppSettings = {
    */
   lastLayout: LayoutPreset;
   /**
+   * What the log FILE records (Settings → Advanced): entries at this level
+   * and more severe ones, or nothing (`off`) — main's file transport
+   * follows a change at once. The Logs screen always shows every entry,
+   * whatever this says (roadmap 7).
+   */
+  fileLogLevel: LogThreshold;
+  /**
    * Absolute path of the `ffmpeg` binary main spawns; `''` = unset, so the
    * first system install detection finds is used (roadmap 4.1/4.3). MAIN-
    * OWNED (see {@link MAIN_OWNED_SETTING_KEYS}): written only by
@@ -130,6 +139,7 @@ export const SETTING_DEFAULTS: AppSettings = {
   maxParallelJobs: 2,
   defaultLayout: 'streams',
   lastLayout: 'streams',
+  fileLogLevel: 'warn',
   ffmpegPath: '',
   ffprobePath: '',
 };
@@ -210,6 +220,7 @@ const SETTING_VALIDATORS: {
   maxParallelJobs: isPositiveInteger,
   defaultLayout: isOneOf(DEFAULT_LAYOUTS),
   lastLayout: isOneOf(LAYOUT_PRESETS),
+  fileLogLevel: isLogThreshold,
   ffmpegPath: isString,
   ffprobePath: isString,
 };

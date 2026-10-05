@@ -12,6 +12,7 @@ import {
   readWaveform,
 } from '@main/ffmpeg';
 import type { QueryError } from '@main/ffmpeg';
+import { log } from '@main/logs';
 import type { BinaryName } from '@shared/api';
 import { MEDIA_URL_SCHEME, mediaUrlPath } from '@shared/api';
 import type {
@@ -51,6 +52,23 @@ function forgetOpenFile(): void {
   openQueries?.abort();
   openQueries = undefined;
   openPath = undefined;
+}
+
+/**
+ * Logs a query that failed for a reason worth knowing — never a
+ * cancellation, which is just the file closing under it.
+ *
+ * @param query - What was asked (`Probing`, `Reading the subtitles of`, …).
+ * @param path - The file asked about.
+ * @param error - The failure.
+ */
+function logQueryFailure(
+  query: string,
+  path: string,
+  error: MediaQueryError
+): void {
+  if (error.kind === 'cancelled') return;
+  log.warn(`${query} ${path} failed (${error.kind}): ${error.message}`);
 }
 
 /** IPC arguments are untrusted: a media path is an ABSOLUTE string. */
@@ -118,11 +136,19 @@ export const mediaHandlers: AppApi['media'] = {
       forgetOpenFile();
       openPath = path;
       openQueries = new AbortController();
+      log.info(`Opened ${path}`);
+    } else {
+      log.warn(
+        `Could not open ${path} (${result.error.kind}): ${result.error.message}`
+      );
     }
     return result;
   },
 
   async close() {
+    if (openPath !== undefined) {
+      log.info(`Closed ${openPath}`);
+    }
     forgetOpenFile();
   },
 
@@ -132,13 +158,18 @@ export const mediaHandlers: AppApi['media'] = {
     if (!query) return cancelledQuery(path);
     const ffprobe = await resolvedBinary('ffprobe');
     if (ffprobe === undefined) return binaryUnavailable('ffprobe');
+    const startedAt = Date.now();
     try {
       const result = await probeMedia({ ffprobe }, path, query);
-      if (result.ok) return { ok: true, info: result.value };
-      return {
-        ok: false,
-        error: await classifyQueryFailure(path, result.error),
-      };
+      if (result.ok) {
+        log.debug(
+          `Probed ${path} in ${Date.now() - startedAt} ms: ${result.value.streams.length} stream(s)`
+        );
+        return { ok: true, info: result.value };
+      }
+      const error = await classifyQueryFailure(path, result.error);
+      logQueryFailure('Probing', path, error);
+      return { ok: false, error };
     } catch (error) {
       if (isFfmpegError(error) && error.kind === 'cancelled') {
         return cancelledQuery(path);
@@ -154,6 +185,7 @@ export const mediaHandlers: AppApi['media'] = {
     if (!query) return cancelledQuery(path);
     const ffmpeg = await resolvedBinary('ffmpeg');
     if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
+    const startedAt = Date.now();
     try {
       const result = await readSubtitleStream(
         { ffmpeg },
@@ -161,11 +193,15 @@ export const mediaHandlers: AppApi['media'] = {
         streamIndex,
         query
       );
-      if (result.ok) return { ok: true, cues: result.value };
-      return {
-        ok: false,
-        error: await classifyQueryFailure(path, result.error),
-      };
+      if (result.ok) {
+        log.debug(
+          `Read ${result.value.length} cue(s) of stream #${streamIndex} of ${path} in ${Date.now() - startedAt} ms`
+        );
+        return { ok: true, cues: result.value };
+      }
+      const error = await classifyQueryFailure(path, result.error);
+      logQueryFailure('Reading the subtitles of', path, error);
+      return { ok: false, error };
     } catch (error) {
       if (isFfmpegError(error) && error.kind === 'cancelled') {
         return cancelledQuery(path);
@@ -182,16 +218,21 @@ export const mediaHandlers: AppApi['media'] = {
     if (!query) return cancelledQuery(path);
     const ffmpeg = await resolvedBinary('ffmpeg');
     if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
+    const startedAt = Date.now();
     try {
       const result = await readWaveform({ ffmpeg }, path, streamIndex, {
         channels,
         signal: query.signal,
       });
-      if (result.ok) return { ok: true, waveform: result.value };
-      return {
-        ok: false,
-        error: await classifyQueryFailure(path, result.error),
-      };
+      if (result.ok) {
+        log.debug(
+          `Read the ${channels}-channel waveform of stream #${streamIndex} of ${path} in ${Date.now() - startedAt} ms`
+        );
+        return { ok: true, waveform: result.value };
+      }
+      const error = await classifyQueryFailure(path, result.error);
+      logQueryFailure('Reading the waveform of', path, error);
+      return { ok: false, error };
     } catch (error) {
       if (isFfmpegError(error) && error.kind === 'cancelled') {
         return cancelledQuery(path);
@@ -333,7 +374,8 @@ async function serveMediaFile(
   let size: number;
   try {
     size = (await stat(path)).size;
-  } catch {
+  } catch (error) {
+    log.warn(`The open file ${path} can no longer be read:`, error);
     return notFound();
   }
   const range = parseByteRange(request.headers.get('range'), size);
@@ -370,7 +412,14 @@ async function serveMediaFile(
 export function registerMediaProtocol(): void {
   protocol.handle(MEDIA_URL_SCHEME, (request) => {
     const path = mediaUrlPath(request.url);
-    if (path === undefined || path !== openPath) return notFound();
+    if (path === undefined || path !== openPath) {
+      // Normal for a closed file's late request; anything else is the page
+      // asking for a file it was never given.
+      log.debug(
+        `Refused a media request for ${request.url}: not the open file`
+      );
+      return notFound();
+    }
     return serveMediaFile(path, request);
   });
 }

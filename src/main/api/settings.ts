@@ -1,3 +1,4 @@
+import { log } from '@main/logs';
 import { readSettings, writeSetting } from '@main/settings';
 import {
   isMainOwnedSettingKey,
@@ -31,5 +32,6 @@ export const settingsHandlers: AppApi['settings'] = {
       throw new Error(`Invalid setting: ${key} = ${JSON.stringify(value)}`);
     }
     writeSetting(key, value);
+    log.debug(`Setting "${key}" set to ${JSON.stringify(value)}`);
   },
 };

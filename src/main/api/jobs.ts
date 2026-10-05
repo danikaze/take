@@ -4,6 +4,7 @@ import { app, BrowserWindow } from 'electron';
 
 import { createJobManager } from '@main/jobs';
 import type { JobManager, RunBinaries } from '@main/jobs';
+import { log } from '@main/logs';
 import type { AppApi } from '@shared/api';
 import { isJobSpec, isJobType } from '@shared/jobs';
 import type { JobSpecs, JobType } from '@shared/jobs';
@@ -85,6 +86,7 @@ export function registerJobsQuitDrain(): void {
     if (draining || !active?.hasActiveRuns()) return;
     event.preventDefault();
     draining = true;
+    log.info('Quitting with runs executing: cancelling them first');
     for (const window of BrowserWindow.getAllWindows()) {
       window.hide();
     }

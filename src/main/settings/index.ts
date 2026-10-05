@@ -8,6 +8,7 @@
  * value crossing this boundary is validated against the contract's
  * per-key guards: what's read is sanitized, what's written is checked.
  */
+import { log } from '@main/logs';
 import {
   isSettingValue,
   sanitizeSettings,
@@ -15,6 +16,7 @@ import {
   SETTING_KEYS,
 } from '@shared/api';
 import type { AppSettings, SettingKey } from '@shared/api';
+import type { Unsubscribe } from '@shared/utils/emitter';
 
 import { getStore } from './private/store';
 
@@ -29,7 +31,13 @@ import { getStore } from './private/store';
 export function readSettings(): AppSettings {
   const stored = getStore().store;
   const settings = sanitizeSettings(stored);
-  if (SETTING_KEYS.some((key) => stored[key] !== settings[key])) {
+  const healed = SETTING_KEYS.filter((key) => stored[key] !== settings[key]);
+  for (const key of healed) {
+    log.warn(
+      `The stored "${key}" setting (${JSON.stringify(stored[key])}) is not valid: reset to ${JSON.stringify(settings[key])}`
+    );
+  }
+  if (healed.length > 0) {
     getStore().store = settings;
   }
   return settings;
@@ -63,4 +71,22 @@ export function writeSetting<K extends SettingKey>(
     throw new Error(`Invalid setting: ${key} = ${JSON.stringify(value)}`);
   }
   getStore().set(key, value);
+}
+
+/**
+ * Listens for changes of one setting, whoever writes it (the renderer
+ * through `settings.set`, a main module through {@link writeSetting}) —
+ * how main follows a setting live (the log file's level).
+ *
+ * @param key - The setting to watch.
+ * @param listener - Called with each new value, sanitized like {@link readSetting}.
+ * @returns A function that stops listening.
+ */
+export function onSettingChange<K extends SettingKey>(
+  key: K,
+  listener: (value: AppSettings[K]) => void
+): Unsubscribe {
+  return getStore().onDidChange(key, (value) => {
+    listener(isSettingValue(key, value) ? value : SETTING_DEFAULTS[key]);
+  });
 }

@@ -1561,45 +1561,146 @@ found` rows) and drives `setPaths` with paths that are missing/not
 6. ⏳ Implement real actions. The "Save into the edited stream" job (see "Known
    TODOs") lands here as a structural job of its source's run; it produces a NEW
    file until the deferred replace-the-source improvement exists.
-7. ⏳ **Logs (DECIDED 2026-09-25; three commits after — or interleaved with —
-   5.12's, a separate scope).** Two producers, one capture point each, sinks
-   attached from outside:
-   - **Session log.** A logger in a new leaf folder `src/main/logs`
-     (`electron`-free, below layer A in the dependency order, importable by
-     every main module). Entries are structured: index, time, level
-     (`error | warn | info | debug`), category (`app` | `run`), an optional
-     run id, the message. A `logLevel` setting (Settings → Advanced) filters
-     at capture. Sinks, attached by the adapter: the file
-     `<userData>/logs/<launch date and time>.txt` (opened at launch, appended
-     per entry, swept to the last N launches at startup; dashes, not colons
-     — Windows), the Logs screen (a new nav entry hydrated by `logs.list`
-     and kept live by an INDEX-KEYED append event, subscribed only while
-     mounted — a deliberate, stated exception to 5.2's full-snapshot rule:
-     an index-keyed append is idempotent and order-tolerant too), and the
-     dev console in non-packaged runs. Main's current `console` calls
-     become logger calls as they are met, not in a sweep.
-   - **Run log.** Per run, in the manager: a bounded ring buffer of entries
-     fed by `executeRun`'s `onLog`, with the command as header and the exit
-     as footer. Progress never enters it (stdout is the progress pipe,
-     parsed into the coalesced run snapshot; `-nostats` keeps ffmpeg's
-     redraw line off stderr), so its size is roughly independent of the
-     media's duration — ffmpeg collapses repeated messages by default, the
-     ring caps the rest. The group's log section on the Jobs screen shows
-     its tail.
-   - **The bridge.** ffmpeg runs with the `level` flag (`-loglevel
-level+info`, `verbose` when the setting is `debug`), which prefixes
-     every line with its own level (`[info] `, `[warning] `, …), so each
-     run entry is classified and stripped. The run log keeps everything
-     ffmpeg printed for the group's section; the session logger receives
-     the same lines through the setting's filter, tagged with the run — at
-     the default `warn`, the group shows the details and the file holds
-     warnings and errors.
-   - **Commits:** (4) the session logger and the file sink — folder,
-     levels, the setting, the file, the sweep, the dev console; (5) the run
-     log capture — ring buffer, header and footer, the level prefixes, the
-     group's log tail, the bridge (depends on 5.12's commit 3); (6) the
-     Logs screen — the namespace, hydration and the append event, the
-     screen with level and category filters, a "Show logs folder" button.
+7. ✅ **Application log (DECIDED 2026-09-25, REVISED and landed 2026-10-05
+   by owner spec — supersedes the three-commit plan: no category, no
+   ffmpeg bridge, transports with their own levels, a Logs screen that
+   receives everything).** The application log records what the APP does;
+   a run's ffmpeg output is NOT part of it — that stays on the run itself
+   (`Run.log`, the coalesced `LOG_TAIL_LINES` tail on the run card, B
+   above), so no `-loglevel level+info` bridge exists. What the app does
+   AROUND a run is logged like anything else (the command at `debug`, the
+   failure at `error`).
+   - **The logger.** `src/main/logs` — `electron`-free (eslint), below every
+     main module in the dependency order, so anything in main logs, layer A
+     included. ONE global instance, `log`, called like `console`:
+     `log.error(…)`/`warn`/`info`/`debug`, any arguments, formatted into one
+     message by `formatLogMessage` (`@shared/logs`: strings verbatim, errors
+     with stack and cause, the rest as JSON with errors, bigints and cycles
+     kept readable). Each entry is stamped — `LogEntry`: `index` (0, 1, 2, …
+     per launch, main-assigned), `time` (epoch ms), `level` (one of
+     `LOG_LEVELS`: error, warn, info, debug), `source` (main or renderer),
+     `message` — and handed to every TRANSPORT whose threshold it passes
+     (`LogThreshold` = a level or `off`; `isLevelEnabled`). A transport (`LogTransport`) exposes its
+     `level`, read on every entry so it can change live, and a `write` that
+     must not throw (the logger swallows a throw so one broken transport
+     can't silence the others or recurse). `createLogger` exists for the
+     unit tests; with no transport attached, entries go nowhere.
+   - **Three transports**, attached by the adapter `registerLogging()`
+     (`src/main/api/logs.ts`) FIRST thing at app ready — IPC and console
+     before the settings are read, so what opening the store logs is
+     captured:
+     - **IPC** (`createIpcTransport`) — ALWAYS every entry (fixed `debug`,
+       no setter): pushes `logs.added` to the window (`send` injected —
+       `emitApiEvent`) and keeps the last `LOG_HISTORY_LIMIT` (2000) for
+       `logs.list`, which the window hydrates from (it loads after main has
+       logged, and survives reloads).
+     - **Console** (`createConsoleTransport`) — `debug` in unpackaged runs
+       (`npm run dev`, e2e), `off` when packaged; one line per entry
+       (`14:03:27.123 [warn] [renderer] …`) through the level's `console`
+       method. The only file allowed to touch `console` in main (eslint
+       `no-console` over `src/**`, this file exempted).
+     - **File** (`createFileTransport`) — the `fileLogLevel` setting
+       (`LogThreshold`, default `warn`, Settings → Advanced → "Log file"),
+       followed LIVE through `onSettingChange` (`src/main/settings`, over
+       `electron-store`'s `onDidChange`). One file per launch,
+       `<userData>/logs/<local date>_<time>.txt` (`2026-10-05_14-03-27.txt`
+       — dashes, Windows forbids colons; NOT `app.getPath('logs')`, which on
+       macOS ignores `--user-data-dir` and would leak the e2e runs), created
+       on the FIRST write (a launch that logs nothing at its level leaves no
+       file), written synchronously through one descriptor (`writeSync`, so
+       the lines before a crash are on disk), one line per entry: local
+       date and time, `[level]`, `[source]`, the message. `sweep()` at
+       startup deletes all but the newest `LOG_FILES_KEPT` (10) launches'
+       files, this one included, touching only names of that exact pattern. A write failure
+       turns the transport `off` and reports ONCE through `onError` (logged
+       to the other transports — no recursion). Closed on `will-quit`.
+   - **Contract** (`src/shared/api/logs.ts`, `logs` namespace): `list()`
+     (the IPC history), `write(level, message)` (the renderer's entries —
+     validated, truncated to `LOG_MESSAGE_MAX_LENGTH`, recorded with source
+     `renderer`), `showFolder()` (creates and opens the logs folder); event
+     `logs.added: LogEntry` — an entry is immutable, so pushing it IS its
+     full snapshot, and its `index` makes the append idempotent and
+     order-tolerant (5.2's rule holds).
+   - **Renderer** (`state/logs.ts`). `log` — the renderer's logger, same
+     surface: formats, forwards through `logs.write`, and in dev builds
+     (`import.meta.env.DEV`) also echoes to DevTools (the two `console`
+     lines there are inline-disabled with their reason).
+     `logUncaughtErrors()` logs the window's `error`/`unhandledrejection`.
+     The MIRROR: `loadLogs()` subscribes to `logs.added` from BOOT (started,
+     not awaited, in `main.tsx` — the screen must see everything, not only
+     what arrives while mounted), then hydrates from `logs.list()`;
+     `mergeLogEntries` (`@shared/logs`) keys by index, sorts, keeps the
+     last 2000. The Logs screen's filter (`LogFilter`: text + shown levels,
+     `filterLogEntries`) is an atom there, so it survives screen switches
+     (not restarts). Hooks: `useFilteredLogEntries`, `useLogLevelCounts`
+     (per level, the entries matching the TEXT — what checking that level
+     would add), `useHasLogEntries`, `useLogFilter`, `useLogsActions`.
+   - **Logs screen** (`screens/logs-screen`, nav rail bottom slot ABOVE
+     About — `ScreenName` gained `logs`): header with "Show logs folder";
+     a text input (case-insensitive "contains" over the message) and one
+     `ui/checkbox` per level — its `LogLevelIcon`, `LOG_LEVEL_LABELS`
+     (`@shared/constants`) name and count (`ui/checkbox`'s `label` became a
+     `ReactNode` for this); `shared/log-list` below — oldest first, rows
+     memoized, errors/warnings tinted, FOLLOWS new entries while scrolled to
+     the bottom and stays put once scrolled up; empty states "Nothing logged
+     yet" / "No log entries match". Icons `LogsIcon`, `LogErrorIcon`,
+     `LogWarningIcon`, `LogInfoIcon`, `LogDebugIcon`; `shared/log-level-icon`
+     colors them (danger / warn / accent / ink-soft). The nav rail gained
+     `flex-none`: the screen's long lines used to squeeze it below
+     `NAV_RAIL_WIDTH`.
+   - **What is logged** (levels per CODING_STANDARDS.md "Logging"):
+     - _App and window_ — startup (version, Electron, platform) and the log
+       file path, how the window loads (dev server or build), external
+       links handed to the browser, a blocked navigation and the window
+       re-created on `activate` (`debug`); quitting (`info`); a helper
+       process gone (`warn`, never a clean exit), the window unresponsive
+       (`warn`) or responsive again (`info`); a failed page load (main frame,
+       not an aborted one), a failed preload script, the renderer process
+       gone (`error`).
+     - _Settings_ — the store created from defaults (`info`), replaced as
+       invalid JSON or a stored value healed (`warn`); every renderer write
+       (`debug`); the log file level changed (`info`).
+     - _Binaries_ — each detection's findings and every candidate it
+       skipped with why (`debug`), a login-shell lookup that timed out
+       (`warn`, it delays every detection) or failed otherwise (`debug`), a
+       failed detection (`error`); each binary's resolution (`info`) or why
+       it didn't resolve (`warn`); paths set (`info`) or rejected (`warn`).
+     - _Media_ — the open dialog's pick or cancel (`debug`); a file opened,
+       closed (`info`), or failing to open or to be queried (`warn`, never a
+       cancellation); probe, cue and waveform reads with their timing
+       (`debug`); a media request refused as not the open file (`debug`),
+       the open file vanishing under the protocol (`warn`). Renderer side:
+       the preview's dimensions, duration and audio track count (`debug`),
+       an audio track list that doesn't match the probe or is unavailable
+       with several tracks (`warn`), a file the preview can't play with its
+       media error, a `play()` rejected for anything but an abort (`warn`);
+       a rejected drop (`info`), several files dropped (`debug`), a drop
+       with no file behind it (`warn`); discarding unsaved changes on
+       confirm (`info`); an open superseded by a close, the demo loaded
+       (`debug`); a media request, the open dialog or a media read failing
+       unexpectedly (`error`).
+     - _Jobs_ — staged, queued, split by "Run only this", retried,
+       discarded, dismissed; a run starting with its command (`debug`);
+       finished (`info`), failed with kind and excerpt or crashed (`error`),
+       cancelled (`info`); a partial output deleted (`info`) or left behind
+       because it couldn't be (`warn`); ffmpeg killed after ignoring the
+       graceful `q` (`warn`); the quit drain (`info`). Renderer side: any
+       job request or staging that fails — including the cue Save, whose
+       edits are kept (`error`).
+     - _Renderer at large_ — setting writes, hydrations, detection, the
+       logs folder, uncaught errors and unhandled rejections (`error`).
+
+     New code logs where it learns something worth knowing — see
+     CODING_STANDARDS.md "Logging".
+
+   - Tests: `tests/unit/logs/` — the logger (stamping, thresholds, live
+     levels, detach, a throwing transport), the IPC and console transports,
+     the file transport against a temp dir (lazy creation, append, live
+     level, failure → off + one report, the sweep), the shared helpers
+     (`formatLogMessage`, `mergeLogEntries`, filters); `tests/e2e/logs.spec.ts`
+     — rail order, the startup entry hydrated, renderer entries live, both
+     filters and the empty state, the file at the default `warn` and after
+     switching the setting to debug, the setting persisted.
 
 ## Stack
 
@@ -1715,13 +1816,20 @@ src/
               api/dialogs.ts — the native OS dialogs, `openMedia` today,
               api/ffmpeg.ts — the binary resolver's adapter, wiring it to
               settings/ and to the `ffmpeg.statusChanged` event and kicking
-              off the launch resolution) assembled + registered by
+              off the launch resolution, api/logs.ts — `registerLogging()`,
+              attaching the application log's IPC/console/file transports
+              at app ready, plus `list`/`write`/`showFolder`) assembled +
+              registered by
               api/index.ts — thin IPC adapters only — plus api/events.ts, the
               outbound emitApiEvent every namespace pushes through.
               settings/ = main's OWN access to the electron-store settings
               file (readSettings/readSetting/writeSetting, validated; the
-              adapter and the resolver read through it). Beneath them, three
-              `electron`-free folders (eslint-enforced; roadmap 5.1 and 4):
+              adapter and the resolver read through it; `onSettingChange`
+              lets main follow a setting live). Beneath them, four
+              `electron`-free folders (eslint-enforced; roadmap 5.1, 4
+              and 7): logs/ = the application logger (`log`, the ONE
+              instance main code logs through, and the transport factories
+              — roadmap 7), below everything else so every module may log;
               ffmpeg/ = the typed ffmpeg/ffprobe library (one exported
               function per app feature — the queries `probeBinaryVersion`,
               `probeMedia`, `readSubtitleStream`, `readWaveform`, and THE
@@ -1737,7 +1845,8 @@ src/
               progress/log on the run snapshot, the quit drain; the
               planning check is still to come). Dependency direction is
               strictly
-              api/ → jobs/ → binaries/ → ffmpeg/.
+              api/ → jobs/ → binaries/ → ffmpeg/ (→ logs/, importable by
+              all of them).
   preload/    Preload script — bridges the allowlisted API via contextBridge
               (window.appApi) and exposes the static app constants
               (window.appConstants — contract in shared/api/app-constants.ts,
@@ -1758,7 +1867,7 @@ src/
                   generic onApiEvent subscription) and private/files.ts (the
                   preload-native window.appFiles), re-exported flat by index.ts
     components/   ui/ · shared/ — see "UI architecture" below
-    screens/      One component per screen (workspace, jobs, settings, about). Screens
+    screens/      One component per screen (workspace, jobs, settings, logs, about). Screens
                   are components too, but sit directly under renderer/ (NOT in
                   components/): they are not building blocks — they control
                   logic, consuming the state/ hooks and composing components
@@ -1783,7 +1892,9 @@ src/
                   src/shared/jobs since 5.7 — both processes need them.
     state/        jotai atoms + the custom hooks wrapping them (one file per
                   domain — workspace, subtitle-editing, jobs, settings,
-                  navigation, app-info, ffmpeg (the binary-resolution mirror)
+                  navigation, app-info, ffmpeg (the binary-resolution mirror),
+                  logs (the renderer's `log`, the application-log mirror and
+                  the Logs screen's filter)
                   — + private/ for fixtures (mock-media), the IPC mirror
                   (jobs-sync), shared atoms and helpers) — see "State management"
   shared/     Code shared by both sides. api/ = THE API contract: one
@@ -1816,7 +1927,10 @@ src/
               (FileDescriptor, StreamDescriptor, SubtitleCue; Job, JobOf<T>,
               JobInputs/JobSpecs/JobResults, JobProgress, JobError,
               STRUCTURAL_JOB_TYPES) as topic folders, deliberately OUTSIDE
-              api/ because the ui layer consumes them — roadmap 5.7.
+              api/ because the ui layer consumes them — roadmap 5.7. logs/
+              = the application log's data and pure helpers (LogEntry,
+              LOG_LEVELS, LogThreshold, isLevelEnabled, formatLogMessage,
+              mergeLogEntries, filterLogEntries — roadmap 7), same reason.
 tests/
   unit/       vitest — pure logic (bridge mapping, settings guards, formatters,
               file-path helpers, the media URL and byte-range parsers; jobs/ =
@@ -1826,7 +1940,9 @@ tests/
               `process.execPath -e` as a fake binary, the version probe,
               the queries and the run operation, the parsers and the arg
               builder against tests/fixtures; binaries/ = the resolver and
-              system detection over fakes; helpers/ = shared test seams,
+              system detection over fakes; logs/ = the logger, its
+              transports (the file one against a temp dir) and the shared
+              log helpers; helpers/ = shared test seams,
               e.g. fake-binary.ts, which writes `#!/bin/sh` stand-ins for
               ffmpeg — `createFakeFfmpeg` replays a progress stream and
               writes the outputs it finds among its arguments — POSIX-only,
@@ -1847,7 +1963,8 @@ tests/
               resolved and skips its persistence test when nothing was
               found); jobs-run.spec.ts previews the merged run and runs
               real jobs on a temp copy of the multitrack asset (skips
-              without ffmpeg)
+              without ffmpeg); logs.spec.ts covers the Logs screen, its
+              filters and the log file's level setting
   assets/     Real (tiny, synthetic) media fixtures committed to the repo —
               shared by the e2e suite AND `PanelVideo`'s `WithVideoElement`
               Storybook story (served at the Storybook root by `staticDirs`,
@@ -2080,12 +2197,15 @@ src/renderer/
              "Project structure"). e.g. panel-video, panel-subtitle,
              panel-streams, stream-list-item, timeline, cue-table, run-card (one run's
              card) and job-row (+ per-type bodies, see factory below),
+             log-list (the application log, following new entries) and
+             log-level-icon (THE way a log level is drawn),
              settings-group, app-top-bar, app-nav-bar,
              app-status-bar (jobs summary, or the degraded-state warning that
              replaces it — roadmap 4.6), discard-changes-dialog, open-media-error-dialog
              (the two dialogs the app shell drives from the workspace state)
  screens/    One component per screen: workspace-screen, jobs-screen, settings-screen,
-             about-screen (in the nav rail's bottom info slot, per the wireframe).
+             logs-screen and about-screen (both in the nav rail's bottom info
+             slot, Logs above About).
              Screens are components too, but live directly under renderer/ rather
              than inside components/ — they are not building blocks: they control
              logic, consuming state hooks and the app API, and compose shared/ui
@@ -2132,7 +2252,8 @@ folder, Open in editor).
   (loaded media, streams panel, layout preset, playback), `subtitle-editing.ts`
   (cue edits, selection/search, timeline window), `jobs.ts`, `settings.ts`,
   `navigation.ts`, `app-info.ts`, `ffmpeg.ts` (the binary-resolution mirror,
-  roadmap 4) — plus `state/private/` for fixtures
+  roadmap 4), `logs.ts` (the renderer's `log`, the application-log mirror
+  and the Logs screen's filter, roadmap 7) — plus `state/private/` for fixtures
   (`mock-media`), the IPC jobs mirror (`jobs-sync`), the staged-row
   synthesizer (`staged-stream`), and atoms two domains share. Components never
   import atoms directly: each domain exposes custom hooks (`useLoadedMedia()`,
@@ -2141,7 +2262,9 @@ folder, Open in editor).
   `useRunIds()`, `useRun(id)`, `useRunJobs(ids)`, `useJob(id)`, `useJobsSummary()`,
   `useHasPlannedRuns()`, `useHasDoneRuns()`, `useJobActions()`,
   `useSetting(key)`, `useThemeClass()`, `useNavigation()`, `useAppInfo()`,
-  `useFfmpegStatus()`, `useFfmpegAvailability()`, `useFfmpegActions()`).
+  `useFfmpegStatus()`, `useFfmpegAvailability()`, `useFfmpegActions()`,
+  `useFilteredLogEntries()`, `useLogLevelCounts()`, `useHasLogEntries()`,
+  `useLogFilter()`, `useLogsActions()`).
 - **State is the only caller of `renderer/api`** (enforced by the boundaries
   config). Components consume API data through state hooks; a state domain
   makes the call inside an atom. `app-info.ts` is the first API-backed domain
@@ -2343,12 +2466,19 @@ folder, Open in editor).
     `@playwright/*`/`playwright` outside `tests/e2e/` (specs AND their helpers,
     e.g. `launch.ts`/`drop.ts`) and `playwright.config.ts` — both guard against
     IDE auto-import accidents;
-  - `electron`/`@electron/*` inside `src/main/jobs/**`, `src/main/binaries/**`
-    and `src/main/ffmpeg/**` — main's electron-free layers (roadmap 5.1 and 4)
+  - `electron`/`@electron/*` inside `src/main/jobs/**`, `src/main/binaries/**`,
+    `src/main/ffmpeg/**` and `src/main/logs/**` — main's electron-free layers
+    (roadmap 5.1, 4 and 7)
     hold the logic worth unit-testing, and vitest can only load them while
     nothing in them imports Electron; wire Electron in `src/main/api` instead
     (`src/main/settings` imports `electron-store`, which needs Electron at
     runtime, so it stays outside these layers and is INJECTED into them).
+
+  `no-console` is an error everywhere under `src/`: app code logs through the
+  application logger (`log` — `src/main/logs` in main, `state/logs.ts` in the
+  renderer), whose transports decide where an entry goes. Main's console
+  transport file is exempted in the config; the renderer logger's two
+  `console` lines are disabled inline with their reason.
 
   Flat-config note: rule entries REPLACE (never merge) for a matching file, so the
   config builds each scope's full pattern list via the `restrictedImports()` helper —

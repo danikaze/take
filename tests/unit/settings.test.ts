@@ -71,6 +71,14 @@ describe('isSettingValue', () => {
     expect(isSettingValue('maxParallelJobs', 1.5)).toBe(false);
   });
 
+  it('accepts a log threshold — a level, or off — for the log file', () => {
+    expect(isSettingValue('fileLogLevel', 'off')).toBe(true);
+    expect(isSettingValue('fileLogLevel', 'debug')).toBe(true);
+    expect(isSettingValue('fileLogLevel', 'warn')).toBe(true);
+    expect(isSettingValue('fileLogLevel', 'warning')).toBe(false);
+    expect(isSettingValue('fileLogLevel', 2)).toBe(false);
+  });
+
   it('requires real booleans for flags', () => {
     expect(isSettingValue('warnOverlappingCues', false)).toBe(true);
     expect(isSettingValue('warnOverlappingCues', 'true')).toBe(false);

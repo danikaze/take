@@ -2,10 +2,11 @@ import { join } from 'node:path';
 
 import { app, shell, BrowserWindow } from 'electron';
 
+import { log } from '@main/logs';
 import { WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from '@shared/constants';
 
 import icon from '../../resources/icon.png?asset';
-import { registerAppApi, registerMediaScheme } from './api';
+import { registerAppApi, registerLogging, registerMediaScheme } from './api';
 
 /** Dev-only IPC inspector (adds a "Devtron" tab to DevTools). Never loaded in packaged builds. */
 async function installDevtron(): Promise<void> {
@@ -48,6 +49,7 @@ function createWindow(): void {
 
   // Open external links in the system browser, never inside the app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    log.debug(`Opening ${url} in the system browser`);
     void shell.openExternal(url);
     return { action: 'deny' };
   });
@@ -59,14 +61,47 @@ function createWindow(): void {
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (url === mainWindow.webContents.getURL()) return;
     event.preventDefault();
+    log.debug(`Blocked the window from navigating to ${url}`);
+  });
+
+  // The window's page is gone (a renderer crash, an OOM kill) or stopped
+  // responding: nothing in the page can report that itself.
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    log.error(
+      `The window's renderer process is gone (${details.reason}, exit code ${details.exitCode})`
+    );
+  });
+  mainWindow.on('unresponsive', () => {
+    log.warn('The window stopped responding');
+  });
+  mainWindow.on('responsive', () => {
+    log.info('The window is responding again');
+  });
+
+  // The page never got to run: a missing build, a dev server that isn't
+  // up, a broken preload (no `window.appApi` — every IPC call would fail).
+  // An aborted load (-3) is a navigation superseding another, not a failure.
+  mainWindow.webContents.on(
+    'did-fail-load',
+    (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (!isMainFrame || errorCode === -3) return;
+      log.error(
+        `The window failed to load ${validatedURL} (${errorCode} ${errorDescription})`
+      );
+    }
+  );
+  mainWindow.webContents.on('preload-error', (_event, preloadPath, error) => {
+    log.error(`The preload script ${preloadPath} failed:`, error);
   });
 
   // Dev: load the Vite dev server (HMR). Prod: load the built renderer.
   const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
   if (!app.isPackaged && rendererUrl) {
+    log.debug(`Opening the window on the dev server ${rendererUrl}`);
     void mainWindow.loadURL(rendererUrl);
     mainWindow.webContents.openDevTools();
   } else {
+    log.debug('Opening the window on the built renderer');
     void mainWindow.loadFile(join(__dirname, '../renderer/index.html'));
   }
 }
@@ -77,10 +112,13 @@ function createWindow(): void {
 registerMediaScheme();
 
 void app.whenReady().then(async () => {
+  // First: everything after this is captured by the log's transports.
+  registerLogging();
+
   // Must install before any window/session is created, or early IPC events are missed.
   if (!app.isPackaged) {
     await installDevtron().catch((error: unknown) => {
-      console.error('Failed to install Devtron:', error);
+      log.warn('Failed to install Devtron:', error);
     });
   }
 
@@ -95,8 +133,20 @@ void app.whenReady().then(async () => {
 
   app.on('activate', () => {
     // macOS: re-create a window when the dock icon is clicked and none exist.
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (BrowserWindow.getAllWindows().length > 0) return;
+    log.debug('Re-creating the window (the app was activated without one)');
+    createWindow();
   });
+});
+
+// A Chromium helper process (GPU, network, audio, …) died. Chromium restarts
+// it and the app carries on, but repeated crashes explain a sluggish or
+// blank window.
+app.on('child-process-gone', (_event, details) => {
+  if (details.reason === 'clean-exit') return;
+  log.warn(
+    `A ${details.type} process is gone (${details.reason}, exit code ${details.exitCode})`
+  );
 });
 
 app.on('window-all-closed', () => {

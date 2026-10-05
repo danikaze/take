@@ -1,7 +1,15 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { app } from 'electron';
 import Store from 'electron-store';
 
+import { log } from '@main/logs';
 import { SETTING_DEFAULTS } from '@shared/api';
 import type { AppSettings } from '@shared/api';
+
+/** The store's name — its file is `<name>.json` in the user-data folder. */
+const STORE_NAME = 'settings';
 
 /**
  * The on-disk settings store — `settings.json` in `app.getPath('userData')`,
@@ -15,15 +23,43 @@ import type { AppSettings } from '@shared/api';
 let store: Store<AppSettings> | undefined;
 
 /**
- * The store, created on first use (see {@link store}).
+ * What the settings file looks like before the store opens it — the store
+ * itself recovers silently (a missing file is created, an unparseable one
+ * replaced, both from the defaults), so this is the one chance to log it.
+ */
+function inspectSettingsFile(path: string): 'missing' | 'invalid' | 'valid' {
+  if (!existsSync(path)) {
+    return 'missing';
+  }
+  try {
+    JSON.parse(readFileSync(path, 'utf8'));
+    return 'valid';
+  } catch {
+    return 'invalid';
+  }
+}
+
+/**
+ * The store, created on first use (see {@link store}). Logs when it had to
+ * create the file from the defaults, or replace an unreadable one.
  *
  * @returns The one `electron-store` instance of the process.
  */
 export function getStore(): Store<AppSettings> {
-  store ??= new Store<AppSettings>({
-    name: 'settings',
+  if (store) return store;
+  const path = join(app.getPath('userData'), `${STORE_NAME}.json`);
+  const state = inspectSettingsFile(path);
+  store = new Store<AppSettings>({
+    name: STORE_NAME,
     defaults: SETTING_DEFAULTS,
     clearInvalidConfig: true,
   });
+  if (state === 'missing') {
+    log.info(`No settings file yet: created ${store.path} with the defaults`);
+  } else if (state === 'invalid') {
+    log.warn(
+      `The settings file ${store.path} was not valid JSON: started over from the defaults`
+    );
+  }
   return store;
 }

@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 
+import { log } from '@main/logs';
 import type { Milliseconds } from '@shared/types';
 
 import { FfmpegError } from './ffmpeg-error';
@@ -141,7 +142,15 @@ export async function spawnBinary(
       return;
     }
     child.stdin.write('q\n');
-    graceTimer = setTimeout(kill, gracefulStop);
+    graceTimer = setTimeout(() => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      // ffmpeg normally honors `q` in well under a second; one that
+      // doesn't may leave a truncated output behind.
+      log.warn(
+        `${binary} ignored the request to stop: killed after ${gracefulStop} ms`
+      );
+      kill();
+    }, gracefulStop);
   };
   signal?.addEventListener('abort', onAbort, { once: true });
   const timer =

@@ -7,15 +7,17 @@ import { appHandlers } from './app';
 import { dialogsHandlers } from './dialogs';
 import { ffmpegHandlers, getBinaryResolver } from './ffmpeg';
 import { jobsHandlers, registerJobsQuitDrain } from './jobs';
+import { logsHandlers } from './logs';
 import { mediaHandlers, registerMediaProtocol } from './media';
 import { settingsHandlers } from './settings';
 
+export { registerLogging } from './logs';
 export { registerMediaScheme } from './media';
 
 /**
  * Implementations of every renderer-callable API method, one module per
  * namespace (`./app`, `./settings`, `./jobs`, `./media`, `./dialogs`,
- * `./ffmpeg`, …;
+ * `./ffmpeg`, `./logs`, …;
  * `./events` is the outbound side every namespace shares). Typing the object as `AppApi`
  * guarantees the implementations stay in sync with the contract in
  * `src/shared/api` — a missing or mistyped handler is a compile error.
@@ -27,6 +29,7 @@ const handlers: AppApi = {
   media: mediaHandlers,
   dialogs: dialogsHandlers,
   ffmpeg: ffmpegHandlers,
+  logs: logsHandlers,
 };
 
 /**

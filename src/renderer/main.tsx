@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 
 import { loadFfmpegStatus } from '@renderer/state/ffmpeg';
 import { loadJobs } from '@renderer/state/jobs';
+import { loadLogs, log, logUncaughtErrors } from '@renderer/state/logs';
 import { loadSettings } from '@renderer/state/settings';
 
 import App from './app';
@@ -14,6 +15,15 @@ const rootElement = document.getElementById('root');
 if (!rootElement) {
   throw new Error('Root element #root not found');
 }
+
+// First, so nothing that goes wrong while booting goes unlogged: uncaught
+// errors reach the application log (see `state/logs.ts`), and the log
+// mirror the Logs screen shows starts — not awaited, the first paint
+// doesn't depend on it.
+logUncaughtErrors();
+void loadLogs().catch((error: unknown) => {
+  log.error('Failed to load the application log', error);
+});
 
 // The settings load BEFORE the first render (see `state/settings.ts`): the
 // stored theme class and layout are then in place for the very first paint.
@@ -28,12 +38,12 @@ if (!rootElement) {
 // main's launch resolution (binary probes, maybe a login-shell lookup),
 // and the status bar simply shows no warning until it lands.
 void loadFfmpegStatus().catch((error: unknown) => {
-  console.error('Failed to load the ffmpeg status', error);
+  log.error('Failed to load the ffmpeg status', error);
 });
 await Promise.all([
   loadSettings(),
   loadJobs().catch((error: unknown) => {
-    console.error('Failed to load the initial job list', error);
+    log.error('Failed to load the initial job list', error);
   }),
 ]);
 

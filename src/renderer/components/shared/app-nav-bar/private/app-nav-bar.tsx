@@ -5,6 +5,7 @@ import { Badge } from '@renderer/components/ui/badge';
 import {
   AboutIcon,
   JobsIcon,
+  LogsIcon,
   SettingsIcon,
   WorkspaceIcon,
 } from '@renderer/components/ui/icons';
@@ -16,7 +17,8 @@ import {
  * (AGENTS.md "UI architecture"); structural typing connects the two at the
  * app shell.
  */
-export type AppNavBarScreen = 'workspace' | 'jobs' | 'settings' | 'about';
+export type AppNavBarScreen =
+  'workspace' | 'jobs' | 'settings' | 'logs' | 'about';
 
 /** Props for {@link AppNavBar}. */
 export type AppNavBarProps = {
@@ -47,16 +49,17 @@ const RAIL_ENTRIES: readonly RailEntry[] = [
 
 /**
  * The info slot at the rail's BOTTOM, away from the working screens (per the
- * wireframe).
+ * wireframe): the application log, then About.
  */
 const RAIL_FOOTER_ENTRIES: readonly RailEntry[] = [
+  { screen: 'logs', label: 'Logs', Icon: LogsIcon },
   { screen: 'about', label: 'About', Icon: AboutIcon },
 ];
 
 /**
  * The vertical navigation rail on the app's left edge: one icon+label button
- * per screen — the working screens at the top, About in the bottom info
- * slot — with the active screen marked by an accent bar and a jobs-count
+ * per screen — the working screens at the top, Logs and About in the bottom
+ * info slot — with the active screen marked by an accent bar and a jobs-count
  * badge on the Jobs entry.
  *
  * @param props - {@link AppNavBarProps}.
@@ -94,10 +97,12 @@ export const AppNavBar: FC<AppNavBarProps> = ({
 
   return (
     // w-19 (76px) is mirrored by NAV_RAIL_WIDTH in @shared/constants — the
-    // window's minWidth derives from it; change both together.
+    // window's minWidth derives from it; change both together. flex-none:
+    // a screen with wide content (the Logs screen's long lines) must never
+    // squeeze the rail below that width.
     <nav
       aria-label="Screens"
-      className="flex w-19 flex-col gap-0.5 border-r border-line bg-panel py-2"
+      className="flex w-19 flex-none flex-col gap-0.5 border-r border-line bg-panel py-2"
     >
       {RAIL_ENTRIES.map(renderEntry)}
       <span className="grow" />

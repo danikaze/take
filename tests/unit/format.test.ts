@@ -10,6 +10,8 @@ import {
   formatIsoDate,
   formatJobDuration,
   formatJobsStatus,
+  formatLogTime,
+  formatLogTimestamp,
   formatMediaDuration,
   formatSecondsBrief,
   formatTimecode,
@@ -251,5 +253,28 @@ describe('formatCodec', () => {
     expect(formatCodec('h264')).toBe('h264');
     expect(formatCodec('ass')).toBe('ass');
     expect(formatCodec('aac')).toBe('aac');
+  });
+});
+
+describe('formatLogTime', () => {
+  it('formats the local clock time with milliseconds, zero-padded', () => {
+    // Built from local parts, so the expectation holds in any time zone.
+    expect(formatLogTime(new Date(2026, 9, 5, 14, 3, 27, 123).getTime())).toBe(
+      '14:03:27.123'
+    );
+    expect(formatLogTime(new Date(2026, 0, 1, 0, 0, 0, 5).getTime())).toBe(
+      '00:00:00.005'
+    );
+  });
+});
+
+describe('formatLogTimestamp', () => {
+  it('prefixes the local date to the clock time', () => {
+    expect(
+      formatLogTimestamp(new Date(2026, 9, 5, 14, 3, 27, 123).getTime())
+    ).toBe('2026-10-05 14:03:27.123');
+    expect(
+      formatLogTimestamp(new Date(2026, 0, 9, 9, 8, 7, 60).getTime())
+    ).toBe('2026-01-09 09:08:07.060');
   });
 });

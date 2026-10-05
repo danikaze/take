@@ -4,7 +4,7 @@ import { atom, useAtom } from 'jotai';
  * Names of the app's top-level screens (one entry per component in
  * `src/renderer/screens/`, navigated via the nav rail).
  */
-export type ScreenName = 'workspace' | 'jobs' | 'settings' | 'about';
+export type ScreenName = 'workspace' | 'jobs' | 'settings' | 'logs' | 'about';
 
 /**
  * Base shape of the navigation state. Every screen's `ActiveScreen` variant
@@ -47,6 +47,15 @@ export type SettingsActiveScreen = ActiveScreenBase & {
 };
 
 /**
+ * {@link ActiveScreen} variant: the Logs screen. No parameters (its filter
+ * lives in `state/logs.ts`, surviving a screen switch).
+ */
+export type LogsActiveScreen = ActiveScreenBase & {
+  /** Discriminant. */
+  screen: 'logs';
+};
+
+/**
  * {@link ActiveScreen} variant: the About screen. Static — no parameters
  * expected.
  */
@@ -67,6 +76,7 @@ export type ActiveScreen =
   | WorkspaceActiveScreen
   | JobsActiveScreen
   | SettingsActiveScreen
+  | LogsActiveScreen
   | AboutActiveScreen;
 
 /**

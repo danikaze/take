@@ -10,6 +10,7 @@
  * there — `useAppConstants()` in `src/renderer/shared/app-constants`.
  */
 import type { LayoutPreset } from '@shared/api';
+import type { LogLevel } from '@shared/logs';
 
 /** One entry of {@link ABOUT_LINKS}. */
 export type AboutLink = {
@@ -94,4 +95,15 @@ export const LAYOUT_PRESET_LABELS: Record<LayoutPreset, string> = {
   all: 'All',
   subs: 'Video + Subs',
   streams: 'Video + Streams',
+};
+
+/**
+ * Display labels of the log levels (`LogLevel`, `@shared/logs`) — the Logs
+ * screen's level filter names each level by these.
+ */
+export const LOG_LEVEL_LABELS: Record<LogLevel, string> = {
+  error: 'Errors',
+  warn: 'Warnings',
+  info: 'Info',
+  debug: 'Debug',
 };

@@ -6,6 +6,8 @@ import { getAllSettings, setSetting } from '@renderer/api';
 import { SETTING_DEFAULTS } from '@shared/api';
 import type { AppSettings, RendererSettingKey } from '@shared/api';
 
+import { log } from './logs';
+
 /**
  * Settings state: a write-through cache of the main-owned settings store
  * (`electron-store`, `settings.json` in the user-data directory — contract
@@ -62,7 +64,7 @@ function settingAtom<K extends RendererSettingKey>(key: K): SettingAtom<K> {
     (get, set, value: AppSettings[K]) => {
       set(settingsAtom, { ...get(settingsAtom), [key]: value });
       void setSetting(key, value).catch((error: unknown) => {
-        console.error(`Failed to persist the "${key}" setting:`, error);
+        log.error(`Failed to persist the "${key}" setting:`, error);
       });
     }
   );
@@ -83,6 +85,7 @@ const settingAtoms = {
   defaultLayout: settingAtom('defaultLayout'),
   lastLayout: settingAtom('lastLayout'),
   waveformChannels: settingAtom('waveformChannels'),
+  fileLogLevel: settingAtom('fileLogLevel'),
 } satisfies Record<RendererSettingKey, unknown>;
 
 /**

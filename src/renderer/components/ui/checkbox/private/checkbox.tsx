@@ -1,6 +1,6 @@
 import { Field, Checkbox as HeadlessCheckbox, Label } from '@headlessui/react';
 import { clsx } from 'clsx';
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 
 /** Props for {@link Checkbox}. */
 export type CheckboxProps = {
@@ -8,8 +8,12 @@ export type CheckboxProps = {
   checked: boolean;
   /** Called with the next checked state when the user toggles the box. */
   onChange: (checked: boolean) => void;
-  /** Optional clickable label rendered next to the box. */
-  label?: string;
+  /**
+   * Optional clickable label rendered next to the box — text, or inline
+   * content such as an icon with its text (the box's accessible name is
+   * its text content).
+   */
+  label?: ReactNode;
   /** Disables interaction and dims the control (and its label). */
   disabled?: boolean;
   /**
@@ -70,7 +74,7 @@ export const Checkbox: FC<CheckboxProps> = ({
       className={clsx('inline-flex items-center gap-2', className)}
     >
       {box}
-      <Label className="cursor-pointer text-sm text-ink data-disabled:cursor-not-allowed data-disabled:opacity-40">
+      <Label className="inline-flex cursor-pointer items-center gap-1 text-sm text-ink data-disabled:cursor-not-allowed data-disabled:opacity-40">
         {label}
       </Label>
     </Field>

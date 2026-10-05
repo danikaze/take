@@ -38,6 +38,7 @@ import { fileBaseName } from '@shared/utils/file-path';
 
 import { readAppInfo } from './app-info';
 import { discardJob, jobsAtom, stageJob } from './jobs';
+import { log } from './logs';
 import {
   MOCK_CUES_BY_STREAM,
   MOCK_EXTERNAL_SUBTITLE,
@@ -647,7 +648,11 @@ function discardStagedJobs(): void {
  * @param sourcePath - The source it was staged for.
  */
 function discardIfOrphaned(job: Job, sourcePath: string): void {
-  if (store.get(loadedMediaAtom)?.file.path !== sourcePath) discardJob(job.id);
+  if (store.get(loadedMediaAtom)?.file.path === sourcePath) return;
+  log.debug(
+    `Discarded the ${job.type} job ${job.id}: ${sourcePath} closed while it was being staged`
+  );
+  discardJob(job.id);
 }
 
 /**
@@ -739,6 +744,7 @@ async function loadDemoMedia(): Promise<void> {
     videoUrl,
     true
   );
+  log.debug('Loaded the demo media');
 }
 
 /**
@@ -768,7 +774,10 @@ async function loadMediaPath(path: string): Promise<void> {
   const opened = await openMediaFile(path);
   // Closed (or switched to the demo) while the open was in flight: main has
   // already forgotten the file it just accepted, so stop here.
-  if (closeGeneration !== closesBefore) return;
+  if (closeGeneration !== closesBefore) {
+    log.debug(`Dropped the open of ${path}: the workspace closed meanwhile`);
+    return;
+  }
   if (!opened.ok) {
     store.set(mediaOpenFailureAtom, {
       fileName: fileBaseName(path),
@@ -812,7 +821,7 @@ let mediaReads: Promise<void> = Promise.resolve();
 function enqueueMediaRead(task: () => Promise<void>): void {
   const run = (): Promise<void> =>
     task().catch((error: unknown) => {
-      console.error('A media read failed unexpectedly:', error);
+      log.error('A media read failed unexpectedly:', error);
     });
   mediaReads = mediaReads.then(run, run);
 }
@@ -1040,6 +1049,21 @@ async function performMediaRequest(request: MediaRequest): Promise<void> {
 }
 
 /**
+ * Performs a media request in the background (see
+ * {@link performMediaRequest}), logging a failure the request itself didn't
+ * expect — the expected ones (a vanished file, …) surface as data.
+ *
+ * @param request - The request to perform.
+ */
+function startMediaRequest(request: MediaRequest): void {
+  performMediaRequest(request).catch((error: unknown) => {
+    const target =
+      request.type === 'open' ? `open ${request.path}` : request.type;
+    log.error(`The media request (${target}) failed:`, error);
+  });
+}
+
+/**
  * Routes a media request: performed immediately when nothing can be lost
  * (no file loaded, or no unsaved changes), otherwise parked in
  * {@link pendingMediaRequestAtom} for the app shell's confirmation dialog —
@@ -1053,7 +1077,7 @@ function requestMedia(request: MediaRequest): void {
     store.set(pendingMediaRequestAtom, request);
     return;
   }
-  void performMediaRequest(request);
+  startMediaRequest(request);
 }
 
 /**
@@ -1094,6 +1118,8 @@ export async function pickAndOpenMedia(): Promise<void> {
     const path = await showOpenMediaDialog();
     if (path === undefined) return;
     openMedia(path);
+  } catch (error) {
+    log.error('The open-media dialog failed:', error);
   } finally {
     pickingMedia = false;
   }
@@ -1123,6 +1149,9 @@ export function openDemoMedia(): void {
 export function openDroppedFile(file: File): void {
   const path = getPathForFile(file);
   if (path === '') {
+    log.warn(
+      `Could not open the dropped ${file.name}: no file on disk behind it`
+    );
     store.set(mediaOpenFailureAtom, {
       fileName: file.name,
       error: {
@@ -1154,7 +1183,11 @@ export function confirmMediaRequest(): void {
   const request = store.get(pendingMediaRequestAtom);
   if (!request) return;
   store.set(pendingMediaRequestAtom, undefined);
-  void performMediaRequest(request);
+  // The user chose to lose work: staged stream changes and cue edits.
+  log.info(
+    `Discarded the unsaved changes of ${store.get(loadedMediaAtom)?.file.path ?? 'the loaded file'}`
+  );
+  startMediaRequest(request);
 }
 
 /** Cancels the pending {@link MediaRequest}: nothing changes, the loaded file stays. */
@@ -1223,6 +1256,12 @@ export function stageRemoveStream(index: number): void {
   pendingRemovals.add(index);
   void stageJob('remove-stream', { source: media.file, stream })
     .then((job) => discardIfOrphaned(job, media.file.path))
+    .catch((error: unknown) => {
+      log.error(
+        `Could not stage removing stream #${index} of ${media.file.path}:`,
+        error
+      );
+    })
     .finally(() => pendingRemovals.delete(index));
 }
 
@@ -1244,11 +1283,15 @@ export async function stageAddStream(): Promise<void> {
   if (info.isPackaged) return;
   const media = store.get(loadedMediaAtom);
   if (!media) return;
-  const job = await stageJob('add-stream', {
-    source: media.file,
-    file: MOCK_EXTERNAL_SUBTITLE,
-  });
-  discardIfOrphaned(job, media.file.path);
+  try {
+    const job = await stageJob('add-stream', {
+      source: media.file,
+      file: MOCK_EXTERNAL_SUBTITLE,
+    });
+    discardIfOrphaned(job, media.file.path);
+  } catch (error) {
+    log.error(`Could not stage adding a stream to ${media.file.path}:`, error);
+  }
 }
 
 /**
@@ -1269,7 +1312,14 @@ export function extractStream(index: number): void {
   ) {
     return;
   }
-  void stageJob('extract-stream', { source: media.file, stream });
+  stageJob('extract-stream', { source: media.file, stream }).catch(
+    (error: unknown) => {
+      log.error(
+        `Could not stage extracting stream #${index} of ${media.file.path}:`,
+        error
+      );
+    }
+  );
 }
 
 /**

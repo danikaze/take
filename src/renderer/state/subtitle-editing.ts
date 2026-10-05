@@ -7,6 +7,7 @@ import type { Milliseconds } from '@shared/types';
 import { fileStem, siblingFilePath } from '@shared/utils/file-path';
 
 import { stageJob } from './jobs';
+import { log } from './logs';
 import {
   applyCueEdits,
   EMPTY_CUE_EDITS,
@@ -238,7 +239,14 @@ export function saveCuesAsStream(): void {
       name,
       container: 'srt',
     },
-  }).then(() => updateCueEdits(streamIndex, () => EMPTY_CUE_EDITS));
+  })
+    .then(() => updateCueEdits(streamIndex, () => EMPTY_CUE_EDITS))
+    .catch((error: unknown) => {
+      log.error(
+        `Could not save the edited cues of stream #${streamIndex} of ${media.file.path} (the edits are kept):`,
+        error
+      );
+    });
 }
 
 /** Stages exporting the edited stream to its own file (pending job). */
@@ -246,7 +254,14 @@ export function exportCues(): void {
   const media = store.get(loadedMediaAtom);
   const stream = store.get(editedStreamAtom);
   if (!media || !stream) return;
-  void stageJob('extract-stream', { source: media.file, stream });
+  stageJob('extract-stream', { source: media.file, stream }).catch(
+    (error: unknown) => {
+      log.error(
+        `Could not stage exporting stream #${stream.index} of ${media.file.path}:`,
+        error
+      );
+    }
+  );
 }
 
 /**

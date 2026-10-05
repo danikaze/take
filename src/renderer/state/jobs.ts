@@ -7,6 +7,7 @@ import * as api from '@renderer/api';
 import { ACTIVE_JOB_STATUSES } from '@shared/jobs';
 import type { Job, JobOf, JobSpecs, JobType, Run } from '@shared/jobs';
 
+import { log } from './logs';
 import { startJobsSync } from './private/jobs-sync';
 
 /**
@@ -169,6 +170,21 @@ export function stageJob<T extends JobType>(
 }
 
 /**
+ * Watches a fire-and-forget request to main: its OUTCOME arrives as
+ * `jobs.*` events, so only a failure of the request itself (a rejected
+ * argument, an IPC error) needs handling — logged, naming what the user
+ * tried.
+ *
+ * @param action - What was requested, completing "Could not …".
+ * @param request - The pending request.
+ */
+function sendJobRequest(action: string, request: Promise<void>): void {
+  request.catch((error: unknown) => {
+    log.error(`Could not ${action}:`, error);
+  });
+}
+
+/**
  * Runs a planned run now — every job in it — `running`, or `queued` while
  * another run is in progress (the queue is serial today). On a failed run
  * this is Retry: main re-plans its jobs and admits them.
@@ -176,7 +192,7 @@ export function stageJob<T extends JobType>(
  * @param runId - The run to start.
  */
 export function runNow(runId: string): void {
-  void api.startRun(runId);
+  sendJobRequest(`start run ${runId}`, api.startRun(runId));
 }
 
 /**
@@ -187,7 +203,7 @@ export function runNow(runId: string): void {
  * @param jobId - The job to run alone.
  */
 export function runOnly(jobId: string): void {
-  void api.runJobAlone(jobId);
+  sendJobRequest(`run job ${jobId} alone`, api.runJobAlone(jobId));
 }
 
 /**
@@ -197,7 +213,7 @@ export function runOnly(jobId: string): void {
  * @param runId - The run to cancel.
  */
 export function cancelRun(runId: string): void {
-  void api.cancelRun(runId);
+  sendJobRequest(`cancel run ${runId}`, api.cancelRun(runId));
 }
 
 /**
@@ -214,7 +230,7 @@ export const retryRun = runNow;
  * @param jobId - The job to discard.
  */
 export function discardJob(jobId: string): void {
-  void api.discardJob(jobId);
+  sendJobRequest(`discard job ${jobId}`, api.discardJob(jobId));
 }
 
 /**
@@ -224,12 +240,12 @@ export function discardJob(jobId: string): void {
  * @param runId - The run to dismiss.
  */
 export function dismissRun(runId: string): void {
-  void api.dismissRun(runId);
+  sendJobRequest(`dismiss run ${runId}`, api.dismissRun(runId));
 }
 
 /** Runs every planned run, oldest first (main's serial queue admits one at a time). */
 export function runAllJobs(): void {
-  void api.runAllJobs();
+  sendJobRequest('run all the planned runs', api.runAllJobs());
 }
 
 /**
@@ -239,7 +255,7 @@ export function runAllJobs(): void {
  * is undone — outputs stay on disk.
  */
 export function dismissDoneRuns(): void {
-  void api.dismissDoneRuns();
+  sendJobRequest('clear the finished runs', api.dismissDoneRuns());
 }
 
 /** The job actions, as one stable object for {@link useJobActions}. */
