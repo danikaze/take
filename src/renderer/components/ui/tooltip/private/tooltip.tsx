@@ -41,7 +41,9 @@ const ARROW_CENTER_INSET = 14;
  * renders through a portal into `document.body`, anchored to the trigger's
  * viewport rect — so no ancestor's `overflow` or stacking context can clip
  * or cover it — and carries a small arrow pointing at the trigger, placed on
- * the bubble edge that faces it (per `side`, shifted per `align`).
+ * the bubble edge that faces it (per `side`, shifted per `align`). The
+ * bubble is as wide as its content up to `max-w-xs`, wrapping longer
+ * content onto several lines.
  *
  * @param props - {@link TooltipProps}.
  * @returns The trigger wrapped in a span; while hovered/focused, the bubble
@@ -113,7 +115,12 @@ export const Tooltip: FC<TooltipProps> = ({
             style={anchor(rect)}
             className={clsx(
               'pointer-events-none fixed z-50 rounded-md px-2 py-1',
-              'bg-ink text-xs whitespace-nowrap text-app shadow-md',
+              'bg-ink text-xs text-app shadow-md',
+              // As wide as the content up to a readable measure (~50
+              // characters), then wrapping onto more lines — a short hint
+              // stays on one line, a long explanation never runs across the
+              // screen; `text-pretty` avoids a lone word on the last line.
+              'w-max max-w-xs text-pretty',
               side === 'top' && '-translate-y-full',
               align === 'center' && '-translate-x-1/2',
               align === 'end' && '-translate-x-full'

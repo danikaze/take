@@ -29,8 +29,8 @@ import { JOBS_EVENT_NAMES, JOBS_METHOD_NAMES } from './jobs';
 import type { JobsApiEvents, JobsApiNamespace } from './jobs';
 import { LOGS_EVENT_NAMES, LOGS_METHOD_NAMES } from './logs';
 import type { LogsApiEvents, LogsApiNamespace } from './logs';
-import { MEDIA_METHOD_NAMES } from './media';
-import type { MediaApiNamespace } from './media';
+import { MEDIA_EVENT_NAMES, MEDIA_METHOD_NAMES } from './media';
+import type { MediaApiEvents, MediaApiNamespace } from './media';
 import { SETTINGS_METHOD_NAMES } from './settings';
 import type { SettingsApiNamespace } from './settings';
 
@@ -109,7 +109,10 @@ export const ALL_API_METHODS_LISTED: AssertAllMethodsListed = true;
  * from each namespace's `<Namespace>ApiEvents`. Payloads are FULL snapshots,
  * never deltas (see roadmap 5.2 in AGENTS.md).
  */
-export type AppApiEvents = JobsApiEvents & FfmpegApiEvents & LogsApiEvents;
+export type AppApiEvents = JobsApiEvents &
+  MediaApiEvents &
+  FfmpegApiEvents &
+  LogsApiEvents;
 
 /** A push event's name (`<namespace>.<event>`). */
 export type ApiEventName = keyof AppApiEvents;
@@ -120,6 +123,7 @@ export type ApiEventName = keyof AppApiEvents;
  */
 export const API_EVENT_NAMES = [
   ...JOBS_EVENT_NAMES,
+  ...MEDIA_EVENT_NAMES,
   ...FFMPEG_EVENT_NAMES,
   ...LOGS_EVENT_NAMES,
 ] as const satisfies readonly ApiEventName[];

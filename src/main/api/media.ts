@@ -1,10 +1,14 @@
+import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
+import type { ReadStream } from 'node:fs';
 import { access, constants, stat } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { Readable } from 'node:stream';
 
-import { protocol } from 'electron';
+import { app, BrowserWindow, protocol } from 'electron';
 
+import { createAudioProxies } from '@main/audio-proxies';
+import type { AudioProxies } from '@main/audio-proxies';
 import {
   isFfmpegError,
   probeMedia,
@@ -13,10 +17,17 @@ import {
 } from '@main/ffmpeg';
 import type { QueryError } from '@main/ffmpeg';
 import { log } from '@main/logs';
+import { onSettingChange, readSetting } from '@main/settings';
 import type { BinaryName } from '@shared/api';
-import { MEDIA_URL_SCHEME, mediaUrlPath } from '@shared/api';
+import {
+  audioProxyUrl,
+  audioProxyUrlId,
+  MEDIA_URL_SCHEME,
+  mediaUrlPath,
+} from '@shared/api';
 import type {
   AppApi,
+  MediaAudioProxyResult,
   MediaOpenErrorKind,
   MediaOpenResult,
   MediaProbeResult,
@@ -25,10 +36,12 @@ import type {
   MediaWaveformResult,
 } from '@shared/api';
 import type { WaveformChannels } from '@shared/media';
+import type { Milliseconds } from '@shared/types';
 import { parseByteRange } from '@shared/utils/byte-range';
 import { fileBaseName } from '@shared/utils/file-path';
 import { videoMimeType } from '@shared/utils/video-file';
 
+import { emitApiEvent } from './events';
 import { getBinaryResolver } from './ffmpeg';
 
 /**
@@ -47,11 +60,71 @@ let openPath: string | undefined;
  */
 let openQueries: AbortController | undefined;
 
-/** Forgets the open file: its URL stops resolving and its queries abort. */
+/**
+ * How old another launch's leftover proxy folder must be before the startup
+ * sweep deletes it — old enough that it can't be a second instance still
+ * running (an e2e run next to `npm run dev`).
+ */
+const STALE_AUDIO_PROXY_AGE: Milliseconds = 24 * 60 * 60_000;
+
+/** The store behind {@link getAudioProxies}, created on first use. */
+let audioProxies: AudioProxies | undefined;
+
+/**
+ * The open file's audio proxies (`src/main/audio-proxies`), written under
+ * the OS temp folder — never `userData`, which roams on Windows — and
+ * pushed to the window as they convert. Created on first use, once the app
+ * is ready.
+ */
+function getAudioProxies(): AudioProxies {
+  audioProxies ??= createAudioProxies({
+    root: join(app.getPath('temp'), 'take-audio-proxies'),
+    onProgress: (progress) => {
+      emitApiEvent('media.audioProxyProgress', progress);
+    },
+  });
+  return audioProxies;
+}
+
+/**
+ * The streams serving audio proxies right now. Chromium keeps a media
+ * request open to buffer ahead, so a proxy is usually still OPEN when it is
+ * deleted — and on Windows an open file (and so its folder) only goes once
+ * its last handle closes. {@link closeProxyStreams} closes them first.
+ */
+const proxyStreams = new Set<ReadStream>();
+
+/**
+ * Closes every stream serving an audio proxy (see {@link proxyStreams}) —
+ * the page loses those responses, which only happens once their proxies
+ * are going anyway.
+ *
+ * @returns Resolves once every stream released its file.
+ */
+async function closeProxyStreams(): Promise<void> {
+  await Promise.all(
+    [...proxyStreams].map(async (stream) => {
+      if (stream.closed) return;
+      const closed = once(stream, 'close');
+      stream.destroy();
+      await closed;
+    })
+  );
+}
+
+/**
+ * Forgets the open file: its URL stops resolving, its queries abort, and
+ * its audio proxies are cancelled, no longer served, and deleted.
+ */
 function forgetOpenFile(): void {
   openQueries?.abort();
   openQueries = undefined;
   openPath = undefined;
+  // Both at once: `clear` forgets the proxies synchronously (a reopen must
+  // not find them), and deleting a file still open works — it goes when
+  // its stream closes.
+  void closeProxyStreams();
+  void getAudioProxies().clear();
 }
 
 /**
@@ -240,7 +313,107 @@ export const mediaHandlers: AppApi['media'] = {
       throw error;
     }
   },
+
+  async prepareAudioProxy(path, streamIndex): Promise<MediaAudioProxyResult> {
+    assertMediaPath(path);
+    assertStreamIndex(streamIndex);
+    if (!openQuery(path)) return cancelledQuery(path);
+    if (!readSetting('convertPreviewAudio')) {
+      return {
+        ok: false,
+        error: {
+          kind: 'cancelled',
+          message: 'Converting the preview audio is turned off',
+        },
+      };
+    }
+    const ffmpeg = await resolvedBinary('ffmpeg');
+    if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
+    try {
+      const result = await getAudioProxies().prepare(ffmpeg, path, streamIndex);
+      if (result.ok) return { ok: true, url: audioProxyUrl(result.value.id) };
+      const error = await classifyQueryFailure(path, result.error);
+      logQueryFailure('Converting the preview audio of', path, error);
+      return { ok: false, error };
+    } catch (error) {
+      if (isFfmpegError(error) && error.kind === 'cancelled') {
+        return cancelledQuery(path);
+      }
+      throw error;
+    }
+  },
 };
+
+/**
+ * The longest quit waits for the proxies' cleanup: past it the app quits
+ * anyway, and the next launch's sweep deletes what is left.
+ */
+const DISPOSE_AUDIO_PROXIES_TIMEOUT: Milliseconds = 3000;
+
+/**
+ * Wires the audio proxies to the app's life — to call once the app is
+ * ready: turning the `convertPreviewAudio` setting off stops the
+ * conversions in flight at once (the setting exists for performance), quit
+ * deletes this launch's proxies, and the folders older launches left
+ * behind are swept.
+ *
+ * Quit is HELD for the deletion, like the jobs' drain (roadmap 5.8): the
+ * first `before-quit` hides the windows, closes the streams still serving
+ * proxies, lets the store kill a conversion in flight and delete the
+ * folder — all of which needs the event loop, since an open file can't go
+ * (on Windows, its folder neither) until its handles close — then quits
+ * again. Every `before-quit` until then is held too, so another holder
+ * finishing first can't quit under it.
+ */
+export function registerAudioProxies(): void {
+  const proxies = getAudioProxies();
+  onSettingChange('convertPreviewAudio', (on) => {
+    log.info(`Converting the preview audio is now ${on ? 'on' : 'off'}`);
+    if (on) return;
+    proxies.cancel();
+  });
+  let disposal: Promise<void> | undefined;
+  let disposed = false;
+  app.on('before-quit', (event) => {
+    if (disposed) return;
+    event.preventDefault();
+    if (disposal) return;
+    for (const window of BrowserWindow.getAllWindows()) {
+      window.hide();
+    }
+    const cleanUp = closeProxyStreams()
+      .then(() => proxies.dispose())
+      .catch((error: unknown) => {
+        log.warn('Could not delete the audio proxies:', error);
+      });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        log.warn(
+          `Deleting the audio proxies took over ${DISPOSE_AUDIO_PROXIES_TIMEOUT} ms: quitting without waiting`
+        );
+        resolve();
+      }, DISPOSE_AUDIO_PROXIES_TIMEOUT);
+    });
+    disposal = Promise.race([cleanUp, timeout]).finally(() => {
+      clearTimeout(timer);
+      disposed = true;
+      app.quit();
+    });
+  });
+  void proxies
+    .sweep(STALE_AUDIO_PROXY_AGE)
+    .then((deleted) => {
+      if (deleted.length === 0) return;
+      log.debug(
+        `Deleted ${deleted.length} old audio proxy folder(s):`,
+        deleted
+      );
+    })
+    .catch((error: unknown) => {
+      log.warn('Could not delete the old audio proxy folders:', error);
+    });
+}
 
 /** IPC arguments are untrusted: a waveform channel count is 1 or 2. */
 function assertWaveformChannels(
@@ -357,25 +530,30 @@ function notFound(): Response {
  * Streams `path` as the answer to a media request, honoring its `Range`
  * header: a 206 with `Content-Range` for a satisfiable range, a 200 with the
  * whole file when there is none, a 416 when it can't be satisfied — plus
- * `Accept-Ranges` and a `Content-Type` from the extension, so Chromium's
- * media loader knows it may seek by re-requesting ranges. Streamed by hand
+ * `Accept-Ranges` and the `Content-Type`, so Chromium's media loader knows
+ * it may seek by re-requesting ranges. Streamed by hand
  * (`fs.createReadStream` → a web stream): `net.fetch` on the file's `file:`
  * URL, the documented shortcut, answers a ranged request with a 200 of the
  * whole file, and a long video would then be read whole on every seek.
  *
- * @param path - The open file's path.
+ * @param path - The file to serve: the open file, or one of its audio proxies.
+ * @param contentType - Its MIME type.
  * @param request - The media element's request.
+ * @param streams - Where to track the file stream while it is open (the
+ *   proxies' {@link proxyStreams}), if anywhere.
  * @returns The response to stream back.
  */
 async function serveMediaFile(
   path: string,
-  request: Request
+  contentType: string,
+  request: Request,
+  streams?: Set<ReadStream>
 ): Promise<Response> {
   let size: number;
   try {
     size = (await stat(path)).size;
   } catch (error) {
-    log.warn(`The open file ${path} can no longer be read:`, error);
+    log.warn(`${path} can no longer be read to serve it:`, error);
     return notFound();
   }
   const range = parseByteRange(request.headers.get('range'), size);
@@ -388,7 +566,7 @@ async function serveMediaFile(
   const { start, end } = range === 'full' ? { start: 0, end: size - 1 } : range;
   const headers: Record<string, string> = {
     'Accept-Ranges': 'bytes',
-    'Content-Type': videoMimeType(path),
+    'Content-Type': contentType,
     'Content-Length': String(size === 0 ? 0 : end - start + 1),
   };
   if (range !== 'full') {
@@ -397,7 +575,12 @@ async function serveMediaFile(
   if (size === 0) {
     return new Response(null, { status: 200, headers });
   }
-  return new Response(Readable.toWeb(createReadStream(path, { start, end })), {
+  const stream = createReadStream(path, { start, end });
+  if (streams) {
+    streams.add(stream);
+    stream.once('close', () => streams.delete(stream));
+  }
+  return new Response(Readable.toWeb(stream), {
     status: range === 'full' ? 200 : 206,
     headers,
   });
@@ -407,10 +590,24 @@ async function serveMediaFile(
  * Serves the open file through `take-media://` — the media namespace's
  * outbound side, to call once the app is ready. Only a URL naming EXACTLY
  * the open path resolves (a stale URL of a since-closed file gets a 404, so
- * does a file that vanished since); see {@link serveMediaFile} for how.
+ * does a file that vanished since), plus the URLs of its ready audio
+ * proxies (`take-media://proxy/<id>` — deleted, and so 404, once the file
+ * closes); see {@link serveMediaFile} for how.
  */
 export function registerMediaProtocol(): void {
   protocol.handle(MEDIA_URL_SCHEME, (request) => {
+    const proxyId = audioProxyUrlId(request.url);
+    if (proxyId !== undefined) {
+      const proxy = getAudioProxies().lookup(proxyId);
+      if (!proxy) {
+        // Normal for a closed file's late request, like below.
+        log.debug(
+          `Refused a media request for ${request.url}: no such audio proxy`
+        );
+        return notFound();
+      }
+      return serveMediaFile(proxy.path, proxy.mimeType, request, proxyStreams);
+    }
     const path = mediaUrlPath(request.url);
     if (path === undefined || path !== openPath) {
       // Normal for a closed file's late request; anything else is the page
@@ -420,6 +617,6 @@ export function registerMediaProtocol(): void {
       );
       return notFound();
     }
-    return serveMediaFile(path, request);
+    return serveMediaFile(path, videoMimeType(path), request);
   });
 }

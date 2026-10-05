@@ -4,7 +4,9 @@ import { selectAtom } from 'jotai/utils';
 import {
   closeMediaFile,
   getPathForFile,
+  onApiEvent,
   openMediaFile,
+  prepareMediaAudioProxy,
   probeMediaFile,
   readMediaSubtitles,
   readMediaWaveform,
@@ -22,7 +24,11 @@ import type {
 } from '@shared/api';
 import { ACTIVE_JOB_STATUSES, isStructuralJob } from '@shared/jobs';
 import type { AddStreamJob, Job, RemoveStreamJob } from '@shared/jobs';
-import { isEditableSubtitle, subtitleCodecKind } from '@shared/media';
+import {
+  isEditableSubtitle,
+  isPreviewPlayableAudio,
+  subtitleCodecKind,
+} from '@shared/media';
 import type {
   AudioStreamDescriptor,
   FileDescriptor,
@@ -136,6 +142,36 @@ export type WaveformState =
     };
 
 /**
+ * Where one audio stream's AUDIO PROXY stands (see
+ * {@link LoadedMedia.audioProxies}) — the temporary copy the Preview plays
+ * a track through when Chromium can't decode its codec: waiting behind the
+ * other reads of the file, being converted (how far: see
+ * {@link useAudioProxy}), ready with the URL to play, or failed with the
+ * reason.
+ */
+export type AudioProxyState =
+  | {
+      /** Discriminant: queued behind the file's other reads. */
+      status: 'queued';
+    }
+  | {
+      /** Discriminant: ffmpeg is converting it. */
+      status: 'converting';
+    }
+  | {
+      /** Discriminant. */
+      status: 'ready';
+      /** The proxy's `take-media://proxy/…` URL, for the Preview's `<audio>` element. */
+      url: string;
+    }
+  | {
+      /** Discriminant. */
+      status: 'failed';
+      /** Why the conversion failed (never `cancelled` — a cancelled one leaves no trace). */
+      error: MediaQueryError;
+    };
+
+/**
  * The loaded media file with everything ffprobe reported about it. The
  * pristine snapshot: only loading/closing a file writes it — plus the probe
  * filling the streams in (`media.probe`, roadmap 5.6) and the `<video>`
@@ -175,6 +211,15 @@ export type LoadedMedia = {
    * goes with it. The demo's entries are synthesized fixtures.
    */
   waveforms: ReadonlyMap<number, WaveformState>;
+  /**
+   * Per audio stream index, its audio proxy (see {@link AudioProxyState})
+   * — only for a SELECTED track the Preview can't decode
+   * (`isPreviewPlayableAudio`), converted while the `convertPreviewAudio`
+   * setting is on ({@link ensureAudioProxy}). Main deletes the proxies
+   * when the file closes, the moment this whole object goes. Always empty
+   * for the demo.
+   */
+  audioProxies: ReadonlyMap<number, AudioProxyState>;
   /**
    * The duration PLAYBACK runs on — the `<video>` element's own, once its
    * `loadedmetadata` reported it ({@link reportVideoMetadata}). Playback
@@ -325,6 +370,16 @@ const volumeAtom = atom(DEFAULT_VOLUME);
  * components use {@link usePlayback}.
  */
 export const selectedAudioIndexAtom = atom<number | undefined>(undefined);
+
+/**
+ * How far the audio proxy being converted got (`media.audioProxyProgress`)
+ * — at most one converts at a time (the read queue is serial). Its own
+ * atom, apart from {@link loadedMediaAtom}: it ticks twice a second, and
+ * only the Preview's note shows it. Components use {@link useAudioProxy}.
+ */
+const audioProxyProgressAtom = atom<
+  { streamIndex: number; outTime: Milliseconds } | undefined
+>(undefined);
 
 /**
  * Stream index of the subtitle track overlaid on the preview; `undefined` =
@@ -687,6 +742,7 @@ function resetWorkspace(
   store.set(selectedStreamIndexAtom, undefined);
   store.set(playbackClockAtom, { position: 0 });
   store.set(selectedAudioIndexAtom, defaultAudioIndex(media?.streams ?? []));
+  store.set(audioProxyProgressAtom, undefined);
   store.set(overlaySubtitleIndexAtom, undefined);
   store.set(resetSubtitleEditingAtom);
 }
@@ -740,6 +796,7 @@ async function loadDemoMedia(): Promise<void> {
           { status: 'ready' as const, waveform },
         ])
       ),
+      audioProxies: new Map(),
     },
     videoUrl,
     true
@@ -793,6 +850,7 @@ async function loadMediaPath(path: string): Promise<void> {
       probe: { status: 'loading' },
       subtitleReads: new Map(),
       waveforms: new Map(),
+      audioProxies: new Map(),
     },
     mediaUrl(path)
   );
@@ -804,16 +862,18 @@ async function loadMediaPath(path: string): Promise<void> {
   enqueueMediaRead(() =>
     readSubtitleStreams(path, probed.info.streams, generation)
   );
+  // The proxy before the waveform: a silent preview is the louder gap.
+  ensureAudioProxy();
   ensureWaveform();
 }
 
 /**
  * The queue every read of the loaded file goes through, one at a time:
- * the subtitle reads, then the waveform of the selected track, then any
- * track selected later. Each read makes ffmpeg walk the whole container,
- * and serial passes let the OS page cache serve the second one on; parallel
- * passes over one big file would thrash the disk. A task's own failure is
- * logged and never blocks the next.
+ * the subtitle reads, then the selected track's audio proxy (when it needs
+ * one) and its waveform, then those of any track selected later. Each read
+ * makes ffmpeg walk the whole container, and serial passes let the OS page
+ * cache serve the second one on; parallel passes over one big file would
+ * thrash the disk. A task's own failure is logged and never blocks the next.
  */
 let mediaReads: Promise<void> = Promise.resolve();
 
@@ -883,6 +943,103 @@ export function ensureWaveform(): void {
       return;
     }
     setWaveformState(index, { status: 'ready', waveform: result.waveform });
+  });
+}
+
+/**
+ * Records one track's audio proxy state on the loaded media — or removes
+ * it (`undefined`), so the next {@link ensureAudioProxy} starts over.
+ */
+function setAudioProxyState(
+  streamIndex: number,
+  state: AudioProxyState | undefined
+): void {
+  const media = store.get(loadedMediaAtom);
+  if (!media) return;
+  const audioProxies = new Map(media.audioProxies);
+  if (state === undefined) {
+    audioProxies.delete(streamIndex);
+  } else {
+    audioProxies.set(streamIndex, state);
+  }
+  store.set(loadedMediaAtom, { ...media, audioProxies });
+}
+
+/**
+ * Makes sure the SELECTED audio track can be heard in the Preview: when
+ * Chromium can't decode its codec (`isPreviewPlayableAudio`) and the
+ * `convertPreviewAudio` setting is on, main converts it into an audio
+ * proxy (`media.prepareAudioProxy`) — queued behind the reads in flight
+ * ({@link mediaReads}), since it reads the whole file too. Skipped when the
+ * track is already queued, converting or ready (a failed one is retried),
+ * and for the demo. Called after the probe, on every track selection, and
+ * when the setting changes (`WorkspacePreview`). A track deselected — or
+ * the setting turned off — while queued is dropped from the queue; one
+ * already converting finishes into the cache (main's cancellation is per
+ * file, not per query), unless the setting is turned off, which main
+ * follows by cancelling it.
+ */
+export function ensureAudioProxy(): void {
+  const media = store.get(loadedMediaAtom);
+  const index = store.get(selectedAudioIndexAtom);
+  if (
+    !media ||
+    store.get(isDemoVideoAtom) ||
+    media.probe.status !== 'ready' ||
+    index === undefined ||
+    !readSetting('convertPreviewAudio')
+  ) {
+    return;
+  }
+  const stream = media.streams.find((entry) => entry.index === index);
+  if (stream?.type !== 'audio' || isPreviewPlayableAudio(stream.codec)) return;
+  const current = media.audioProxies.get(index);
+  if (current && current.status !== 'failed') return;
+  setAudioProxyState(index, { status: 'queued' });
+  const generation = loadGeneration;
+  const { path } = media.file;
+  enqueueMediaRead(async () => {
+    if (generation !== loadGeneration) return;
+    if (
+      store.get(selectedAudioIndexAtom) !== index ||
+      !readSetting('convertPreviewAudio')
+    ) {
+      setAudioProxyState(index, undefined);
+      return;
+    }
+    setAudioProxyState(index, { status: 'converting' });
+    const stopProgress = onApiEvent('media.audioProxyProgress', (progress) => {
+      if (
+        generation !== loadGeneration ||
+        progress.path !== path ||
+        progress.streamIndex !== index
+      ) {
+        return;
+      }
+      store.set(audioProxyProgressAtom, {
+        streamIndex: index,
+        outTime: progress.outTime,
+      });
+    });
+    try {
+      const result = await prepareMediaAudioProxy(path, index);
+      if (generation !== loadGeneration) return;
+      if (!result.ok) {
+        setAudioProxyState(
+          index,
+          result.error.kind === 'cancelled'
+            ? undefined
+            : { status: 'failed', error: result.error }
+        );
+        return;
+      }
+      setAudioProxyState(index, { status: 'ready', url: result.url });
+    } finally {
+      stopProgress();
+      if (generation === loadGeneration) {
+        store.set(audioProxyProgressAtom, undefined);
+      }
+    }
   });
 }
 
@@ -1390,12 +1547,14 @@ export function setVolume(volume: number): void {
 }
 
 /**
- * Selects the audio track to "play".
+ * Selects the audio track to play — converting it first when the Preview
+ * can't decode it ({@link ensureAudioProxy}) — and the waveform's source.
  *
  * @param index - The audio stream's container index.
  */
 export function selectAudio(index: number): void {
   store.set(selectedAudioIndexAtom, index);
+  ensureAudioProxy();
   ensureWaveform();
 }
 
@@ -1666,5 +1825,55 @@ export function usePlayback(): PlaybackState {
     selectSubtitle,
     reportVideoMetadata,
     syncVideoPosition,
+  };
+}
+
+/** What {@link useAudioProxy} returns. */
+export type AudioProxyView = {
+  /**
+   * The SELECTED track's audio proxy, if it has (or is getting) one — see
+   * {@link AudioProxyState}. `undefined` for a track the Preview plays
+   * itself, and for one it can't while the conversion is turned off.
+   */
+  state: AudioProxyState | undefined;
+  /** Media time converted so far, while the selected track's proxy converts. */
+  convertedUpTo: Milliseconds | undefined;
+  /**
+   * Re-checks that the selected track gets its proxy (see
+   * {@link ensureAudioProxy}) — the Preview calls it when the
+   * `convertPreviewAudio` setting changes.
+   */
+  ensureAudioProxy: () => void;
+};
+
+/** The selected track's entry of {@link LoadedMedia.audioProxies}. */
+const selectedAudioProxyAtom = atom((get) => {
+  const index = get(selectedAudioIndexAtom);
+  return index === undefined
+    ? undefined
+    : get(loadedMediaAtom)?.audioProxies.get(index);
+});
+
+/** The selected track's conversion progress (see {@link audioProxyProgressAtom}). */
+const selectedAudioProxyProgressAtom = atom((get) => {
+  const progress = get(audioProxyProgressAtom);
+  return progress?.streamIndex === get(selectedAudioIndexAtom)
+    ? progress?.outTime
+    : undefined;
+});
+
+/**
+ * The selected audio track's audio proxy, for the Preview: whether it
+ * plays through one (and its URL) or why it can't yet — kept apart from
+ * {@link usePlayback}, since the progress ticks twice a second while a
+ * proxy converts and only the Preview needs it.
+ *
+ * @returns The current {@link AudioProxyView}.
+ */
+export function useAudioProxy(): AudioProxyView {
+  return {
+    state: useAtomValue(selectedAudioProxyAtom),
+    convertedUpTo: useAtomValue(selectedAudioProxyProgressAtom),
+    ensureAudioProxy,
   };
 }

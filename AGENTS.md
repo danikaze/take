@@ -74,8 +74,11 @@ subtitle synchronization (global delay, per-line time/duration edits).
      EXPERIMENTAL Blink feature, so main enables `AudioVideoTracks` on the
      window (`enableBlinkFeatures` — the only way to hear a non-default
      track without transcoding), and `WorkspacePreview` enables the entry
-     at the selected stream's position among the audio streams in container
-     order (the list's order too), on selection and at `loadedmetadata`;
+     at the selected stream's position among the audio streams Chromium
+     DECODES, in container order (the list's order too — Chromium leaves
+     the others out of `audioTracks` altogether, verified 2026-10-05: two
+     AC-3 tracks list as 0; those play through the audio proxy, see 5.6's
+     fourth slice), on selection and at `loadedmetadata`;
      lib.dom lacks the type, so the component declares a structural one for the audio picked in the header's
      waveform select — shared with the preview's Audio select, label-only
      when the file has a single audio stream; the sync ACTION is still to
@@ -880,7 +883,10 @@ readPaths, writePaths, probe?, detect? })` → `current()` (awaits the
        drain (5.8): the adapter's `registerJobsQuitDrain` (installed by
        `registerAppApi`) holds the first `before-quit` while runs execute —
        windows hidden at once, every run aborted, their CANCELLATION
-       awaited (milliseconds) — then quits again behind a flag. The adapter
+       awaited (milliseconds) — then quits again behind a flag; every
+       `before-quit` DURING the drain is held too, since the audio proxies
+       hold quit for their cleanup as well (5.6's fourth slice) and
+       whichever finishes first re-issues the quit under the other. The adapter
        also refuses a job whose source (or added file) path isn't absolute,
        and seeds NOTHING any more: `mock-jobs.ts`/`MOCK_JOBS` are deleted
        (a run on the demo path would only fail, and the seeded e2e flows
@@ -1316,6 +1322,102 @@ pipe:1` — ffmpeg converts whatever TEXT codec the track has (`subrip`,
        and draws non-flat bars. Next: the `+ Add` file's
        own read (`fs.readFile` + `parseSrt`, encoding detection) with the
        real picker, and the Subtitles/Timeline skeletons of 4.6.
+       **FOURTH SLICE ✅ — the Preview's AUDIO PROXY (landed 2026-10-05, owner
+       request: "some videos give no audio").** Chromium decodes only a few
+       audio codecs and SKIPS a stream of any other — it never reaches the
+       element's `audioTracks` (verified: a film with two AC-3 tracks lists
+     0. and the video plays mute, which is common in films (`ac3`, `eac3`,
+        `dts`, `truehd`). ONE rule says which: `PREVIEW_AUDIO_CODECS` /
+        `isPreviewPlayableAudio` (`@shared/media` — `aac`, `mp3`, `opus`,
+        `vorbis`, `flac`, the common `pcm_*`; deliberately conservative: a
+        missing codec costs a needless conversion, a wrong one would play
+        silent; re-check on an Electron upgrade, like 3.11). Such a track, when
+        SELECTED, is converted by ffmpeg into a temporary stereo copy the
+        Preview plays: layer A's `transcodeAudioProxy` (`-map 0:N -ac 2`,
+        `-progress pipe:1`) writes the first `AUDIO_PROXY_FORMATS` entry the
+        build has the encoder for — Opus/WebM at `-compression_level 0`, 128k
+        (MEASURED on a two-hour 5.1 AC-3 film: ~15–25 s, 110 MB, mostly
+        reading the file), else ffmpeg's native AAC/M4A (`-aac_coder fast`,
+        `+faststart`; in every build, about twice as slow — the default coder
+        twice slower again) — detected from ffmpeg's "Unknown encoder" on
+        stderr; a failed or cancelled conversion deletes what it wrote. Main's
+        store is `src/main/audio-proxies` (`createAudioProxies`, stateful,
+        `electron`-free, unit-tested over a fake transcode): per-stream cache
+        while the file stays open, a request for a conversion in flight JOINS
+        it, `cancel()` aborts conversions (ready proxies stay), `clear()`
+        cancels and deletes everything (the adapter calls it whenever the open
+        file is forgotten), ids are random UUIDs. Files live in
+        `<OS temp>/take-audio-proxies/<launch uuid>/` — never `userData`,
+        which roams on Windows. **Quit HOLDS for the deletion**
+        (`registerAudioProxies`, like the jobs' drain): the first
+        `before-quit` hides the windows, closes the protocol streams still
+        serving proxies (`proxyStreams` — Chromium keeps a media request
+        open to buffer ahead), then `dispose()` cancels a conversion in
+        flight, awaits it (ffmpeg killed, partial deleted) and deletes the
+        launch folder with retries, then the quit is re-issued; every
+        `before-quit` meanwhile is held too, capped at 3 s. WHY (owner report,
+        2026-10-05): the first cut deleted synchronously at `will-quit` and
+        hit `ENOTEMPTY` — on Windows an OPEN file deleted is only
+        delete-pending and keeps its folder non-empty until its last handle
+        closes, and a synchronous delete gives no handle the chance to; a
+        quit mid-conversion would even have left the partial behind.
+        Measured after the fix: quitting while the proxy plays or while it
+        converts takes ~150–180 ms and leaves nothing. Closing a file closes
+        its proxy streams and clears its proxies at once (deleting an open
+        file works; it goes when its stream closes). The startup `sweep`
+        still deletes OTHER launches' folders: an empty one at once, one
+        with proxies after 24 h (a crash; never a concurrent instance's live
+        files). Contract: `media.prepareAudioProxy(path,
+streamIndex)` → `MediaAudioProxyResult` (`{ ok, url }` or the
+        `MediaQueryError`, `cancelled` also meaning "turned off") + the event
+        `media.audioProxyProgress` (`AudioProxyProgress`: path, stream, the
+        `outTime` converted so far — the renderer derives the share from the
+        probe's duration; the first `media` event). The proxy is SERVED by the
+        same `take-media://` handler under its own host
+        (`audioProxyUrl`/`audioProxyUrlId`: `take-media://proxy/<id>`, with
+        ranges and the format's MIME type) — a stale id 404s like a closed
+        file's URL. **The `convertPreviewAudio` setting** (Settings →
+        Playback, "Convert unsupported audio", default ON, a tooltip explaining
+        the cost): main FOLLOWS it live (`onSettingChange`) — turning it off
+        cancels the conversion in flight, and `prepareAudioProxy` answers
+        `cancelled` while it is off; a proxy already converted keeps playing
+        (it costs nothing). **Renderer:** `LoadedMedia.audioProxies`
+        (`AudioProxyState`: `queued` | `converting` | `ready` + url | `failed`)
+        and `ensureAudioProxy()` — the waveform's shape: called after the probe
+        (queued BEFORE the waveform, after the subtitle reads, in the one
+        serial read queue), on every track selection and when the setting
+        changes (`WorkspacePreview`'s effect); a track deselected or the
+        setting turned off while QUEUED drops out at its turn; one already
+        converting finishes into the cache (main's cancellation is per file —
+        only the setting cancels it); a failed one retries on the next ensure.
+        The progress ticks in its own atom (`audioProxyProgressAtom`, read by
+        `useAudioProxy()` — not `usePlayback()`, so nothing else re-renders
+        twice a second). **Playback:** `WorkspacePreview` mutes the `<video>`
+        whenever the selected track isn't one it decodes (else Chromium would
+        play ANOTHER, decodable track under a selection naming this one), maps
+        `audioTracks` by position among the DECODABLE streams (it used to count
+        all audio streams — wrong for a file mixing both), and renders a
+        hidden `<audio>` for a ready proxy that `useProxyAudio` keeps in step
+        with the video as master: play/pause/seek/stall (`waiting`) followed,
+        re-seeked past 0.15 s of drift, caught up when it loads mid-playback
+        (measured on the two-hour film: 60 ms apart, also right after a seek
+        to 1:12:00). Until it plays, `PanelVideo`'s new `audioNote`
+        (`PanelVideoAudioNote`, `private/audio-note.tsx`, four stories) says
+        why over the video: `queued`, `converting` with the percentage,
+        `failed` (reason as tooltip), or `off` with a "Settings" button landing
+        on Settings → Playback (`onOpenAudioSettings`). Tests: unit —
+        `isPreviewPlayableAudio`, the proxy URLs, the setting guard,
+        `audioProxyArgs` + `transcodeAudioProxy` (fake ffmpegs: the Opus
+        write with progress, the AAC fallback, no encoder at all, the partial
+        deleted; POSIX-only like the other fakes) and the store (cache, join,
+        failure not cached, cancel, a conversion finishing as it is cancelled
+        → deleted, clear, dispose — also mid-conversion — and sweep); e2e `tests/e2e/audio-proxy.spec.ts`
+        (skips without ffmpeg) on the new `tests/assets/sample-mixed-audio.mkv`
+        (`npm run assets:mixed-audio`: eng AC-3 default + jpn AAC) — the proxy
+        plays in step with the muted video, `audioTracks` lists only the AAC
+        track, switching to it drops the proxy and unmutes, switching back
+        reuses the cache; and with the setting seeded off, the `off` note, its
+        Settings button, and turning the setting on converting the track.
    - 5.7 ✅ **Types graduated to `src/shared` — as TOPIC folders, not into the
      API contract files.** `renderer/shared/media` → `src/shared/media/`
      (`FileDescriptor`, `StreamDescriptor` + variants, `SubtitleCue`, …) and
@@ -1668,10 +1770,15 @@ found` rows) and drives `setPaths` with paths that are missing/not
      - _Media_ — the open dialog's pick or cancel (`debug`); a file opened,
        closed (`info`), or failing to open or to be queried (`warn`, never a
        cancellation); probe, cue and waveform reads with their timing
-       (`debug`); a media request refused as not the open file (`debug`),
-       the open file vanishing under the protocol (`warn`). Renderer side:
-       the preview's dimensions, duration and audio track count (`debug`),
-       an audio track list that doesn't match the probe or is unavailable
+       (`debug`); an audio proxy conversion starting (`debug`) and done with
+       its timing, path, type and size (`info`), ffmpeg lacking an encoder
+       for it (`info`), the conversion setting switched (`info`), old proxy
+       folders swept (`debug`), a proxy file that couldn't be deleted
+       (`warn`); a media request refused as not the open file or an unknown
+       proxy (`debug`), a served file vanishing under the protocol (`warn`).
+       Renderer side: the preview's dimensions, duration and audio track
+       count (`debug`), a proxy that won't play (`warn`), an audio track
+       list that doesn't match the probe's decodable tracks or is unavailable
        with several tracks (`warn`), a file the preview can't play with its
        media error, a `play()` rejected for anything but an abort (`warn`);
        a rejected drop (`info`), several files dropped (`debug`), a drop
@@ -1760,6 +1867,7 @@ is actually validated against.
 | `npm run icon:render`                             | Re-render `resources/icon.png` from `app-icon.svg` (runs inside Electron)      |
 | `npm run fixtures:capture`                        | Re-capture `tests/fixtures/ffprobe/*.json` from `tests/assets` (local ffprobe) |
 | `npm run assets:multitrack`                       | Regenerate `tests/assets/sample-multitrack.mkv` (local ffmpeg)                 |
+| `npm run assets:mixed-audio`                      | Regenerate `tests/assets/sample-mixed-audio.mkv` (local ffmpeg)                |
 
 Packaging note: each platform build should run on its native OS (or CI matrix). Cross-building
 Windows from macOS/Linux is unreliable (signing, native deps). Per-platform builds also mean
@@ -1811,8 +1919,10 @@ src/
               api/settings.ts — the thin adapter over settings/, api/jobs.ts
               — the job manager's adapter: the binary resolver injected as
               the runs' ffmpeg, the quit drain, no seeds, api/media.ts — the
-              open file: `open`/`close` over `fs.stat` plus the `take-media://`
-              protocol handler streaming ONLY that file, with byte ranges,
+              open file: `open`/`close` over `fs.stat`, its queries, its
+              audio proxies (`prepareAudioProxy`, the setting they follow)
+              plus the `take-media://` protocol handler streaming ONLY that
+              file and its proxies, with byte ranges,
               api/dialogs.ts — the native OS dialogs, `openMedia` today,
               api/ffmpeg.ts — the binary resolver's adapter, wiring it to
               settings/ and to the `ffmpeg.statusChanged` event and kicking
@@ -1825,14 +1935,19 @@ src/
               settings/ = main's OWN access to the electron-store settings
               file (readSettings/readSetting/writeSetting, validated; the
               adapter and the resolver read through it; `onSettingChange`
-              lets main follow a setting live). Beneath them, four
-              `electron`-free folders (eslint-enforced; roadmap 5.1, 4
+              lets main follow a setting live). Beneath them, five
+              `electron`-free folders (eslint-enforced; roadmap 5.1, 4, 5.6
               and 7): logs/ = the application logger (`log`, the ONE
               instance main code logs through, and the transport factories
               — roadmap 7), below everything else so every module may log;
+              audio-proxies/ = the store of the Preview's audio proxies
+              (converted per stream through ffmpeg/, cached while the file
+              stays open, deleted with it, the temp folder swept — roadmap
+              5.6's fourth slice);
               ffmpeg/ = the typed ffmpeg/ffprobe library (one exported
               function per app feature — the queries `probeBinaryVersion`,
-              `probeMedia`, `readSubtitleStream`, `readWaveform`, and THE
+              `probeMedia`, `readSubtitleStream`, `readWaveform`, the
+              Preview's `transcodeAudioProxy`, and THE
               operation `executeRun` over a `RunPlan`; private/ = the
               untyped spawn runner, the error type, the parsers, the
               run-plan type, the arg builder and the command formatter),
@@ -1846,7 +1961,7 @@ src/
               planning check is still to come). Dependency direction is
               strictly
               api/ → jobs/ → binaries/ → ffmpeg/ (→ logs/, importable by
-              all of them).
+              all of them), with audio-proxies/ between api/ and ffmpeg/.
   preload/    Preload script — bridges the allowlisted API via contextBridge
               (window.appApi) and exposes the static app constants
               (window.appConstants — contract in shared/api/app-constants.ts,
@@ -1940,7 +2055,8 @@ tests/
               `process.execPath -e` as a fake binary, the version probe,
               the queries and the run operation, the parsers and the arg
               builder against tests/fixtures; binaries/ = the resolver and
-              system detection over fakes; logs/ = the logger, its
+              system detection over fakes; audio-proxies/ = the proxy store
+              over a fake transcode and a temp dir; logs/ = the logger, its
               transports (the file one against a temp dir) and the shared
               log helpers; helpers/ = shared test seams,
               e.g. fake-binary.ts, which writes `#!/bin/sh` stand-ins for
@@ -1964,7 +2080,9 @@ tests/
               found); jobs-run.spec.ts previews the merged run and runs
               real jobs on a temp copy of the multitrack asset (skips
               without ffmpeg); logs.spec.ts covers the Logs screen, its
-              filters and the log file's level setting
+              filters and the log file's level setting; audio-proxy.spec.ts
+              plays an AC-3 track through its audio proxy and covers the
+              conversion setting (skips without ffmpeg)
   assets/     Real (tiny, synthetic) media fixtures committed to the repo —
               shared by the e2e suite AND `PanelVideo`'s `WithVideoElement`
               Storybook story (served at the Storybook root by `staticDirs`,
@@ -1974,9 +2092,10 @@ resources/    Runtime assets the main process imports (`?asset`) — today only
               icon.png, the rendered OS icon (see "App identity & build info")
 scripts/      Maintenance scripts behind npm scripts — render-app-icon.mjs
               (`npm run icon:render`, runs inside Electron),
-              capture-probe-fixtures.mjs (`npm run fixtures:capture`) and
-              generate-multitrack-asset.sh (`npm run assets:multitrack`) —
-              the last two need a LOCAL ffprobe/ffmpeg (dev tools, never app
+              capture-probe-fixtures.mjs (`npm run fixtures:capture`),
+              generate-multitrack-asset.sh (`npm run assets:multitrack`) and
+              generate-mixed-audio-asset.sh (`npm run assets:mixed-audio`) —
+              the last three need a LOCAL ffprobe/ffmpeg (dev tools, never app
               dependencies)
 out/          electron-vite build output (gitignored)
 dist/         electron-builder distributables (gitignored)
@@ -1992,7 +2111,8 @@ code consumes it only through `useAppConstants()` in `src/renderer/shared/app-co
 never the global) and the preload-native `window.appFiles` helpers (`getPathForFile`,
 wrapped by `renderer/api`). The renderer's CSP lives in `src/renderer/index.html`;
 `media-src` allows `'self'` and the app's own `take-media:` scheme, whose handler serves
-ONLY the file `media.open` accepted (roadmap 5.9) — never `file:`, never `blob:`.
+ONLY the file `media.open` accepted (roadmap 5.9) and that file's audio proxies, by random
+id (roadmap 5.6) — never `file:`, never `blob:`.
 
 The API is **typed end-to-end at compile time** and organized in **namespaces**
 (`app`, `settings`, `jobs`, `media`, `dialogs`, …): the bridge shape is
@@ -2266,8 +2386,8 @@ folder, Open in editor).
   `useSubtitleEditing()`, `useTimeline()`, `useSubtitleOverlayText()`,
   `useRunIds()`, `useRun(id)`, `useRunJobs(ids)`, `useJob(id)`, `useJobsSummary()`,
   `useHasPlannedRuns()`, `useHasDoneRuns()`, `useJobActions()`,
-  `useSetting(key)`, `useThemeClass()`, `useNavigation()`, `useAppInfo()`,
-  `useFfmpegStatus()`, `useFfmpegAvailability()`, `useFfmpegActions()`,
+  `useAudioProxy()`, `useSetting(key)`, `useThemeClass()`, `useNavigation()`,
+  `useAppInfo()`, `useFfmpegStatus()`, `useFfmpegAvailability()`, `useFfmpegActions()`,
   `useFilteredLogEntries()`, `useLogLevelCounts()`, `useHasLogEntries()`,
   `useLogFilter()`, `useLogsActions()`).
 - **State is the only caller of `renderer/api`** (enforced by the boundaries
@@ -2472,8 +2592,8 @@ folder, Open in editor).
     e.g. `launch.ts`/`drop.ts`) and `playwright.config.ts` — both guard against
     IDE auto-import accidents;
   - `electron`/`@electron/*` inside `src/main/jobs/**`, `src/main/binaries/**`,
-    `src/main/ffmpeg/**` and `src/main/logs/**` — main's electron-free layers
-    (roadmap 5.1, 4 and 7)
+    `src/main/audio-proxies/**`, `src/main/ffmpeg/**` and `src/main/logs/**` —
+    main's electron-free layers (roadmap 5.1, 4, 5.6 and 7)
     hold the logic worth unit-testing, and vitest can only load them while
     nothing in them imports Electron; wire Electron in `src/main/api` instead
     (`src/main/settings` imports `electron-store`, which needs Electron at
@@ -2636,6 +2756,18 @@ folder, Open in editor).
   (spawned, never linked; never redistributed by us); the remaining choice
   is WHICH builder to pin (BtbN / gyan / martin-riedl, …), made when the
   download lands (order (5)).
+- **Audio proxy follow-ups (landed 2026-10-05 "to see how it goes" — roadmap 5.6's
+  fourth slice; none decided).** Measured: ~15–25 s and ~110 MB for a two-hour 5.1 film
+  with libopus, about twice that on the AAC fallback; most of it is reading the file.
+  Candidates if it proves slow in use: (a) read the WAVEFORM of a proxied track from its
+  proxy (a ~100 MB file instead of the multi-GB container); (b) ONE ffmpeg pass writing
+  both the proxy and the waveform PCM (two outputs, one demux); (c) cancel a conversion
+  in flight when another track is selected (today it finishes into the cache, the
+  waveform's rule — a per-query cancel would need its own `media` method); (d) start
+  playback before the conversion ends (a growing file, or on-demand segments from the
+  playhead) — the real fix for "slow", and the most work; (e) keep proxies across
+  reopening the same file (keyed by path + size + mtime) instead of deleting them on
+  close.
 - CI workflow (lint + typecheck + test on push) — once a remote exists.
 - Runtime validation of IPC payloads (e.g. zod) — before real file operations. (The
   `settings` and `jobs` namespaces already validate their own by hand —

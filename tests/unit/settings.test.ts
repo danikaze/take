@@ -83,6 +83,8 @@ describe('isSettingValue', () => {
     expect(isSettingValue('warnOverlappingCues', false)).toBe(true);
     expect(isSettingValue('warnOverlappingCues', 'true')).toBe(false);
     expect(isSettingValue('warnOverlappingCues', 0)).toBe(false);
+    expect(isSettingValue('convertPreviewAudio', true)).toBe(true);
+    expect(isSettingValue('convertPreviewAudio', 'off')).toBe(false);
   });
 
   it('accepts any string as a binary path — the probe validates it, not the store', () => {

@@ -147,6 +147,8 @@ NAME through its `ariaLabel` prop (a tooltip is a hover-only description, not a 
 </Tooltip>
 ```
 
+Make sure tooltips don't expand into long lines (keep it `max-w-xs` ~50 characters), so a hint never runs across the screen, but a wall of wrapped text is no better.
+
 ## UI copy
 
 ### The command modifier key renders via `useAppConstants()`

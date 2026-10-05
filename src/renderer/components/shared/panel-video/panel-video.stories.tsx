@@ -155,6 +155,64 @@ export const SubtitlesOff: Story = {
   ),
 };
 
+/** The `ac3` track selected: a codec the Preview can't decode itself. */
+const AC3_TRACK_ARGS = {
+  audioStreams: AUDIO_STREAMS,
+  subtitleStreams: SUBTITLE_STREAMS,
+  selectedAudioIndex: 2,
+  clock: { position: CURRENT },
+  duration: DURATION,
+  volume: 60,
+};
+
+/** Renders the panel with the args at the stories' usual size. */
+const renderSized: Story['render'] = (args) => (
+  <div className="h-96 max-w-2xl">
+    <PanelVideo {...args} />
+  </div>
+);
+
+/** The `ac3` track's audio proxy converting, 42% through the file. */
+export const AudioConverting: Story = {
+  args: {
+    ...AC3_TRACK_ARGS,
+    audioNote: { status: 'converting', codec: 'ac3', progress: 0.42 },
+  },
+  render: renderSized,
+};
+
+/** The `ac3` track's conversion waiting behind the file's other reads. */
+export const AudioQueued: Story = {
+  args: {
+    ...AC3_TRACK_ARGS,
+    audioNote: { status: 'queued', codec: 'ac3' },
+  },
+  render: renderSized,
+};
+
+/** The conversion turned off: the track stays silent, the note links to Settings. */
+export const AudioConversionOff: Story = {
+  args: {
+    ...AC3_TRACK_ARGS,
+    audioNote: { status: 'off', codec: 'ac3' },
+    onOpenAudioSettings: () => undefined,
+  },
+  render: renderSized,
+};
+
+/** The conversion failed — the reason is the note's tooltip. */
+export const AudioConversionFailed: Story = {
+  args: {
+    ...AC3_TRACK_ARGS,
+    audioNote: {
+      status: 'failed',
+      codec: 'ac3',
+      error: { kind: 'binary-unavailable' },
+    },
+  },
+  render: renderSized,
+};
+
 /**
  * Real-file fixtures (`tests/assets/`, served at the Storybook root by
  * `staticDirs` — `.storybook/main.ts`) covering the containers/codecs the

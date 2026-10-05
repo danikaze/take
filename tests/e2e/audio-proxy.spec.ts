@@ -1,0 +1,170 @@
+import { _electron as electron, expect, test } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
+
+import { isFfmpegReady } from '@shared/api';
+import type { AppApi, AppSettings, FfmpegStatus } from '@shared/api';
+
+import { dropAsset } from './drop';
+import { createUserDataDir, launchArgs } from './launch';
+
+/** The asset: track #1 is AC-3 (default, eng), track #2 AAC (jpn). */
+const ASSET = 'sample-mixed-audio.mkv';
+
+/** The empty state's drop zone (see `video-playback.spec.ts`). */
+const dropZone = (window: Page) =>
+  window.getByText('Drop a video here to start working');
+
+/** The Preview panel's card (the innermost section holding its heading). */
+const previewPanel = (window: Page) =>
+  window
+    .locator('section', {
+      has: window.getByRole('heading', { name: 'Preview' }),
+    })
+    .last();
+
+/** Main's binary resolution, through the bridge. */
+function readFfmpegStatus(window: Page): Promise<FfmpegStatus> {
+  return window.evaluate(() => {
+    const { appApi } = globalThis as unknown as { appApi: AppApi };
+    return appApi.ffmpeg.getStatus();
+  });
+}
+
+/** Launches the app on a fresh user-data dir, skipping without ffmpeg. */
+async function launch(
+  seed?: Partial<AppSettings>
+): Promise<{ app: ElectronApplication; window: Page }> {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir(seed)),
+  });
+  const window = await app.firstWindow();
+  await window.setViewportSize({ width: 1280, height: 800 });
+  test.skip(
+    !isFfmpegReady(await readFfmpegStatus(window)),
+    'no ffmpeg/ffprobe install detected on this machine'
+  );
+  return { app, window };
+}
+
+/** One numeric property of the page's media element(s) of a kind. */
+const mediaProperty = (
+  window: Page,
+  selector: 'video' | 'audio',
+  property: 'currentTime' | 'duration' | 'muted' | 'paused'
+) =>
+  window
+    .locator(selector)
+    .evaluate(
+      (node, key) => (node as unknown as Record<string, unknown>)[key],
+      property
+    );
+
+/**
+ * The Preview's audio proxy (AGENTS.md roadmap 5.6, the audio proxy
+ * slice): Chromium can't decode AC-3 — it leaves the track out of the
+ * `<video>` element's `audioTracks` and plays nothing — so the default AC-3
+ * track is converted by ffmpeg into a proxy that a hidden `<audio>` element
+ * plays in step with the muted video, while the AAC track plays in the
+ * element itself.
+ */
+test('plays an AC-3 track through an audio proxy, an AAC one in the element', async () => {
+  const { app, window } = await launch();
+  await dropAsset(dropZone(window), ASSET);
+
+  // The default AC-3 track converts, then its proxy is what plays.
+  const audio = window.locator('audio');
+  await expect(audio).toHaveAttribute('src', /^take-media:\/\/proxy\//);
+  await expect(
+    previewPanel(window).getByText(/Converting the .* audio/)
+  ).toHaveCount(0);
+  expect(await mediaProperty(window, 'video', 'muted')).toBe(true);
+  // Served and decodable: the proxy reports the clip's six seconds.
+  await expect
+    .poll(() => mediaProperty(window, 'audio', 'duration'))
+    .toBeGreaterThan(5.5);
+  // Chromium lists only the track it can decode.
+  const readTracks = () =>
+    window.locator('video').evaluate((node) => {
+      const element = node as unknown as {
+        audioTracks?: ArrayLike<{ language: string; enabled: boolean }>;
+      };
+      return Array.from(element.audioTracks ?? []).map(
+        (track) => `${track.language}:${track.enabled}`
+      );
+    });
+  await expect.poll(readTracks).toHaveLength(1);
+
+  // Playing plays the proxy, in step with the video.
+  await window.getByRole('button', { name: 'Play' }).click();
+  await expect
+    .poll(() => mediaProperty(window, 'audio', 'currentTime'))
+    .toBeGreaterThan(0.5);
+  expect(await mediaProperty(window, 'audio', 'paused')).toBe(false);
+  const [audioTime, videoTime] = [
+    (await mediaProperty(window, 'audio', 'currentTime')) as number,
+    (await mediaProperty(window, 'video', 'currentTime')) as number,
+  ];
+  expect(Math.abs(audioTime - videoTime)).toBeLessThan(0.4);
+  await window.getByRole('button', { name: 'Pause' }).click();
+  await expect.poll(() => mediaProperty(window, 'audio', 'paused')).toBe(true);
+
+  // The AAC track plays in the element: no proxy, the video unmuted, its
+  // one `audioTracks` entry enabled.
+  const audioSelect = window.getByRole('button', {
+    name: 'Audio',
+    exact: true,
+  });
+  await expect(audioSelect).toHaveText(/#1 ac3/);
+  await audioSelect.click();
+  await window.getByRole('option', { name: /#2 aac/ }).click();
+  await expect(audio).toHaveCount(0);
+  expect(await mediaProperty(window, 'video', 'muted')).toBe(false);
+  await expect.poll(readTracks).toEqual(['jpn:true']);
+
+  // Back to the AC-3 track: its proxy is cached, so it plays at once.
+  await audioSelect.click();
+  await window.getByRole('option', { name: /#1 ac3/ }).click();
+  await expect(audio).toHaveAttribute('src', /^take-media:\/\/proxy\//);
+  expect(await mediaProperty(window, 'video', 'muted')).toBe(true);
+
+  await app.close();
+});
+
+/**
+ * With the "Convert unsupported audio" setting off, the AC-3 track stays
+ * silent and the Preview says why, with the way to the setting; turning it
+ * on there converts the track.
+ */
+test('says why an AC-3 track is silent while the conversion is off', async () => {
+  const { app, window } = await launch({ convertPreviewAudio: false });
+  await dropAsset(dropZone(window), ASSET);
+
+  const preview = previewPanel(window);
+  await expect(
+    preview.getByText(/No audio: the preview can't play/)
+  ).toBeVisible();
+  await expect(window.locator('audio')).toHaveCount(0);
+
+  // The note's way to the setting lands on Settings → Playback.
+  await preview.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(window.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  const row = window
+    .locator('div')
+    .filter({ hasText: /^Convert unsupported audio/ })
+    .filter({ has: window.getByRole('checkbox') })
+    .last();
+  await expect(row).toBeVisible();
+  await row.getByRole('checkbox').click();
+
+  const navRail = window.getByRole('navigation', { name: 'Screens' });
+  await navRail.getByRole('button', { name: 'Workspace' }).click();
+  await expect(window.locator('audio')).toHaveAttribute(
+    'src',
+    /^take-media:\/\/proxy\//
+  );
+  await expect(
+    previewPanel(window).getByText(/No audio: the preview can't play/)
+  ).toHaveCount(0);
+
+  await app.close();
+});

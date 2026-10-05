@@ -23,6 +23,8 @@ import type {
 import type { Milliseconds } from '@shared/types';
 import { formatCodec } from '@shared/utils/format';
 
+import { AudioNote } from './audio-note';
+import type { PanelVideoAudioNote } from './audio-note';
 import { TransportSeekBar } from './transport-seek-bar';
 import { TransportTimecode } from './transport-timecode';
 import { VideoOverlay } from './video-overlay';
@@ -46,6 +48,14 @@ export type PanelVideoProps = {
    * per animation frame). Omitted or empty = no overlay.
    */
   overlayCues?: readonly SubtitleCue[];
+  /**
+   * Why the selected audio track can't be heard as is — a codec the
+   * Preview can't decode — shown as a note over the video (see
+   * {@link PanelVideoAudioNote}). Omitted while it plays.
+   */
+  audioNote?: PanelVideoAudioNote;
+  /** Opens the setting behind the `off` audio note (its "Settings" button). */
+  onOpenAudioSettings?: () => void;
   /** The actual video element/player; a placeholder glyph shows when omitted. */
   children?: ReactNode;
   /**
@@ -110,6 +120,8 @@ export const PanelVideo: FC<PanelVideoProps> = ({
   selectedAudioIndex,
   selectedSubtitleIndex,
   overlayCues,
+  audioNote,
+  onOpenAudioSettings,
   children,
   clock,
   duration,
@@ -185,6 +197,9 @@ export const PanelVideo: FC<PanelVideoProps> = ({
               clock={clock}
               duration={duration}
             />
+          )}
+          {audioNote && (
+            <AudioNote note={audioNote} onOpenSettings={onOpenAudioSettings} />
           )}
         </div>
         <div className="@container flex flex-none flex-col gap-2 p-2.5">

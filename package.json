@@ -30,6 +30,7 @@
     "icon:render": "electron scripts/render-app-icon.mjs",
     "fixtures:capture": "node scripts/capture-fixtures.mjs",
     "assets:multitrack": "sh scripts/generate-multitrack-asset.sh",
+    "assets:mixed-audio": "sh scripts/generate-mixed-audio-asset.sh",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
     "prepare": "husky"

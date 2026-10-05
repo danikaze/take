@@ -3,9 +3,11 @@
  * process's knowledge of THE open media file — `open(path)` validates a path
  * and makes main remember it as the open file, `close()` forgets it — plus
  * the `take-media://` URL scheme through which the Preview's `<video>`
- * element streams that one file (roadmap 5.9) — and `probe(path)`, the
- * ffprobe query filling in the open file's streams (roadmap 5.6; the cue
- * reads follow). Implementations live in `src/main/api/media.ts`.
+ * element streams that one file (roadmap 5.9), the queries about it
+ * (`probe`, `readSubtitles`, `readWaveform` — roadmap 5.6) and the audio
+ * proxies the Preview plays a track through when Chromium can't decode it
+ * (`prepareAudioProxy`, served through the same scheme). Implementations
+ * live in `src/main/api/media.ts`.
  */
 import type {
   FileDescriptor,
@@ -14,6 +16,7 @@ import type {
   Waveform,
   WaveformChannels,
 } from '@shared/media';
+import type { Milliseconds } from '@shared/types';
 
 /**
  * Why a media file could not be opened (see {@link MediaOpenError}). Main
@@ -121,6 +124,42 @@ export type MediaWaveformResult =
       error: MediaQueryError;
     };
 
+/** Result of `media.prepareAudioProxy` (see {@link MediaApiNamespace}). */
+export type MediaAudioProxyResult =
+  | {
+      /** Discriminant. */
+      ok: true;
+      /**
+       * The proxy's `take-media://` URL (see {@link audioProxyUrl}) — the
+       * Preview's `<audio>` element plays it. Resolves while the file stays
+       * open; closing or replacing it deletes the proxy.
+       */
+      url: string;
+    }
+  | {
+      /** Discriminant. */
+      ok: false;
+      /**
+       * Why there is no proxy. `cancelled` also covers the conversion being
+       * turned off (the `convertPreviewAudio` setting) before or while it ran.
+       */
+      error: MediaQueryError;
+    };
+
+/**
+ * How far an audio proxy's conversion got (`media.audioProxyProgress`):
+ * the media time ffmpeg has converted up to. The renderer turns it into a
+ * percentage with the duration it already knows from the probe.
+ */
+export type AudioProxyProgress = {
+  /** The open file the proxy is for. */
+  path: string;
+  /** The audio stream being converted (its container index). */
+  streamIndex: number;
+  /** Media time converted so far. */
+  outTime: Milliseconds;
+};
+
 /** Methods of the `media` namespace: the open file, as main knows it. */
 export type MediaApiNamespace = {
   /**
@@ -175,6 +214,24 @@ export type MediaApiNamespace = {
     streamIndex: number,
     channels: WaveformChannels
   ): Promise<MediaWaveformResult>;
+  /**
+   * Converts one audio stream of the OPEN file into an AUDIO PROXY the
+   * Preview can play — for a codec Chromium can't decode
+   * (`isPreviewPlayableAudio`): ffmpeg writes it, downmixed to stereo, to a
+   * temporary file (Opus, or AAC where the ffmpeg build lacks libopus),
+   * which main then serves through `take-media://`. Reads the WHOLE file,
+   * so it takes a while; `media.audioProxyProgress` reports how far it got.
+   * A proxy is cached per stream while the file stays open (asking again
+   * answers at once, and a request for a conversion in flight joins it);
+   * closing or replacing the file aborts the conversions and deletes the
+   * proxies. Answers `cancelled` while the `convertPreviewAudio` setting is
+   * off — and when it is turned off mid-conversion. Same lifetime rules as
+   * the other queries; a non-absolute path or a non-integer index throws.
+   */
+  prepareAudioProxy(
+    path: string,
+    streamIndex: number
+  ): Promise<MediaAudioProxyResult>;
 };
 
 /**
@@ -188,21 +245,61 @@ export const MEDIA_METHOD_NAMES = [
   'probe',
   'readSubtitles',
   'readWaveform',
+  'prepareAudioProxy',
 ] as const satisfies readonly (keyof MediaApiNamespace & string)[];
+
+/** Push events of the `media` namespace, keyed by name, with their payloads. */
+export type MediaApiEvents = {
+  /**
+   * An audio proxy's conversion advanced (see `prepareAudioProxy`) — about
+   * twice a second while ffmpeg runs.
+   */
+  'media.audioProxyProgress': AudioProxyProgress;
+};
+
+/**
+ * The `media` slice of the bridged-event allowlist, aggregated into
+ * `API_EVENT_NAMES` in `./index`.
+ */
+export const MEDIA_EVENT_NAMES = [
+  'media.audioProxyProgress',
+] as const satisfies readonly (keyof MediaApiEvents)[];
 
 /**
  * The custom URL scheme the Preview's `<video>` element loads the open file
  * through: main registers it as a privileged, streamable scheme and serves
- * only the file `media.open` accepted (`src/main/api/media.ts`). Why not
- * `file:`: the dev renderer runs on an `http://localhost` origin, from which
- * Chromium refuses local files — and `file:` in `media-src` would let the
- * page play anything on disk. The renderer's CSP lists this scheme in
- * `media-src` (`src/renderer/index.html`).
+ * only the file `media.open` accepted (`src/main/api/media.ts`) — and that
+ * file's audio proxies, under their own host (see {@link audioProxyUrl}).
+ * Why not `file:`: the dev renderer runs on an `http://localhost` origin,
+ * from which Chromium refuses local files — and `file:` in `media-src`
+ * would let the page play anything on disk. The renderer's CSP lists this
+ * scheme in `media-src` (`src/renderer/index.html`).
  */
 export const MEDIA_URL_SCHEME = 'take-media';
 
 /** Fixed host of every media URL — the OS path travels in the path segment. */
 const MEDIA_URL_HOST = 'file';
+
+/** Fixed host of every audio proxy URL — the proxy's id travels in the path. */
+const AUDIO_PROXY_URL_HOST = 'proxy';
+
+/**
+ * The decoded single path segment of a `take-media://<host>/…` URL —
+ * `undefined` for another scheme or host, an unparsable URL or a malformed
+ * escape. Tolerates Chromium's canonicalization of the request URL (it may
+ * re-case the escapes).
+ */
+function mediaUrlSegment(url: string, host: string): string | undefined {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== `${MEDIA_URL_SCHEME}:` || parsed.host !== host) {
+      return undefined;
+    }
+    return decodeURIComponent(parsed.pathname.slice(1));
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * The `take-media://` URL of a file
@@ -228,16 +325,30 @@ export function mediaUrl(path: string): string {
  * @returns The decoded path, or `undefined`.
  */
 export function mediaUrlPath(url: string): string | undefined {
-  try {
-    const parsed = new URL(url);
-    if (
-      parsed.protocol !== `${MEDIA_URL_SCHEME}:` ||
-      parsed.host !== MEDIA_URL_HOST
-    ) {
-      return undefined;
-    }
-    return decodeURIComponent(parsed.pathname.slice(1));
-  } catch {
-    return undefined;
-  }
+  return mediaUrlSegment(url, MEDIA_URL_HOST);
+}
+
+/**
+ * The `take-media://` URL of an audio proxy (`take-media://proxy/<id>`):
+ * main hands it out with the proxy (`media.prepareAudioProxy`) and serves
+ * it while the open file stays open. The id is main's random one, never a
+ * path, so a URL can't be forged for anything else on disk, and a stale one
+ * (a since-closed file's) simply 404s.
+ *
+ * @param id - The proxy's id.
+ * @returns The URL to set as the `<audio>` element's `src`.
+ */
+export function audioProxyUrl(id: string): string {
+  return `${MEDIA_URL_SCHEME}://${AUDIO_PROXY_URL_HOST}/${encodeURIComponent(id)}`;
+}
+
+/**
+ * The proxy id an {@link audioProxyUrl} URL names — `undefined` for
+ * anything that isn't one, so the protocol handler can refuse it.
+ *
+ * @param url - The URL a request arrived with.
+ * @returns The decoded id, or `undefined`.
+ */
+export function audioProxyUrlId(url: string): string | undefined {
+  return mediaUrlSegment(url, AUDIO_PROXY_URL_HOST);
 }

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { MEDIA_URL_SCHEME, mediaUrl, mediaUrlPath } from '@shared/api';
+import {
+  audioProxyUrl,
+  audioProxyUrlId,
+  MEDIA_URL_SCHEME,
+  mediaUrl,
+  mediaUrlPath,
+} from '@shared/api';
 
 /** Paths the round trip must survive: separators, spaces, non-ASCII, URL-special characters. */
 const PATHS = [
@@ -56,5 +62,27 @@ describe('mediaUrlPath', () => {
     expect(mediaUrlPath('not a url')).toBeUndefined();
     expect(mediaUrlPath('')).toBeUndefined();
     expect(mediaUrlPath(`${MEDIA_URL_SCHEME}://file/%E0%A4%A`)).toBeUndefined();
+  });
+});
+
+describe('audioProxyUrl', () => {
+  const ID = '0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d';
+
+  it('names the proxy id under its own host', () => {
+    expect(audioProxyUrl(ID)).toBe(`${MEDIA_URL_SCHEME}://proxy/${ID}`);
+  });
+
+  it('round-trips through audioProxyUrlId', () => {
+    expect(audioProxyUrlId(audioProxyUrl(ID))).toBe(ID);
+  });
+
+  it('keeps the two hosts apart: a proxy URL is no file, a file URL no proxy', () => {
+    expect(mediaUrlPath(audioProxyUrl(ID))).toBeUndefined();
+    expect(audioProxyUrlId(mediaUrl('/media/sample.mkv'))).toBeUndefined();
+  });
+
+  it('refuses another scheme, or what it cannot parse', () => {
+    expect(audioProxyUrlId(`http://proxy/${ID}`)).toBeUndefined();
+    expect(audioProxyUrlId('not a url')).toBeUndefined();
   });
 });

@@ -83,6 +83,14 @@ export type AppSettings = {
   shortJumpSpan: Seconds;
   /** Span of the long jump (`Shift+←`/`Shift+→`). */
   longJumpSpan: Seconds;
+  /**
+   * Convert an audio track the Preview can't decode (AC-3, DTS, … — see
+   * `isPreviewPlayableAudio`) into a temporary audio proxy it can play.
+   * Each conversion reads the whole file and takes CPU, so it can be turned
+   * off: such tracks then play silent in the Preview. Main follows a change
+   * at once — turning it off stops the conversions in flight.
+   */
+  convertPreviewAudio: boolean;
   /** Tint overlapping cues red in the cue table (and later the timeline). */
   warnOverlappingCues: boolean;
   /** How the Timeline strip divides its height (see {@link TimelineLayout}). */
@@ -133,6 +141,7 @@ export const SETTING_DEFAULTS: AppSettings = {
   theme: 'light',
   shortJumpSpan: 5,
   longJumpSpan: 30,
+  convertPreviewAudio: true,
   warnOverlappingCues: true,
   timelineLayout: 'split',
   waveformChannels: 'stereo',
@@ -214,6 +223,7 @@ const SETTING_VALIDATORS: {
   theme: isOneOf(THEME_NAMES),
   shortJumpSpan: isNumberAtLeast(MIN_JUMP_SPAN),
   longJumpSpan: isNumberAtLeast(MIN_JUMP_SPAN),
+  convertPreviewAudio: isBoolean,
   warnOverlappingCues: isBoolean,
   timelineLayout: isOneOf(TIMELINE_LAYOUTS),
   waveformChannels: isOneOf(WAVEFORM_CHANNEL_MODES),

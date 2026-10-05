@@ -2,16 +2,27 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { FC } from 'react';
 
 import { PanelVideo } from '@renderer/components/shared/panel-video';
+import type { PanelVideoAudioNote } from '@renderer/components/shared/panel-video';
 import { Code } from '@renderer/components/ui/code';
 import { useDialog } from '@renderer/components/ui/dialog';
 import { log } from '@renderer/state/logs';
+import { useNavigation } from '@renderer/state/navigation';
+import { useSetting } from '@renderer/state/settings';
 import { useSubtitleOverlayCues } from '@renderer/state/subtitle-editing';
-import { useLoadedMedia, usePlayback } from '@renderer/state/workspace';
-import type { LoadedMedia } from '@renderer/state/workspace';
+import {
+  useAudioProxy,
+  useLoadedMedia,
+  usePlayback,
+} from '@renderer/state/workspace';
+import type { AudioProxyView, LoadedMedia } from '@renderer/state/workspace';
+import { isPreviewPlayableAudio } from '@shared/media';
 import type {
   AudioStreamDescriptor,
   SubtitleStreamDescriptor,
 } from '@shared/media';
+import type { Milliseconds } from '@shared/types';
+
+import { useProxyAudio } from './use-proxy-audio';
 
 /** Props for {@link WorkspacePreview}. */
 export type WorkspacePreviewProps = {
@@ -25,6 +36,68 @@ export type WorkspacePreviewProps = {
  * fighting the element's own sub-second scrubbing during normal playback.
  */
 const SEEK_TOLERANCE_SECONDS = 0.05;
+
+/**
+ * Chromium's `HTMLMediaElement.audioTracks`, exposed by the
+ * `AudioVideoTracks` Blink feature main enables on the window — TypeScript's
+ * DOM library dropped it (Safari-only on the open web), so the shape is
+ * declared here: one entry per audio stream Chromium can DECODE, in
+ * container order (it skips the others — `isPreviewPlayableAudio`), and
+ * setting `enabled` switches which one the demuxer plays.
+ */
+type AudioTrackLike = {
+  /** Whether the demuxer plays this track. Exactly one is enabled. */
+  enabled: boolean;
+};
+
+/** A `<video>` element with the experimental `audioTracks` list. */
+type VideoWithAudioTracks = HTMLVideoElement & {
+  /** Absent when the Blink feature is off. */
+  audioTracks?: ArrayLike<AudioTrackLike>;
+};
+
+/**
+ * The note telling why a track the Preview can't decode is silent — or
+ * when it will play: the conversion turned off, its proxy on the way (with
+ * the share of the file converted, once known), or its failure.
+ *
+ * @param codec - The selected track's codec.
+ * @param proxy - Its audio proxy, as the workspace state has it.
+ * @param converts - Whether the `convertPreviewAudio` setting is on.
+ * @param duration - The file's duration, for the progress share.
+ * @returns The note, or `undefined` once the proxy is ready to play.
+ */
+function audioNoteFor(
+  codec: string,
+  proxy: AudioProxyView,
+  converts: boolean,
+  duration: Milliseconds | undefined
+): PanelVideoAudioNote | undefined {
+  const { state, convertedUpTo } = proxy;
+  if (state === undefined) {
+    // No entry while on: the conversion is about to be queued.
+    return { status: converts ? 'queued' : 'off', codec };
+  }
+  switch (state.status) {
+    case 'queued':
+      return { status: 'queued', codec };
+    case 'converting':
+      return {
+        status: 'converting',
+        codec,
+        progress:
+          convertedUpTo !== undefined && duration
+            ? convertedUpTo / duration
+            : undefined,
+      };
+    case 'failed':
+      return { status: 'failed', codec, error: state.error };
+    case 'ready':
+      return undefined;
+    default:
+      return state satisfies never;
+  }
+}
 
 /**
  * The Preview panel, wired: `PanelVideo` fed by the playback state and the
@@ -58,32 +131,27 @@ const SEEK_TOLERANCE_SECONDS = 0.05;
  * `closeFile()` no matter how the dialog is dismissed — not just its "OK"
  * button — since nothing plays, so there's nothing to return to.
  *
+ * The selected audio track plays in one of two ways. A track Chromium
+ * decodes (`isPreviewPlayableAudio`) plays in the element itself, switched
+ * through `audioTracks`. Any other (AC-3, DTS, … — Chromium skips them) is
+ * converted into an AUDIO PROXY when the `convertPreviewAudio` setting is
+ * on (`useAudioProxy`), and a hidden `<audio>` element plays it in step
+ * with the muted video (`useProxyAudio`); until then — or for good, with
+ * the conversion off — a note over the video says why there is no sound.
+ *
  * @param props - {@link WorkspacePreviewProps}.
  * @returns The wired Preview panel.
  */
-/**
- * Chromium's `HTMLMediaElement.audioTracks`, exposed by the
- * `AudioVideoTracks` Blink feature main enables on the window — TypeScript's
- * DOM library dropped it (Safari-only on the open web), so the shape is
- * declared here: one entry per audio stream, in CONTAINER order, and
- * setting `enabled` switches which one the demuxer plays.
- */
-type AudioTrackLike = {
-  /** Whether the demuxer plays this track. Exactly one is enabled. */
-  enabled: boolean;
-};
-
-/** A `<video>` element with the experimental `audioTracks` list. */
-type VideoWithAudioTracks = HTMLVideoElement & {
-  /** Absent when the Blink feature is off. */
-  audioTracks?: ArrayLike<AudioTrackLike>;
-};
-
 export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
   const playback = usePlayback();
   const { videoUrl, isDemoVideo, closeFile } = useLoadedMedia();
   const overlayCues = useSubtitleOverlayCues();
+  const audioProxy = useAudioProxy();
+  const { ensureAudioProxy } = audioProxy;
+  const [convertPreviewAudio] = useSetting('convertPreviewAudio');
+  const { navigate } = useNavigation();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const { show: showPlaybackError, Dialog: PlaybackErrorDialog } = useDialog({
     title: 'Playback error',
     onClose: closeFile,
@@ -155,19 +223,65 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
   const subtitleStreams = media.streams.filter(
     (stream): stream is SubtitleStreamDescriptor => stream.type === 'subtitle'
   );
+  // The streams the element itself can play — exactly the ones Chromium
+  // lists in `audioTracks`.
+  const decodableAudioStreams = useMemo(
+    () => audioStreams.filter((stream) => isPreviewPlayableAudio(stream.codec)),
+    [audioStreams]
+  );
+  const selectedAudio = audioStreams.find(
+    (stream) => stream.index === playback.selectedAudioIndex
+  );
+  // The element plays the selected track itself — or there's nothing to
+  // play another way (no track, the demo's fixture).
+  const playsInElement =
+    isDemoVideo ||
+    selectedAudio === undefined ||
+    isPreviewPlayableAudio(selectedAudio.codec);
+  const proxyUrl =
+    !playsInElement && audioProxy.state?.status === 'ready'
+      ? audioProxy.state.url
+      : undefined;
+  const audioNote =
+    playsInElement || proxyUrl !== undefined
+      ? undefined
+      : audioNoteFor(
+          selectedAudio.codec,
+          audioProxy,
+          convertPreviewAudio,
+          media.file.duration
+        );
+
+  useProxyAudio(videoRef, audioRef, proxyUrl, playback.volume);
+
+  // Turning the conversion on converts the selected track if it needs it
+  // (turning it off is main's to follow: it cancels the conversion).
+  useEffect(() => {
+    ensureAudioProxy();
+  }, [ensureAudioProxy, convertPreviewAudio]);
+
+  // A track the element can't play is silent there anyway, but muting
+  // keeps Chromium from playing ANOTHER (decodable) track under a selection
+  // that names this one — and the proxy, if any, plays instead.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = !playsInElement;
+  }, [playsInElement, videoUrl]);
 
   // The selected audio stream is the one the element PLAYS, not just the
   // waveform's source: enable its entry of `audioTracks` and disable the
-  // rest. The list has one entry per audio stream in container order — the
-  // same order the probe lists them — so the selected stream's position
-  // among the audio streams is its position in the list. Applied on every
-  // selection change and again at `loadedmetadata`, since the list only
-  // exists from then on. Never for the demo (a fixture with one track).
+  // rest. The list has one entry per stream Chromium decodes, in container
+  // order — the order the probe lists them — so the selected stream's
+  // position among the decodable streams is its position in the list.
+  // Applied on every selection change and again at `loadedmetadata`, since
+  // the list only exists from then on. Not for a track the element can't
+  // play (muted above), nor for the demo (a fixture with one track).
   const applyAudioTrack = useCallback((): void => {
     const video = videoRef.current as VideoWithAudioTracks | null;
     const tracks = video?.audioTracks;
     if (!tracks || isDemoVideo) return;
-    const position = audioStreams.findIndex(
+    const position = decodableAudioStreams.findIndex(
       (stream) => stream.index === playback.selectedAudioIndex
     );
     if (position === -1) return;
@@ -176,7 +290,7 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
       if (!track) continue;
       track.enabled = entry === position;
     }
-  }, [audioStreams, isDemoVideo, playback.selectedAudioIndex]);
+  }, [decodableAudioStreams, isDemoVideo, playback.selectedAudioIndex]);
 
   useEffect(() => {
     applyAudioTrack();
@@ -184,25 +298,29 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
 
   /**
    * Logs what the element made of a real file once its metadata loaded —
-   * and warns when its audio track list doesn't match the probe's audio
-   * streams: the selection maps by position, so a mismatch plays the wrong
-   * track (or none switches at all without the Blink feature).
+   * and warns when its audio track list doesn't match the probe's
+   * decodable audio streams: the selection maps by position, so a mismatch
+   * plays the wrong track (or none switches at all without the Blink
+   * feature).
    */
   const logLoadedMetadata = (video: VideoWithAudioTracks): void => {
     const tracks = video.audioTracks?.length;
     log.debug(
       `The preview loaded ${media.file.path}: ${video.videoWidth}x${video.videoHeight}, ${video.duration.toFixed(3)} s, audio tracks: ${tracks ?? 'unavailable'}`
     );
+    // Before the probe answers there is nothing to compare with.
+    if (media.probe.status !== 'ready') return;
+    const decodable = decodableAudioStreams.length;
     if (tracks === undefined) {
-      if (audioStreams.length < 2) return;
+      if (decodable < 2) return;
       log.warn(
         'The preview cannot switch audio tracks: the audioTracks list is unavailable'
       );
       return;
     }
-    if (audioStreams.length === 0 || tracks === audioStreams.length) return;
+    if (tracks === decodable) return;
     log.warn(
-      `The preview lists ${tracks} audio track(s) but the probe found ${audioStreams.length}: the selected track may not be the one playing`
+      `The preview lists ${tracks} audio track(s) but the probe found ${decodable} it can decode: the selected track may not be the one playing`
     );
   };
 
@@ -223,6 +341,10 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
         selectedAudioIndex={playback.selectedAudioIndex}
         selectedSubtitleIndex={playback.selectedSubtitleIndex}
         overlayCues={overlayCues}
+        audioNote={audioNote}
+        onOpenAudioSettings={() =>
+          navigate({ screen: 'settings', section: 'playback' })
+        }
         clock={playback.clock}
         duration={playback.duration}
         volume={playback.volume}
@@ -237,36 +359,43 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
         onVolumeChange={playback.setVolume}
       >
         {videoUrl && (
-          <video
-            ref={videoRef}
-            src={videoUrl}
-            loop={isDemoVideo}
-            className="h-full w-full object-contain"
-            onLoadedMetadata={
-              isDemoVideo
-                ? undefined
-                : (event) => {
-                    playback.reportVideoMetadata(
-                      event.currentTarget.duration * 1000
-                    );
-                    applyAudioTrack();
-                    logLoadedMetadata(event.currentTarget);
-                  }
-            }
-            onTimeUpdate={
-              isDemoVideo
-                ? undefined
-                : (event) =>
-                    playback.syncVideoPosition(
-                      event.currentTarget.currentTime * 1000
-                    )
-            }
-            onError={
-              isDemoVideo
-                ? undefined
-                : (event) => reportPlaybackError(event.currentTarget)
-            }
-          />
+          <>
+            <video
+              ref={videoRef}
+              src={videoUrl}
+              loop={isDemoVideo}
+              className="h-full w-full object-contain"
+              onLoadedMetadata={
+                isDemoVideo
+                  ? undefined
+                  : (event) => {
+                      playback.reportVideoMetadata(
+                        event.currentTarget.duration * 1000
+                      );
+                      applyAudioTrack();
+                      logLoadedMetadata(event.currentTarget);
+                    }
+              }
+              onTimeUpdate={
+                isDemoVideo
+                  ? undefined
+                  : (event) =>
+                      playback.syncVideoPosition(
+                        event.currentTarget.currentTime * 1000
+                      )
+              }
+              onError={
+                isDemoVideo
+                  ? undefined
+                  : (event) => reportPlaybackError(event.currentTarget)
+              }
+            />
+            {proxyUrl !== undefined && (
+              // The audio proxy of a track the element can't decode, kept in
+              // step with it by `useProxyAudio`; renders nothing (no controls).
+              <audio ref={audioRef} src={proxyUrl} preload="auto" />
+            )}
+          </>
         )}
       </PanelVideo>
       <PlaybackErrorDialog />

@@ -269,6 +269,45 @@ export function isEditableSubtitle(stream: StreamDescriptor): boolean {
   );
 }
 
+/**
+ * Audio codecs (ffprobe `codec_name`s) the Preview's `<video>` element
+ * decodes itself — Chromium's own audio decoders as Electron ships them.
+ * Chromium SKIPS a stream of any other codec: it never reaches the
+ * element's `audioTracks` list and plays nothing, which is common in films
+ * (`ac3`, `eac3`, `dts`, `truehd`). Such a track is played through an audio
+ * proxy instead (see {@link isPreviewPlayableAudio}). Deliberately
+ * conservative: a codec missing here only costs a needless conversion,
+ * while one listed wrongly would play silent.
+ */
+export const PREVIEW_AUDIO_CODECS = [
+  'aac',
+  'mp3',
+  'opus',
+  'vorbis',
+  'flac',
+  'pcm_u8',
+  'pcm_s16le',
+  'pcm_s16be',
+  'pcm_s24le',
+  'pcm_s24be',
+  'pcm_s32le',
+  'pcm_f32le',
+  'pcm_alaw',
+  'pcm_mulaw',
+] as const;
+
+/**
+ * Whether the Preview's `<video>` element plays an audio codec itself (see
+ * {@link PREVIEW_AUDIO_CODECS}) — ONE rule for which tracks Chromium lists
+ * in `audioTracks` and which need the audio proxy.
+ *
+ * @param codec - ffprobe's `codec_name` (`aac`, `ac3`, …).
+ * @returns `true` when Chromium decodes it.
+ */
+export function isPreviewPlayableAudio(codec: string): boolean {
+  return (PREVIEW_AUDIO_CODECS as readonly string[]).includes(codec);
+}
+
 /** Every {@link StreamType}, for runtime checks. */
 export const STREAM_TYPES = [
   'video',

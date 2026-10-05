@@ -7,7 +7,8 @@
  * {@link probeMedia}, the stream listing behind `media.probe`,
  * {@link readSubtitleStream}, the cue read behind `media.readSubtitles`, and
  * {@link readWaveform}, the peaks behind `media.readWaveform` (all roadmap
- * 5.6), and {@link executeRun}, THE operation: one ffmpeg invocation over a
+ * 5.6), {@link transcodeAudioProxy}, the Preview's audio proxy behind
+ * `media.prepareAudioProxy`, and {@link executeRun}, THE operation: one ffmpeg invocation over a
  * {@link RunPlan} — the source, its extra inputs and every output written
  * in one pass (roadmap 5.12) — with its pure companions `buildRunArgs`,
  * `formatCommand` and `createProgressParser`.
@@ -65,6 +66,18 @@ export type {
   ReadSubtitlesResult,
   ReadSubtitleStreamOptions,
 } from './private/read-subtitle-stream';
+export {
+  AUDIO_PROXY_FORMATS,
+  audioProxyArgs,
+  TRANSCODE_AUDIO_PROXY_TIMEOUT,
+  transcodeAudioProxy,
+} from './private/transcode-audio-proxy';
+export type {
+  AudioProxyFile,
+  AudioProxyFormat,
+  TranscodeAudioProxyOptions,
+  TranscodeAudioProxyResult,
+} from './private/transcode-audio-proxy';
 export { buildRunArgs } from './private/build-run-args';
 export {
   CANCEL_GRACE_TIMEOUT,

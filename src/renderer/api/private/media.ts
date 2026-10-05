@@ -26,3 +26,7 @@ export const readMediaWaveform: AppApi['media']['readWaveform'] = (
   streamIndex,
   channels
 ) => bridge().media.readWaveform(path, streamIndex, channels);
+export const prepareMediaAudioProxy: AppApi['media']['prepareAudioProxy'] = (
+  path,
+  streamIndex
+) => bridge().media.prepareAudioProxy(path, streamIndex);

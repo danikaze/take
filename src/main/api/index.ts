@@ -8,7 +8,11 @@ import { dialogsHandlers } from './dialogs';
 import { ffmpegHandlers, getBinaryResolver } from './ffmpeg';
 import { jobsHandlers, registerJobsQuitDrain } from './jobs';
 import { logsHandlers } from './logs';
-import { mediaHandlers, registerMediaProtocol } from './media';
+import {
+  mediaHandlers,
+  registerAudioProxies,
+  registerMediaProtocol,
+} from './media';
 import { settingsHandlers } from './settings';
 
 export { registerLogging } from './logs';
@@ -36,9 +40,11 @@ const handlers: AppApi = {
  * Registers one `ipcMain.handle` per allowlisted API method, plus the
  * `take-media://` protocol handler — the media namespace's outbound side
  * (its scheme itself is registered earlier, before the app is ready: see
- * `registerMediaScheme`) — starts the binary resolution, so the
- * ffmpeg/ffprobe snapshot is on its way before the renderer asks for it,
- * and installs the jobs' quit drain (roadmap 5.8).
+ * `registerMediaScheme`) — and the audio proxies' wiring (the setting
+ * they follow, their deletion at quit, the sweep of older launches'
+ * leftovers), starts the binary resolution, so the ffmpeg/ffprobe snapshot
+ * is on its way before the renderer asks for it, and installs the jobs'
+ * quit drain (roadmap 5.8).
  */
 export function registerAppApi(): void {
   for (const namespace of Object.keys(API_METHOD_NAMES) as ApiNamespaceName[]) {
@@ -56,6 +62,7 @@ export function registerAppApi(): void {
     }
   }
   registerMediaProtocol();
+  registerAudioProxies();
   getBinaryResolver();
   registerJobsQuitDrain();
 }

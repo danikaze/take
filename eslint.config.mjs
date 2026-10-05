@@ -36,14 +36,14 @@ const noStorybook = {
 };
 
 // Main's electron-free layers (roadmap 5.1, 4 and 7): the job manager, the
-// binary resolver, the ffmpeg library and the logger hold the logic worth
-// unit-testing, and vitest can only load them while nothing in them imports
-// Electron. The IPC adapters (src/main/api) are the one place main touches
-// `electron` on their behalf.
+// binary resolver, the audio proxies, the ffmpeg library and the logger hold
+// the logic worth unit-testing, and vitest can only load them while nothing
+// in them imports Electron. The IPC adapters (src/main/api) are the one place
+// main touches `electron` on their behalf.
 const noElectron = {
   group: ['electron', 'electron/*', '@electron/*'],
   message:
-    'src/main/jobs, src/main/binaries, src/main/ffmpeg and src/main/logs must stay electron-free (unit-testable); wire Electron in src/main/api instead.',
+    'src/main/jobs, src/main/binaries, src/main/audio-proxies, src/main/ffmpeg and src/main/logs must stay electron-free (unit-testable); wire Electron in src/main/api instead.',
 };
 
 // Keeps IDE auto-imports from dragging Playwright into app or unit-test code.
@@ -153,6 +153,7 @@ export default tseslint.config(
     files: [
       'src/main/jobs/**',
       'src/main/binaries/**',
+      'src/main/audio-proxies/**',
       'src/main/ffmpeg/**',
       'src/main/logs/**',
     ],

@@ -79,6 +79,7 @@ const settingAtoms = {
   theme: settingAtom('theme'),
   shortJumpSpan: settingAtom('shortJumpSpan'),
   longJumpSpan: settingAtom('longJumpSpan'),
+  convertPreviewAudio: settingAtom('convertPreviewAudio'),
   warnOverlappingCues: settingAtom('warnOverlappingCues'),
   timelineLayout: settingAtom('timelineLayout'),
   maxParallelJobs: settingAtom('maxParallelJobs'),

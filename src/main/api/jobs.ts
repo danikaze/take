@@ -77,20 +77,32 @@ function assertJobPaths<T extends JobType>(type: T, spec: JobSpecs[T]): void {
  * while the manager aborts every run and awaits their CANCELLATION
  * (milliseconds: the operation's graceful `q`, then its kill fallback), the
  * partial outputs deleted by the operation; then the quit is issued again
- * behind a flag. Registered once, at app ready, next to the API.
+ * behind a flag. Every `before-quit` while the drain runs is held too: the
+ * audio proxies hold quit for their own cleanup (`registerAudioProxies`),
+ * and whichever finishes first re-issues the quit under the other.
+ * Registered once, at app ready, next to the API.
  */
 export function registerJobsQuitDrain(): void {
   let draining = false;
+  let drained = false;
   app.on('before-quit', (event) => {
     const active = manager;
-    if (draining || !active?.hasActiveRuns()) return;
+    if (drained) return;
+    if (draining) {
+      event.preventDefault();
+      return;
+    }
+    if (!active?.hasActiveRuns()) return;
     event.preventDefault();
     draining = true;
     log.info('Quitting with runs executing: cancelling them first');
     for (const window of BrowserWindow.getAllWindows()) {
       window.hide();
     }
-    void active.drain().finally(() => app.quit());
+    void active.drain().finally(() => {
+      drained = true;
+      app.quit();
+    });
   });
 }
 

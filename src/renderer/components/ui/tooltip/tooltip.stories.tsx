@@ -87,3 +87,24 @@ export const Alignment: Story = {
     </div>
   ),
 };
+
+/**
+ * A long explanation wraps at the bubble's max width (`max-w-xs`) instead of
+ * running across the screen; the short one next to it stays on one line.
+ */
+export const LongContent: Story = {
+  args: { content: '', children: null },
+  render: () => (
+    <div className="flex gap-6 p-10 pt-40">
+      <Tooltip
+        align="start"
+        content="When the video player can't decode the audio track, it can be converted into a temporary audio stream that the preview can play."
+      >
+        <Button size="sm">Long</Button>
+      </Tooltip>
+      <Tooltip content="Video streams">
+        <Button size="sm">Short</Button>
+      </Tooltip>
+    </div>
+  ),
+};
