@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 
-import { app, shell, BrowserWindow } from 'electron';
+import { app, nativeImage, shell, BrowserWindow } from 'electron';
+import type { BrowserWindowConstructorOptions } from 'electron';
 
 import { log } from '@main/logs';
 import { WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from '@shared/constants';
@@ -14,6 +15,24 @@ async function installDevtron(): Promise<void> {
   await devtron.install();
 }
 
+/**
+ * The window's own icon, for where the OS reads it from the window rather
+ * than the app bundle (electron-builder.yml `icon`): Linux always, and
+ * Windows in dev — `npm run dev` runs the bare Electron binary, whose
+ * embedded icon is Electron's own (macOS dev swaps the dock icon instead, see
+ * `app.dock.setIcon` below). Windows only builds a window icon from images up
+ * to 256² and silently keeps the executable's for anything larger, so the
+ * 1024² PNG is scaled down for it.
+ */
+function windowIconOption(): Pick<BrowserWindowConstructorOptions, 'icon'> {
+  if (process.platform === 'linux') return { icon };
+  if (process.platform === 'win32' && !app.isPackaged) {
+    const image = nativeImage.createFromPath(icon);
+    return { icon: image.resize({ width: 256, height: 256, quality: 'best' }) };
+  }
+  return {};
+}
+
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
     width: 1024,
@@ -25,9 +44,7 @@ function createWindow(): void {
     minHeight: WINDOW_MIN_HEIGHT,
     show: false,
     autoHideMenuBar: true,
-    // Linux takes the window/taskbar icon from the window itself; macOS and
-    // Windows take it from the app bundle (electron-builder.yml `icon`).
-    ...(process.platform === 'linux' ? { icon } : {}),
+    ...windowIconOption(),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       // Secure defaults — do not weaken these. See AGENTS.md.

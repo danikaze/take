@@ -2118,9 +2118,14 @@ itself once the extension's service worker registers.
      (packaging never depends on the render step); re-run after every SVG
      change. electron-builder derives the `.icns`/`.ico` from it
      (`mac/win/linux.icon` in `electron-builder.yml`), and the main process
-     imports it (`?asset`) for the Linux window icon and the dev-mode macOS
-     dock icon (`app.dock.setIcon` — `npm run dev` runs the bare Electron
-     binary, whose dock icon is Electron's own). `resources/` is
+     imports it (`?asset`) for the Linux window icon and the dev-mode
+     Windows window icon and macOS dock icon (`npm run dev` runs the bare
+     Electron binary, whose embedded icon is Electron's own: Windows gets
+     the window `icon` option, macOS `app.dock.setIcon`). Windows only
+     builds a window icon from images up to 256² — a larger one is silently
+     dropped for the executable's — so `windowIconOption()` scales the PNG
+     down to 256² there; packaged Windows builds skip it and keep the
+     multi-size `.ico` embedded in `Take.exe`. `resources/` is
      electron-vite's public dir: the `?asset` import resolves to it IN PLACE
      (nothing is copied into `out/`) and electron-builder ships the folder
      inside the app, so the path works built-unpackaged and packaged alike.
