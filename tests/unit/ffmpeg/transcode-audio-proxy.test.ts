@@ -1,5 +1,4 @@
-import { access, mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { access } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,6 +16,7 @@ import {
   createFakeFfmpeg,
   createFakeScript,
 } from '../helpers/fake-binary';
+import { createTempDir, tempRoot } from '../helpers/temp-dir';
 
 /** The captured `-progress` stream of a real run (see `parse-progress.test.ts`). */
 const PROGRESS_FILE = path.join(
@@ -83,10 +83,10 @@ describe('audioProxyArgs', () => {
 describe('transcodeAudioProxy', () => {
   it('reports a missing binary as data', async () => {
     const result = await transcodeAudioProxy(
-      { ffmpeg: path.join(tmpdir(), 'take-no-such-ffmpeg') },
+      { ffmpeg: path.join(tempRoot(), 'no-such-ffmpeg') },
       '/media/film.mkv',
       1,
-      path.join(tmpdir(), 'take-no-such-proxy')
+      path.join(tempRoot(), 'no-such-proxy')
     );
     expect(result).toMatchObject({
       ok: false,
@@ -100,7 +100,7 @@ describe('transcodeAudioProxy', () => {
         { ffmpeg: process.execPath },
         '/media/film.mkv',
         1,
-        path.join(tmpdir(), 'take-cancelled-proxy'),
+        path.join(tempRoot(), 'cancelled-proxy'),
         { signal: AbortSignal.abort() }
       )
     ).rejects.toBeInstanceOf(FfmpegError);
@@ -114,8 +114,7 @@ describe('transcodeAudioProxy', () => {
     });
 
     /** A fresh output folder, so each test sees only its own files. */
-    const outputs = (): Promise<string> =>
-      mkdtemp(path.join(tmpdir(), 'take-proxy-out-'));
+    const outputs = (): Promise<string> => createTempDir('proxy-out');
 
     it('writes the Opus proxy and reports the converted time', async () => {
       const folder = await outputs();

@@ -144,7 +144,7 @@ type Conversion = {
  * @returns The store.
  * @example
  * ```ts
- * const proxies = createAudioProxies({ root: join(tmpdir(), 'take-audio-proxies') });
+ * const proxies = createAudioProxies({ root: join(tmpdir(), 'take-media-tool', 'audio-proxies') });
  * const result = await proxies.prepare(ffmpeg, '/media/film.mkv', 1);
  * if (result.ok) serve(proxies.lookup(result.value.id));
  * ```

@@ -1,5 +1,4 @@
-import { copyFile, mkdtemp, readFile, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { copyFile, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { _electron as electron, expect, test } from '@playwright/test';
@@ -10,6 +9,7 @@ import type { AppApi, FfmpegStatus } from '@shared/api';
 
 import { assetPath, dropFile } from './drop';
 import { createUserDataDir, launchArgs } from './launch';
+import { createTempDir } from './temp-dir';
 
 /** Main's binary resolution, through the bridge (see `media-probe.spec.ts`). */
 function readFfmpegStatus(window: Page): Promise<FfmpegStatus> {
@@ -37,13 +37,14 @@ const jobRow = (card: Locator, title: string) =>
 /**
  * A private copy of a `tests/assets` fixture in a fresh temp directory: a
  * run writes its outputs NEXT TO the source (roadmap 5.5's default), and
- * the repository's assets must stay untouched. The OS owns the cleanup.
+ * the repository's assets must stay untouched. The next run's setup
+ * empties the e2e temp folder.
  *
  * @param fileName - The fixture's file name.
  * @returns The copy's absolute path.
  */
 async function copyAsset(fileName: string): Promise<string> {
-  const directory = await mkdtemp(path.join(tmpdir(), 'take-e2e-jobs-'));
+  const directory = await createTempDir('jobs');
   const target = path.join(directory, fileName);
   await copyFile(assetPath(fileName), target);
   return target;

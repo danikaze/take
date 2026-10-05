@@ -1,13 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import {
-  access,
-  mkdir,
-  mkdtemp,
-  readdir,
-  utimes,
-  writeFile,
-} from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { access, mkdir, readdir, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -19,6 +11,8 @@ import type {
   TranscodeAudioProxyResult,
 } from '@main/ffmpeg';
 import type { AudioProxyProgress } from '@shared/api';
+
+import { createTempDir, tempRoot } from '../helpers/temp-dir';
 
 /** Whether a file exists. */
 const exists = (file: string): Promise<boolean> =>
@@ -106,7 +100,7 @@ async function callsReach(
 
 /** A store over a fresh temp root, with the fake transcode. */
 async function setUp() {
-  const root = await mkdtemp(path.join(tmpdir(), 'take-proxies-test-'));
+  const root = await createTempDir('proxies');
   const progress: AudioProxyProgress[] = [];
   const fake = createFakeTranscode();
   const proxies = createAudioProxies({
@@ -283,7 +277,7 @@ describe('createAudioProxies', () => {
 
   it('sweeps nothing when the root does not exist yet', async () => {
     const proxies = createAudioProxies({
-      root: path.join(tmpdir(), `take-no-root-${randomUUID()}`),
+      root: path.join(tempRoot(), 'no-such-root'),
     });
     expect(await proxies.sweep(0)).toEqual([]);
   });

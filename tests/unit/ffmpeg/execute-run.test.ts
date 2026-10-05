@@ -1,5 +1,4 @@
 import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,6 +18,7 @@ import {
   createFakeFfmpeg,
   createFakeScript,
 } from '../helpers/fake-binary';
+import { createTempDir } from '../helpers/temp-dir';
 
 const PROGRESS_FIXTURE = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -100,7 +100,7 @@ describe('executeRun', () => {
 
     beforeAll(async () => {
       binaries = await createBinaryDirectory();
-      outputs = await mkdtemp(path.join(tmpdir(), 'take-run-outputs-'));
+      outputs = await createTempDir('run-outputs');
     });
 
     /** A fresh output directory per test, so the fakes' writes never collide. */

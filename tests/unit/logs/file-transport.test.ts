@@ -1,12 +1,4 @@
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,16 +11,15 @@ import {
   logFileName,
 } from '@main/logs';
 
+import { createTempDir } from '../helpers/temp-dir';
+
 /** A fixed launch time: 2026-10-05 14:03:27 local. */
 const STARTED_AT = new Date(2026, 9, 5, 14, 3, 27, 500).getTime();
 
 let directory: string;
 
 beforeEach(async () => {
-  directory = path.join(
-    await mkdtemp(path.join(tmpdir(), 'take-logs-')),
-    'logs'
-  );
+  directory = path.join(await createTempDir('logs'), 'logs');
 });
 
 afterEach(async () => {

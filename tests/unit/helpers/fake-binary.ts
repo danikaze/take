@@ -1,14 +1,16 @@
-import { chmod, mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import { createTempDir } from './temp-dir';
+
 /**
- * Creates a temp directory for fake binaries (the OS owns its cleanup).
+ * Creates a temp directory for fake binaries, in the run's temp folder
+ * (deleted when the run ends — see `createTempDir`).
  *
  * @returns The new directory's absolute path.
  */
 export function createBinaryDirectory(): Promise<string> {
-  return mkdtemp(path.join(tmpdir(), 'take-fake-bin-'));
+  return createTempDir('fake-bin');
 }
 
 /**

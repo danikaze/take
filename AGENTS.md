@@ -437,7 +437,9 @@ subtitle synchronization (global delay, per-line time/duration edits).
      screens' imports didn't move.
      **Tests.** Settings now persist across e2e RUNS too (and `npm run dev`
      shares the same default user-data dir), so every `electron.launch`
-     passes `--user-data-dir=<fresh temp dir>` (`tests/e2e/launch.ts` —
+     passes `--user-data-dir=<fresh temp dir>` (`tests/e2e/launch.ts`, in
+     `<temp>/take-media-tool/e2e/` since 2026-10-05 — see Conventions,
+     Temporary files" —
      verified empirically that Electron honors the switch for
      `app.getPath('userData')`); the new `app.spec.ts` test relaunches the
      SAME dir to prove theme + default layout survive a restart, that a
@@ -1347,7 +1349,8 @@ pipe:1` — ffmpeg converts whatever TEXT codec the track has (`subrip`,
         it, `cancel()` aborts conversions (ready proxies stay), `clear()`
         cancels and deletes everything (the adapter calls it whenever the open
         file is forgotten), ids are random UUIDs. Files live in
-        `<OS temp>/take-audio-proxies/<launch uuid>/` — never `userData`,
+        `<OS temp>/take-media-tool/audio-proxies/<launch uuid>/` (`TEMP_FOLDER_NAME`, see
+        Conventions, "Temporary files") — never `userData`,
         which roams on Windows. **Quit HOLDS for the deletion**
         (`registerAudioProxies`, like the jobs' drain): the first
         `before-quit` hides the windows, closes the protocol streams still
@@ -2059,7 +2062,10 @@ tests/
               over a fake transcode and a temp dir; logs/ = the logger, its
               transports (the file one against a temp dir) and the shared
               log helpers; helpers/ = shared test seams,
-              e.g. fake-binary.ts, which writes `#!/bin/sh` stand-ins for
+              e.g. temp-dir.ts (`createTempDir`/`tempRoot`: the run's
+              temp folder `<temp>/take-media-tool/unit/<pid>/`, which
+              global-setup.ts creates and deletes at the end of the run),
+              fake-binary.ts, which writes `#!/bin/sh` stand-ins for
               ffmpeg — `createFakeFfmpeg` replays a progress stream and
               writes the outputs it finds among its arguments — POSIX-only,
               those tests skip on Windows)
@@ -2073,7 +2079,9 @@ tests/
               re-captured (its speeds and sizes differ on every run)
   e2e/        Playwright Electron — drives the built app in out/; every launch
               gets an isolated user-data dir (launch.ts) since settings persist
-              on disk; drops carry real-path Files (drop.ts) and the native OS
+              on disk — like every temp file of the suite, in
+              `<temp>/take-media-tool/e2e/` (temp-dir.ts), which global-setup.ts empties
+              when a run STARTS; drops carry real-path Files (drop.ts) and the native OS
               dialogs are stubbed in main (dialogs.ts); ffmpeg.spec.ts covers
               the binary resolution on ANY machine (it branches on what main
               resolved and skips its persistence test when nothing was
@@ -2631,6 +2639,29 @@ folder, Open in editor).
     the eslint rule catches the relative-path route.)
 
   If a new import is rejected, restructure — don't disable the rule.
+
+- **Temporary files: ONE `take-media-tool` folder in the OS temp folder, and whoever
+  writes there cleans up.** Nothing of Take's — the app's or the test suites' — goes loose
+  in the OS temp folder: it all lives under `<temp>/take-media-tool/`
+  (`TEMP_FOLDER_NAME`, `@shared/constants` — a fixed token, never derived from
+  `productName`; not plain `take`, too generic a word in a folder every program
+  shares — owner decision 2026-10-05), one subfolder per owner:
+  - `audio-proxies/` — the app's (roadmap 5.6's fourth slice): one folder per
+    launch, deleted at quit, older launches' leftovers swept at startup.
+  - `unit/` — vitest: each run gets `unit/<pid>/` from `tests/unit/global-setup.ts`
+    (handed to the tests through `provide`/`inject`), deleted when the run ends;
+    a killed run's folder goes at the next run (its pid is gone). Tests create
+    directories ONLY through `createTempDir`/`tempRoot`
+    (`tests/unit/helpers/temp-dir.ts`), never `mkdtemp(tmpdir())`.
+  - `e2e/` — Playwright: `createTempDir` (`tests/e2e/temp-dir.ts`) for user-data
+    dirs, dropped files and asset copies; `tests/e2e/global-setup.ts` empties the
+    folder when a run STARTS (a just-closed Electron can still hold its profile on
+    Windows, and the last run stays inspectable) — so at most one run's worth
+    (~60 MB) remains.
+
+  History: until 2026-10-05 every test `mkdtemp`'d straight into the OS temp
+  folder and nothing deleted them — ~530 `take-*` entries, 413 MB, by the time
+  the owner noticed.
 
 - **Structured data over preformatted strings.** Components accept the fields the
   rendered text is _formatted from_ (`duration: Seconds`, `sampleRate: Hertz`), never a

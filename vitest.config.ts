@@ -12,5 +12,8 @@ export default defineConfig({
   test: {
     include: ['tests/unit/**/*.test.ts'],
     environment: 'node',
+    // The run's temp folder under `<temp>/take-media-tool/unit/`, deleted
+    // when the run ends.
+    globalSetup: ['tests/unit/global-setup.ts'],
   },
 });

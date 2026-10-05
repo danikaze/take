@@ -107,3 +107,15 @@ export const LOG_LEVEL_LABELS: Record<LogLevel, string> = {
   info: 'Info',
   debug: 'Debug',
 };
+
+/**
+ * The ONE folder Take keeps in the OS temp folder: everything temporary goes
+ * in a subfolder of it, never loose next to other programs' files — the
+ * app's own (`audio-proxies/`, the Preview's audio proxies) and the test
+ * suites' (`unit/`, `e2e/`). Not just `take`: the OS temp folder is shared
+ * by every program, and "take" is too generic a word to be recognizably
+ * ours there. A fixed token like the `take:` IPC prefix and the
+ * `take-media://` scheme, deliberately NOT derived from `productName`: a
+ * rename must not scatter the folders.
+ */
+export const TEMP_FOLDER_NAME = 'take-media-tool';

@@ -35,6 +35,7 @@ import type {
   MediaSubtitlesResult,
   MediaWaveformResult,
 } from '@shared/api';
+import { TEMP_FOLDER_NAME } from '@shared/constants';
 import type { WaveformChannels } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 import { parseByteRange } from '@shared/utils/byte-range';
@@ -72,13 +73,14 @@ let audioProxies: AudioProxies | undefined;
 
 /**
  * The open file's audio proxies (`src/main/audio-proxies`), written under
- * the OS temp folder — never `userData`, which roams on Windows — and
+ * the app's folder in the OS temp folder (`<temp>/take-media-tool/audio-proxies`
+ * — `TEMP_FOLDER_NAME`), never `userData`, which roams on Windows — and
  * pushed to the window as they convert. Created on first use, once the app
  * is ready.
  */
 function getAudioProxies(): AudioProxies {
   audioProxies ??= createAudioProxies({
-    root: join(app.getPath('temp'), 'take-audio-proxies'),
+    root: join(app.getPath('temp'), TEMP_FOLDER_NAME, 'audio-proxies'),
     onProgress: (progress) => {
       emitApiEvent('media.audioProxyProgress', progress);
     },

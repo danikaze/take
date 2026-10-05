@@ -1,8 +1,9 @@
-import { mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { JSHandle, Locator } from '@playwright/test';
+
+import { createTempDir } from './temp-dir';
 
 /**
  * Structural stand-ins for the DOM globals the page-side callbacks below
@@ -114,7 +115,7 @@ export async function dropAsset(
 
 /**
  * Drops arbitrary bytes onto `target` under a chosen file name — written to
- * a fresh temp directory first (the OS owns its cleanup), since a dropped
+ * a fresh directory of the e2e temp folder first (`temp-dir.ts`), since a dropped
  * `File` must be backed by a real path (see {@link createFileDataTransfer}).
  * For the drop zone's extension gate, which reads only the name.
  *
@@ -127,7 +128,7 @@ export async function dropBytes(
   bytes: Uint8Array,
   name: string
 ): Promise<void> {
-  const directory = await mkdtemp(path.join(tmpdir(), 'take-e2e-drop-'));
+  const directory = await createTempDir('drop');
   const filePath = path.join(directory, name);
   await writeFile(filePath, bytes);
   await dropFile(target, filePath);
