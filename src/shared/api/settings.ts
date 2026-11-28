@@ -37,7 +37,7 @@ export const TIMELINE_LAYOUTS = ['split', 'cues', 'overlay'] as const;
  */
 export type TimelineLayout = (typeof TIMELINE_LAYOUTS)[number];
 
-/** The Workspace's layout presets, in toolbar order (see {@link LayoutPreset}). */
+/** The Workspace's layout presets, in toolbar order (see {@link LayoutPresetName}). */
 export const LAYOUT_PRESETS = ['all', 'subs', 'streams'] as const;
 
 /**
@@ -45,7 +45,37 @@ export const LAYOUT_PRESETS = ['all', 'subs', 'streams'] as const;
  * docking: everything, video + subtitle editor, or video + streams. Display
  * labels live in `LAYOUT_PRESET_LABELS` (`@shared/constants`).
  */
-export type LayoutPreset = (typeof LAYOUT_PRESETS)[number];
+export type LayoutPresetName = (typeof LAYOUT_PRESETS)[number];
+
+export const LAYOUT_PANELS = [
+  'preview',
+  'streams',
+  'subs',
+  'timeline',
+] as const;
+export type LayoutPreset = (typeof LAYOUT_PANELS)[number];
+export type LayoutSize = [width: number, height: number];
+export type WorkspaceLayout = Partial<Record<LayoutPreset, LayoutSize>>;
+
+/** Enabled panels and default proportions of each toolbar preset. */
+export const WORKSPACE_LAYOUT_PRESETS: Record<
+  LayoutPresetName,
+  WorkspaceLayout
+> = {
+  all: {
+    preview: [0.38, 0.75],
+    streams: [0.24, 0.75],
+    subs: [0.38, 0.75],
+    timeline: [1, 0.25],
+  },
+  subs: { preview: [0.46, 0.75], subs: [0.54, 0.75], timeline: [1, 0.25] },
+  streams: { preview: [0.58, 1], streams: [0.42, 1] },
+};
+
+/** Identifies the toolbar preset by its enabled panels. */
+export function getLayoutPresetName(layout: WorkspaceLayout): LayoutPresetName {
+  return layout.subs ? (layout.streams ? 'all' : 'subs') : 'streams';
+}
 
 /** The choices of the "Waveform" setting (see {@link WaveformChannelMode}). */
 export const WAVEFORM_CHANNEL_MODES = ['stereo', 'mono'] as const;
@@ -62,8 +92,8 @@ export const DEFAULT_LAYOUTS = ['last', ...LAYOUT_PRESETS] as const;
 
 /**
  * Which layout preset the Workspace opens a file with: a fixed
- * {@link LayoutPreset}, or `last` to restore whichever preset was showing
- * last (`lastLayout` — remembered across restarts).
+ * {@link LayoutPresetName}, or `last` to restore whichever preset was showing
+ * last (`layout` — remembered across restarts).
  */
 export type DefaultLayout = (typeof DEFAULT_LAYOUTS)[number];
 
@@ -75,7 +105,7 @@ export const MIN_JUMP_SPAN: Seconds = 1;
 
 /**
  * Everything the app persists per user: the preferences the Settings screen
- * edits, plus remembered UI state (`lastLayout`) that no settings row shows.
+ * edits, plus remembered UI state (`layout`) that no settings row shows.
  * The Settings screen only renders the preferences that exist here (the
  * wireframe's other rows are candidates that arrive together with their
  * feature — see AGENTS.md "Roadmap").
@@ -110,13 +140,8 @@ export type AppSettings = {
   maxParallelJobs: number;
   /** Which layout preset the Workspace opens a file with (see {@link DefaultLayout}). */
   defaultLayout: DefaultLayout;
-  /**
-   * The layout preset that was showing last — remembered UI state, not a
-   * preference: written whenever the Workspace's layout changes (a toolbar
-   * button, or the select-a-subtitle auto-switch), read back when
-   * `defaultLayout` is `last`.
-   */
-  lastLayout: LayoutPreset;
+  /** The enabled Workspace panels and their last remembered proportions. */
+  layout: WorkspaceLayout;
   /**
    * What the log FILE records (Settings → Advanced): entries at this level
    * and more severe ones, or nothing (`off`) — main's file transport
@@ -151,7 +176,7 @@ export const SETTING_DEFAULTS: AppSettings = {
   waveformChannels: 'stereo',
   maxParallelJobs: 2,
   defaultLayout: 'streams',
-  lastLayout: 'streams',
+  layout: WORKSPACE_LAYOUT_PRESETS.streams,
   fileLogLevel: 'warn',
   ffmpegPath: '',
   ffprobePath: '',
@@ -215,6 +240,77 @@ const isBoolean = (value: unknown): value is boolean =>
  */
 const isString = (value: unknown): value is string => typeof value === 'string';
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isShare = (value: unknown): value is number =>
+  typeof value === 'number' && value > 0 && value <= 1;
+
+const sharesEqual = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;
+
+function isWorkspaceLayout(value: unknown): value is WorkspaceLayout {
+  if (!isRecord(value)) return false;
+  const layout: WorkspaceLayout = {};
+  const isPanel = isOneOf(LAYOUT_PANELS);
+  for (const [key, size] of Object.entries(value)) {
+    if (!isPanel(key) || !Array.isArray(size) || size.length !== 2)
+      return false;
+    const [width, height] = size as unknown[];
+    if (!isShare(width) || !isShare(height)) return false;
+    layout[key] = [width, height];
+  }
+  const { preview, streams, subs, timeline } = layout;
+  if (!preview || (!streams && !subs) || Boolean(subs) !== Boolean(timeline))
+    return false;
+  return (
+    sharesEqual(preview[0] + (streams?.[0] ?? 0) + (subs?.[0] ?? 0), 1) &&
+    sharesEqual(preview[1] + (timeline?.[1] ?? 0), 1) &&
+    (!streams || sharesEqual(streams[1], preview[1])) &&
+    (!subs || sharesEqual(subs[1], preview[1])) &&
+    (!timeline || timeline[0] === 1)
+  );
+}
+
+/** Converts the former preset name and its saved proportions into one layout. */
+function migrateWorkspaceLayout(
+  source: Record<string, unknown>
+): WorkspaceLayout | undefined {
+  const preset = source.lastLayout;
+  if (!isOneOf(LAYOUT_PRESETS)(preset)) return undefined;
+  const defaults = WORKSPACE_LAYOUT_PRESETS[preset];
+  const sizes = isRecord(source.workspacePanelSizes)
+    ? source.workspacePanelSizes[preset]
+    : undefined;
+  if (!isRecord(sizes)) return defaults;
+
+  const layout: WorkspaceLayout = { ...defaults };
+  const columns = LAYOUT_PANELS.filter(
+    (panel) => panel !== 'timeline' && defaults[panel]
+  );
+  const widths: unknown[] = Array.isArray(sizes.columns)
+    ? Array.from(sizes.columns)
+    : [];
+  const validWidths =
+    widths.length === columns.length &&
+    widths.every(isShare) &&
+    sharesEqual(
+      widths.reduce((sum, share) => sum + share, 0),
+      1
+    );
+  const timeline =
+    defaults.timeline && isShare(sizes.timeline) && sizes.timeline < 1
+      ? sizes.timeline
+      : defaults.timeline?.[1];
+  columns.forEach((panel, index) => {
+    layout[panel] = [
+      validWidths ? widths[index]! : defaults[panel]![0],
+      timeline === undefined ? 1 : 1 - timeline,
+    ];
+  });
+  if (timeline !== undefined) layout.timeline = [1, timeline];
+  return isWorkspaceLayout(layout) ? layout : defaults;
+}
+
 /**
  * One runtime type guard per setting: what a stored or IPC-received value
  * must satisfy to be accepted (see {@link isSettingValue}) — the types of
@@ -233,7 +329,7 @@ const SETTING_VALIDATORS: {
   waveformChannels: isOneOf(WAVEFORM_CHANNEL_MODES),
   maxParallelJobs: isPositiveInteger,
   defaultLayout: isOneOf(DEFAULT_LAYOUTS),
-  lastLayout: isOneOf(LAYOUT_PRESETS),
+  layout: isWorkspaceLayout,
   fileLogLevel: isLogThreshold,
   ffmpegPath: isString,
   ffprobePath: isString,
@@ -293,6 +389,9 @@ export function sanitizeSettings(stored: unknown): AppSettings {
       : {};
   const settings: AppSettings = { ...SETTING_DEFAULTS };
   for (const key of SETTING_KEYS) assignIfValid(settings, key, source[key]);
+  if (source.layout === undefined) {
+    settings.layout = migrateWorkspaceLayout(source) ?? settings.layout;
+  }
   const legacyOverlap = source.warnOverlappingCues;
   if (typeof legacyOverlap === 'boolean') {
     settings.warnOverlappingCues = legacyOverlap ? 'always' : 'never';

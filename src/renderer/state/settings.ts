@@ -84,7 +84,7 @@ const settingAtoms = {
   timelineLayout: settingAtom('timelineLayout'),
   maxParallelJobs: settingAtom('maxParallelJobs'),
   defaultLayout: settingAtom('defaultLayout'),
-  lastLayout: settingAtom('lastLayout'),
+  layout: settingAtom('layout'),
   waveformChannels: settingAtom('waveformChannels'),
   fileLogLevel: settingAtom('fileLogLevel'),
 } satisfies Record<RendererSettingKey, unknown>;

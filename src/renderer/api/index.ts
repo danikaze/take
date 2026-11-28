@@ -14,7 +14,7 @@
  * events arrive through, and `private/files.ts` the preload-native
  * `window.appFiles` helpers (no IPC behind them).
  */
-export { getAppInfo, ping } from './private/app';
+export { getAppInfo, ping, setWorkspacePanels } from './private/app';
 export { showAddStreamDialog, showOpenMediaDialog } from './private/dialogs';
 export { onApiEvent } from './private/events';
 export {

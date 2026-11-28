@@ -1,10 +1,18 @@
 import { clsx } from 'clsx';
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 
-import { useLayoutPreset, useLoadedMedia } from '@renderer/state/workspace';
-import type { LayoutPreset } from '@renderer/state/workspace';
-import { PANEL_MIN_WIDTHS } from '@shared/constants';
+import {
+  useLayoutPreset,
+  useLoadedMedia,
+  useWorkspaceLayout,
+  useWorkspacePanelOverrides,
+  useWorkspaceWindowMinimum,
+} from '@renderer/state/workspace';
+import { LAYOUT_PANELS, WORKSPACE_LAYOUT_PRESETS } from '@shared/api';
+import type { LayoutPreset, WorkspaceLayout } from '@shared/api';
+import { PANEL_MIN_WIDTHS, WORKSPACE_ROW_MIN_HEIGHTS } from '@shared/constants';
 
+import { PanelResizeHandle } from './panel-resize-handle';
 import { useFileDrop } from './use-file-drop';
 import { WorkspaceDemoEntry } from './workspace-demo-entry';
 import { WorkspaceDropZone } from './workspace-drop-zone';
@@ -12,42 +20,35 @@ import { WorkspacePreview } from './workspace-preview';
 import { WorkspaceStreams } from './workspace-streams';
 import { WorkspaceSubtitles } from './workspace-subtitles';
 import { WorkspaceTimeline } from './workspace-timeline';
-import { WorkspaceToolbar } from './workspace-toolbar';
+import { PANEL_LABELS, WorkspaceToolbar } from './workspace-toolbar';
 
-/**
- * Cap on the Streams panel's column (px): the list reads fine around this
- * width, so any surplus space is better spent on the preview and the
- * subtitle editor.
- */
-const STREAMS_PANEL_MAX_WIDTH = 400;
-
-/**
- * The loaded grid's column tracks per layout preset: the wireframe's share
- * proportions over the panels' content-driven minimums (`PANEL_MIN_WIDTHS` —
- * a header's title + buttons never clip; when a preset's minimums exceed the
- * window, the grid scrolls horizontally instead). The streams column is
- * additionally capped at {@link STREAMS_PANEL_MAX_WIDTH} — in the streams
- * preset the preview is therefore the flexible track. Panels auto-place in
- * DOM order — preview, streams, subs — and the timeline spans the full
- * second row, so no named grid areas are needed. Inline styles rather than
- * Tailwind arbitrary classes: class names built from runtime values would
- * be invisible to Tailwind's static scan.
- */
-const LAYOUT_GRID_COLUMNS: Record<LayoutPreset, string> = {
-  all: [
-    `minmax(${PANEL_MIN_WIDTHS.preview}px, 38%)`,
-    `minmax(${PANEL_MIN_WIDTHS.streams}px, min(24%, ${STREAMS_PANEL_MAX_WIDTH}px))`,
-    `minmax(${PANEL_MIN_WIDTHS.subtitles}px, 1fr)`,
-  ].join(' '),
-  subs: [
-    `minmax(${PANEL_MIN_WIDTHS.preview}px, 46%)`,
-    `minmax(${PANEL_MIN_WIDTHS.subtitles}px, 1fr)`,
-  ].join(' '),
-  streams: [
-    `minmax(${PANEL_MIN_WIDTHS.preview}px, 1fr)`,
-    `minmax(${PANEL_MIN_WIDTHS.streams}px, min(42%, ${STREAMS_PANEL_MAX_WIDTH}px))`,
-  ].join(' '),
+const COLUMN_MINIMUMS = {
+  preview: PANEL_MIN_WIDTHS.preview,
+  streams: PANEL_MIN_WIDTHS.streams,
+  subs: PANEL_MIN_WIDTHS.subtitles,
 };
+
+/** Keeps the resized tracks proportional as the app window changes size. */
+function resizedTracks(sizes: number[], minimums: readonly number[]): string {
+  // Fractional weights below 1 can leave space unused when other tracks hit
+  // their minimums. Scale the weights together so every track can fill it.
+  const scale = Math.max(Number.EPSILON, Math.min(...sizes));
+  return sizes
+    .map((size, index) => `minmax(${minimums[index]}px, ${size / scale}fr)`)
+    .join(' ');
+}
+
+/** Distributes the available share, assigning the remainder to the last track. */
+function distributeShares(weights: number[], available = 1): number[] {
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  let assigned = 0;
+  return weights.map((weight, index) => {
+    if (index === weights.length - 1) return available - assigned;
+    const share = (weight / total) * available;
+    assigned += share;
+    return share;
+  });
+}
 
 /**
  * The Workspace screen: the drop-zone empty state until a file is loaded,
@@ -76,7 +77,74 @@ const LAYOUT_GRID_COLUMNS: Record<LayoutPreset, string> = {
 export const WorkspaceScreen: FC = () => {
   const { media, pickAndOpenMedia, openDroppedFile, addDroppedStream } =
     useLoadedMedia();
-  const [preset, setPreset] = useLayoutPreset();
+  const [, setPreset] = useLayoutPreset();
+  const [layout, setLayout] = useWorkspaceLayout();
+  const [overrides, setOverrides] = useWorkspacePanelOverrides();
+  const visiblePanels = LAYOUT_PANELS.filter(
+    (panel) => overrides.visibility?.[panel] ?? Boolean(layout[panel])
+  );
+  const columns = visiblePanels.filter((panel) => panel !== 'timeline');
+  useWorkspaceWindowMinimum(media ? visiblePanels : []);
+  const columnMinimums = columns.map((panel) => COLUMN_MINIMUMS[panel]);
+  const defaults = WORKSPACE_LAYOUT_PRESETS.all;
+  const hasAddedColumn = columns.some((panel) => !layout[panel]);
+  const widths = columns.map(
+    (panel) =>
+      (hasAddedColumn ? overrides.columnWeights?.[panel] : undefined) ??
+      layout[panel]?.[0] ??
+      defaults[panel]![0]
+  );
+  const showTimeline = visiblePanels.includes('timeline');
+  const timelineHeight =
+    layout.timeline?.[1] ?? overrides.timelineHeight ?? defaults.timeline![1];
+  const splitRows = showTimeline && columns.length > 0;
+
+  const togglePanel = (panel: LayoutPreset): void => {
+    setOverrides((current) => ({
+      ...current,
+      visibility: {
+        ...current.visibility,
+        [panel]: !visiblePanels.includes(panel),
+      },
+    }));
+  };
+
+  const resizeColumns = (tracks: number[], commit: boolean): void => {
+    const available = widths.reduce((sum, width) => sum + width, 0);
+    const shares = distributeShares(tracks, available);
+    if (hasAddedColumn) {
+      setOverrides((current) => {
+        const columnWeights = { ...current.columnWeights };
+        columns.forEach((panel, index) => {
+          columnWeights[panel] = shares[index]!;
+        });
+        return { ...current, columnWeights };
+      });
+      return;
+    }
+
+    const next: WorkspaceLayout = { ...layout };
+    columns.forEach((panel, index) => {
+      next[panel] = [shares[index]!, layout[panel]![1]];
+    });
+    setLayout(next, commit);
+  };
+
+  const resizeRows = (tracks: number[], commit: boolean): void => {
+    const [upper, lower] = distributeShares(tracks);
+    if (!layout.timeline) {
+      setOverrides((current) => ({ ...current, timelineHeight: lower! }));
+      return;
+    }
+
+    const next: WorkspaceLayout = { ...layout, timeline: [1, lower!] };
+    for (const panel of LAYOUT_PANELS) {
+      if (panel !== 'timeline' && layout[panel]) {
+        next[panel] = [layout[panel][0], upper!];
+      }
+    }
+    setLayout(next, commit);
+  };
   const { dropHandlers, isDragOver, UnsupportedFileDialog } = useFileDrop({
     onOpen: openDroppedFile,
     onAddStream: media ? addDroppedStream : undefined,
@@ -96,41 +164,75 @@ export const WorkspaceScreen: FC = () => {
     );
   }
 
+  const columnContent: Record<(typeof columns)[number], ReactNode> = {
+    preview: <WorkspacePreview media={media} />,
+    streams: <WorkspaceStreams />,
+    subs: <WorkspaceSubtitles />,
+  };
+
   return (
     <section
       {...dropHandlers}
       className="relative flex h-full min-h-0 flex-col"
     >
-      <WorkspaceToolbar preset={preset} onPresetChange={setPreset} />
+      <WorkspaceToolbar
+        onPresetChange={setPreset}
+        visiblePanels={visiblePanels}
+        onTogglePanel={togglePanel}
+      />
       <div
-        style={{ gridTemplateColumns: LAYOUT_GRID_COLUMNS[preset] }}
-        className={clsx(
-          'screen-body grid flex-1 overflow-x-auto',
-          preset !== 'streams' && 'grid-rows-[1fr_168px]'
-        )}
+        style={{
+          gridTemplateColumns: columns.length
+            ? resizedTracks(distributeShares(widths), columnMinimums)
+            : 'minmax(0, 1fr)',
+          gridTemplateRows: splitRows
+            ? resizedTracks(
+                [1 - timelineHeight, timelineHeight],
+                WORKSPACE_ROW_MIN_HEIGHTS
+              )
+            : 'minmax(0, 1fr)',
+        }}
+        className="screen-body grid flex-1 overflow-auto"
       >
-        <div className="grid min-h-0 min-w-0">
-          <WorkspacePreview media={media} />
-        </div>
-        {preset !== 'subs' && (
-          <div className="grid min-h-0 min-w-0">
-            <WorkspaceStreams />
-          </div>
-        )}
-        {preset !== 'streams' && (
-          <>
-            <div className="grid min-h-0 min-w-0">
-              <WorkspaceSubtitles />
-            </div>
+        {LAYOUT_PANELS.filter((panel) => panel !== 'timeline').map((panel) => {
+          const index = columns.indexOf(panel);
+          const previous = columns[index - 1];
+          // Keep the media element mounted so hiding Preview preserves playback.
+          if (index < 0 && panel !== 'preview') return null;
+          return (
             <div
+              key={panel}
               className={clsx(
-                'grid min-h-0 min-w-0',
-                preset === 'all' ? 'col-span-3' : 'col-span-2'
+                'relative min-h-0 min-w-0',
+                index < 0 ? 'hidden' : 'grid'
               )}
             >
-              <WorkspaceTimeline />
+              {previous && (
+                <PanelResizeHandle
+                  axis="columns"
+                  label={`Resize ${PANEL_LABELS[previous]} and ${PANEL_LABELS[panel]}`}
+                  boundary={index}
+                  minimums={columnMinimums}
+                  onResize={resizeColumns}
+                />
+              )}
+              {columnContent[panel]}
             </div>
-          </>
+          );
+        })}
+        {showTimeline && (
+          <div className="relative col-span-full grid min-h-0 min-w-0">
+            {splitRows && (
+              <PanelResizeHandle
+                axis="rows"
+                label="Resize Timeline"
+                boundary={1}
+                minimums={WORKSPACE_ROW_MIN_HEIGHTS}
+                onResize={resizeRows}
+              />
+            )}
+            <WorkspaceTimeline />
+          </div>
         )}
       </div>
       {isDragOver && (

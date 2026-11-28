@@ -9,7 +9,7 @@
  * info"). Platform-derived UI constants (the ⌘/Ctrl key label, …) also live
  * there — `useAppConstants()` in `src/renderer/shared/app-constants`.
  */
-import type { LayoutPreset } from '@shared/api';
+import type { LayoutPresetName } from '@shared/api';
 import type { LogLevel } from '@shared/logs';
 
 /** One entry of {@link ABOUT_LINKS}. */
@@ -63,36 +63,48 @@ export const NAV_RAIL_WIDTH = 76;
 
 /** Padding/gap (px) of the workspace grid — mirrors its `p-2` / `gap-2`. */
 const WORKSPACE_GRID_GAP = 8;
+export const WORKSPACE_ROW_MIN_HEIGHTS = [200, 120] as const;
+
+/** Minimum Workspace content width for the supplied side-by-side panels. */
+export function workspaceContentMinWidth(
+  columnWidths: readonly number[]
+): number {
+  return (
+    NAV_RAIL_WIDTH +
+    WORKSPACE_GRID_GAP * (Math.max(1, columnWidths.length) + 1) +
+    columnWidths.reduce((total, width) => total + width, 0)
+  );
+}
 
 /**
- * Minimum width of the app window (`BrowserWindow.minWidth`): the nav rail
- * plus the narrowest usable Workspace arrangement — the video + streams
- * layout preset with both panels at their {@link PANEL_MIN_WIDTHS} — plus
- * the grid's outer padding and column gap. Wider presets (`all`) may exceed
- * a window this narrow; the workspace grid then scrolls horizontally rather
- * than hiding anything.
+ * Baseline minimum window width, based on the Preview + Streams preset.
+ * Main raises it when the visible Workspace columns need more space.
  */
-export const WINDOW_MIN_WIDTH =
-  NAV_RAIL_WIDTH +
-  WORKSPACE_GRID_GAP * 3 +
-  PANEL_MIN_WIDTHS.preview +
-  PANEL_MIN_WIDTHS.streams;
+export const WINDOW_MIN_WIDTH = workspaceContentMinWidth([
+  PANEL_MIN_WIDTHS.preview,
+  PANEL_MIN_WIDTHS.streams,
+]);
 
 /**
- * Minimum height of the app window (`BrowserWindow.minHeight`): unlike the
- * width there is no single content-driven driver (every panel scrolls
- * vertically), so it keeps a sane windowed proportion instead — 3/4 of
+ * Baseline app window height without the Timeline, 3/4 of
  * {@link WINDOW_MIN_WIDTH}.
  */
 export const WINDOW_MIN_HEIGHT = Math.round((WINDOW_MIN_WIDTH * 3) / 4);
 
+/** Adds the Timeline row and its divider to the baseline window height. */
+export function workspaceWindowMinHeight(showTimeline: boolean): number {
+  return showTimeline
+    ? WINDOW_MIN_HEIGHT + WORKSPACE_ROW_MIN_HEIGHTS[1] + WORKSPACE_GRID_GAP
+    : WINDOW_MIN_HEIGHT;
+}
+
 /**
- * Display labels of the Workspace's layout presets (`LayoutPreset`,
+ * Display labels of the Workspace's layout presets (`LayoutPresetName`,
  * `@shared/api`). The workspace toolbar's buttons and the Settings screen's
  * "Default layout" options render the same text from here, so a preset is
  * recognizable in both places.
  */
-export const LAYOUT_PRESET_LABELS: Record<LayoutPreset, string> = {
+export const LAYOUT_PRESET_LABELS: Record<LayoutPresetName, string> = {
   all: 'All',
   subs: 'Video + Subs',
   streams: 'Video + Streams',

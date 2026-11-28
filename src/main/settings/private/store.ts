@@ -20,7 +20,7 @@ const STORE_NAME = 'settings';
  * the file isn't valid JSON, instead of failing the whole app at startup.
  * VALUE validity is our own concern, not the store's — see `readSettings`.
  */
-let store: Store<AppSettings> | undefined;
+let store: Store<Partial<AppSettings>> | undefined;
 
 /**
  * What the settings file looks like before the store opens it — the store
@@ -45,13 +45,17 @@ function inspectSettingsFile(path: string): 'missing' | 'invalid' | 'valid' {
  *
  * @returns The one `electron-store` instance of the process.
  */
-export function getStore(): Store<AppSettings> {
+export function getStore(): Store<Partial<AppSettings>> {
   if (store) return store;
   const path = join(app.getPath('userData'), `${STORE_NAME}.json`);
   const state = inspectSettingsFile(path);
-  store = new Store<AppSettings>({
+  const defaults: Partial<AppSettings> = { ...SETTING_DEFAULTS };
+  // Keep a missing layout visible to the sanitizer on existing installs so
+  // it can migrate legacy layout fields before the store fills the default.
+  if (state === 'valid') delete defaults.layout;
+  store = new Store<Partial<AppSettings>>({
     name: STORE_NAME,
-    defaults: SETTING_DEFAULTS,
+    defaults,
     clearInvalidConfig: true,
   });
   if (state === 'missing') {

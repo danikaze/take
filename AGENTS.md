@@ -217,8 +217,21 @@ synchronization (global delay, per-line time and duration edits).
      grid switched by the toolbar's layout presets
      (`useLayoutPreset`; the All and Video + Subs icons show the Timeline
      as a full-width lower bar; auto-placement + a spanning timeline row, no named
-     areas — the preset a file OPENS in comes from the "Default layout"
-     setting, see 3.17), and one screen-private wiring component per panel
+     areas). Panel gaps are resize handles: drag sideways between columns
+     or vertically above the Timeline, or focus a handle and use the arrow
+     keys. The grid enforces the panel width minimums and 200px/120px minimums
+     for the upper row and Timeline. Selecting a preset applies its default
+     shares and visibility. Preview, Streams, Subtitles, and Timeline
+     toggles independently show or hide panels without changing saved
+     shares. Visible columns divide the available width proportionally,
+     with the last column taking the remainder. A lone row fills the
+     available height. Panels added outside the active preset start with
+     proportions from All and their affected axis resizes are temporary.
+     In "Restore the last layout" mode, completed resizes update
+     `layout`, which contains only enabled panels with normalized
+     `[width, height]` shares. The preset a
+     file OPENS in comes from the "Default layout"
+     setting (see 3.17). There is one screen-private wiring component per panel
      (`workspace-preview/-streams/-subtitles/-timeline`) so each subscribes
      only to its own state slice — playback ticks re-render the preview and
      timeline, never the grid. Actions live alongside their inputs in the
@@ -471,19 +484,18 @@ synchronization (global delay, per-line time and duration edits).
      "Default" rather than "Initial" because it governs NEW media only: the
      session restore decided in Known TODOs ("On start") takes precedence
      over it.
-     `lastLayout` is a second persisted key, REMEMBERED STATE rather than a
+     `layout` is a second persisted key, REMEMBERED STATE rather than a
      preference (no settings row): `setLayoutPreset` (`state/workspace.ts`)
      writes it on every layout change — the toolbar buttons AND the
      select-a-subtitle auto-switch, since "last" means the last one SHOWING —
      while `resetWorkspace` seeds the layout on EVERY file load from
-     `defaultLayoutPreset()` (`last` → `lastLayout`, else the fixed preset)
+     `defaultWorkspaceLayout()` (`last` → `layout`, else the fixed preset)
      WITHOUT writing it back (a seed isn't a choice). So a fixed preset
      re-applies on each file open, within a session too (the natural
      generalization of the old `'streams'` reset), while `last` simply keeps
-     whatever was showing — across restarts included. `LayoutPreset` moved
-     to the contract (it's a persisted value now), `ThemeName`/
-     `TimelineLayout` with it; the state modules re-export them, so the
-     screens' imports didn't move.
+     whatever was showing — across restarts included. The contract defines
+     preset names, panel keys, and preset values. Older stored preset names
+     and saved proportions are migrated into the single layout object.
      **Tests.** Settings now persist across e2e RUNS too (and `npm run dev`
      shares the same default user-data dir), so every `electron.launch`
      passes `--user-data-dir=<fresh temp dir>` (`tests/e2e/launch.ts`, in
@@ -2688,7 +2700,7 @@ folder, Open in editor).
   through `ffmpeg.setPaths`, and main reads its own store through
   `src/main/settings`. `theme: 'system'` follows the OS
   via a `prefers-color-scheme` media-query listener (Chromium tracks the OS
-  theme live). Remembered UI state that must survive a restart (`lastLayout`)
+  theme live). Remembered UI state that must survive a restart (`layout`)
   is just another key of the same object — no second store.
 - React context is not used for app state (only where a library mandates a
   provider) — one deliberate exception: `AppConstantsProvider`
@@ -2727,15 +2739,16 @@ folder, Open in editor).
   (`src/shared/constants.ts`, docs there say how to re-measure) and are the
   workspace grid's `minmax()` column minimums. Preview has a 437px minimum
   to fit its transport, which switches to two rows below a 610px panel width.
-  When a preset's minimums
-  exceed the window (e.g. `all` in a narrow window), the grid scrolls
-  horizontally rather than hiding anything.
-- The app window's `minWidth` (`WINDOW_MIN_WIDTH`, same file, asserted by
-  the e2e) derives from them: the nav rail (`NAV_RAIL_WIDTH`, mirroring
-  `app-nav-bar`'s `w-19`) + the narrowest usable arrangement — the
-  video + streams preset at its panel minimums — + the grid's padding/gaps.
-  `minHeight` (`WINDOW_MIN_HEIGHT`) has no content driver (panels scroll
-  vertically) and simply keeps a 3/4 proportion of that minimum width.
+  The grid scrolls horizontally when the display is too narrow to fit them.
+- The native window starts at the `WINDOW_MIN_WIDTH` floor based on Preview
+  - Streams. In the loaded Workspace, main raises the minimum as needed
+    for the visible columns' minimums, nav rail, grid padding and gaps, and
+    window frame, up to the display's work-area width. A smaller normal
+    window grows to the new minimum. Hiding columns or leaving the Workspace
+    lowers the minimum without shrinking the window.
+    The baseline height (`WINDOW_MIN_HEIGHT`) is 3/4 of the baseline width.
+    Showing the Timeline adds its minimum row height and gap, up to the
+    display's work-area height. Hiding it restores the baseline minimum.
 
 ## Product principles (apply to all future actions)
 
@@ -2957,7 +2970,7 @@ folder, Open in editor).
   with an empty workspace" is a candidate). PRECEDENCE: restoring a session re-applies the
   SESSION's layout; the "Default layout" setting (3.17) applies only when NEW media loads
   (the per-load seeding in `resetWorkspace`) — which is also where the empty-workspace
-  option leads. `lastLayout` (today a `settings.json` key) is session-like state: decide
+  option leads. `layout` (today a `settings.json` key) is session-like state: decide
   then whether it moves over. **Crash recovery (later):** track whether the previous run
   shut down cleanly (a flag cleared at boot, set on `before-quit`); an unclean previous
   run with On start = empty workspace offers a dialog on launch — _"The app was not closed

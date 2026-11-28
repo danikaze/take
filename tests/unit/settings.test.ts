@@ -51,10 +51,26 @@ describe('isSettingValue', () => {
     expect(isSettingValue('waveformChannels', '5.1')).toBe(false);
     expect(isSettingValue('defaultLayout', 'last')).toBe(true);
     expect(isSettingValue('defaultLayout', 'subs')).toBe(true);
-    expect(isSettingValue('lastLayout', 'subs')).toBe(true);
-    // `last` is a choice of the default-layout setting, never a preset.
-    expect(isSettingValue('lastLayout', 'last')).toBe(false);
+    expect(isSettingValue('layout', SETTING_DEFAULTS.layout)).toBe(true);
+    expect(isSettingValue('layout', 'subs')).toBe(false);
+    expect(
+      isSettingValue('layout', { preview: [0.6, 1], streams: [0.5, 1] })
+    ).toBe(false);
     expect(isSettingValue('theme', 1)).toBe(false);
+  });
+
+  it('migrates the last preset and its resized panels into one layout', () => {
+    const settings = sanitizeSettings({
+      lastLayout: 'subs',
+      workspacePanelSizes: { subs: { columns: [0.34, 0.66], timeline: 0.25 } },
+    });
+    expect(settings.layout).toEqual({
+      preview: [0.34, 0.75],
+      subs: [0.66, 0.75],
+      timeline: [1, 0.25],
+    });
+    expect(settings).not.toHaveProperty('lastLayout');
+    expect(settings).not.toHaveProperty('workspacePanelSizes');
   });
 
   it('bounds the numeric settings', () => {

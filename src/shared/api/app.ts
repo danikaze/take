@@ -3,6 +3,7 @@
  * the namespace's slice of the bridged-method allowlist. Implementations live
  * in `src/main/api/app.ts`.
  */
+import type { LayoutPreset } from './settings';
 
 /**
  * Runtime information about the running application that only the main
@@ -46,6 +47,8 @@ export type AppApiNamespace = {
   ping(message: string): Promise<PingResult>;
   /** Runtime-resolved information about the running application. */
   getInfo(): Promise<AppInfo>;
+  /** Updates the native window minimum for the visible Workspace panels. */
+  setWorkspacePanels(panels: LayoutPreset[]): Promise<void>;
 };
 
 /**
@@ -56,4 +59,5 @@ export type AppApiNamespace = {
 export const APP_METHOD_NAMES = [
   'ping',
   'getInfo',
+  'setWorkspacePanels',
 ] as const satisfies readonly (keyof AppApiNamespace & string)[];

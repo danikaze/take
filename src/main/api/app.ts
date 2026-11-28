@@ -1,6 +1,16 @@
-import { app } from 'electron';
+import { app, BrowserWindow, screen } from 'electron';
+import type { IpcMainInvokeEvent } from 'electron';
 
+import { LAYOUT_PANELS } from '@shared/api';
 import type { AppApi } from '@shared/api';
+import {
+  PANEL_MIN_WIDTHS,
+  WINDOW_MIN_HEIGHT,
+  WINDOW_MIN_WIDTH,
+  workspaceContentMinWidth,
+  workspaceWindowMinHeight,
+} from '@shared/constants';
+import { isOneOf } from '@shared/utils/one-of';
 
 /**
  * Implementations of the `app` API namespace: app-level information and
@@ -8,7 +18,7 @@ import type { AppApi } from '@shared/api';
  * the contract in `src/shared/api` — a missing or mistyped handler is a
  * compile error.
  */
-export const appHandlers: AppApi['app'] = {
+export const appHandlers: Omit<AppApi['app'], 'setWorkspacePanels'> = {
   async ping(message) {
     return { echoed: message, receivedAt: new Date().toISOString() };
   },
@@ -20,3 +30,59 @@ export const appHandlers: AppApi['app'] = {
     return { isPackaged: app.isPackaged };
   },
 };
+
+const COLUMN_WIDTHS = {
+  preview: PANEL_MIN_WIDTHS.preview,
+  streams: PANEL_MIN_WIDTHS.streams,
+  subs: PANEL_MIN_WIDTHS.subtitles,
+};
+
+/** Grows a regular window to its native minimum without disturbing larger bounds. */
+export function growWindowToMinimum(window: BrowserWindow): void {
+  if (window.isMaximized() || window.isFullScreen() || window.isMinimized())
+    return;
+  const { width, height } = window.getBounds();
+  const [minWidth = 0, minHeight = 0] = window.getMinimumSize();
+  if (width < minWidth || height < minHeight) {
+    window.setSize(Math.max(width, minWidth), Math.max(height, minHeight));
+  }
+}
+
+/** Derives the minimum from known panel IDs for the calling renderer's window. */
+export async function setWorkspacePanels(
+  event: IpcMainInvokeEvent,
+  panels: unknown
+): Promise<void> {
+  if (!Array.isArray(panels) || panels.length > LAYOUT_PANELS.length) {
+    throw new Error('Invalid Workspace panels');
+  }
+  const visible: unknown[] = Array.from(panels);
+  if (!visible.every(isOneOf(LAYOUT_PANELS))) {
+    throw new Error('Invalid Workspace panels');
+  }
+  const widths = [...new Set(visible)]
+    .filter((panel) => panel !== 'timeline')
+    .map((panel) => COLUMN_WIDTHS[panel]);
+  const window = BrowserWindow.fromWebContents(event.sender);
+  if (!window) return;
+
+  const bounds = window.getBounds();
+  const frameWidth = Math.max(
+    0,
+    bounds.width - window.getContentBounds().width
+  );
+  const workArea = screen.getDisplayMatching(bounds).workArea;
+  const minWidth = Math.max(
+    WINDOW_MIN_WIDTH,
+    Math.min(workArea.width, workspaceContentMinWidth(widths) + frameWidth)
+  );
+  const minHeight = Math.max(
+    WINDOW_MIN_HEIGHT,
+    Math.min(
+      workArea.height,
+      workspaceWindowMinHeight(visible.includes('timeline'))
+    )
+  );
+  window.setMinimumSize(minWidth, minHeight);
+  growWindowToMinimum(window);
+}

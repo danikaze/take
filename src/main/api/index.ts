@@ -3,7 +3,7 @@ import { ipcMain } from 'electron';
 import { API_METHOD_NAMES, apiChannel } from '@shared/api';
 import type { ApiNamespaceName, AppApi } from '@shared/api';
 
-import { appHandlers } from './app';
+import { appHandlers, setWorkspacePanels } from './app';
 import { dialogsHandlers } from './dialogs';
 import { ffmpegHandlers, getBinaryResolver } from './ffmpeg';
 import { jobsHandlers, registerJobsQuitDrain } from './jobs';
@@ -14,6 +14,8 @@ import {
   registerMediaProtocol,
 } from './media';
 import { settingsHandlers } from './settings';
+
+export { growWindowToMinimum } from './app';
 
 export { registerLogging } from './logs';
 export { registerMediaScheme } from './media';
@@ -26,7 +28,7 @@ export { registerMediaScheme } from './media';
  * guarantees the implementations stay in sync with the contract in
  * `src/shared/api` — a missing or mistyped handler is a compile error.
  */
-const handlers: AppApi = {
+const handlers: Omit<AppApi, 'app'> & { app: typeof appHandlers } = {
   app: appHandlers,
   settings: settingsHandlers,
   jobs: jobsHandlers,
@@ -53,6 +55,10 @@ export function registerAppApi(): void {
       (...args: unknown[]) => Promise<unknown>
     >;
     for (const method of API_METHOD_NAMES[namespace]) {
+      if (namespace === 'app' && method === 'setWorkspacePanels') {
+        ipcMain.handle(apiChannel(namespace, method), setWorkspacePanels);
+        continue;
+      }
       const handler = namespaceHandlers[method] as (
         ...args: unknown[]
       ) => Promise<unknown>;

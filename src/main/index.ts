@@ -7,7 +7,12 @@ import { log } from '@main/logs';
 import { WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from '@shared/constants';
 
 import icon from '../../resources/icon.png?asset';
-import { registerAppApi, registerLogging, registerMediaScheme } from './api';
+import {
+  growWindowToMinimum,
+  registerAppApi,
+  registerLogging,
+  registerMediaScheme,
+} from './api';
 
 /** Dev-only IPC inspector (adds a "Devtron" tab to DevTools). Never loaded in packaged builds. */
 async function installDevtron(): Promise<void> {
@@ -37,9 +42,7 @@ function createWindow(): void {
   const mainWindow = new BrowserWindow({
     width: 1024,
     height: 720,
-    // Derived from the panels' content-driven minimums (see constants.ts):
-    // below this, even the narrowest workspace layout would clip buttons.
-    // The height keeps a 3/4 proportion of that minimum.
+    // The Workspace can raise the minimum once its visible panels are known.
     minWidth: WINDOW_MIN_WIDTH,
     minHeight: WINDOW_MIN_HEIGHT,
     show: false,
@@ -63,6 +66,10 @@ function createWindow(): void {
   mainWindow.on('ready-to-show', () => {
     mainWindow.show();
   });
+  const fitRestoredWindow = () => growWindowToMinimum(mainWindow);
+  mainWindow.on('restore', fitRestoredWindow);
+  mainWindow.on('unmaximize', fitRestoredWindow);
+  mainWindow.on('leave-full-screen', fitRestoredWindow);
 
   // Open external links in the system browser, never inside the app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {

@@ -1,6 +1,7 @@
 import { atom, getDefaultStore, useAtom, useAtomValue } from 'jotai';
 import { selectAtom } from 'jotai/utils';
 import type { Getter } from 'jotai/vanilla';
+import { useEffect } from 'react';
 
 import {
   closeMediaFile,
@@ -17,14 +18,22 @@ import {
   showAddStreamDialog,
   showMediaFolder as showMediaFolderApi,
   showOpenMediaDialog,
+  setWorkspacePanels,
 } from '@renderer/api';
 import { playbackPositionAt } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import { indexCueTexts } from '@renderer/shared/subtitle-cue-languages';
 import type { CueLanguageSource } from '@renderer/shared/subtitle-cue-languages';
-import { mediaUrl, SETTING_DEFAULTS } from '@shared/api';
+import {
+  getLayoutPresetName,
+  mediaUrl,
+  SETTING_DEFAULTS,
+  WORKSPACE_LAYOUT_PRESETS,
+} from '@shared/api';
 import type {
+  LayoutPresetName,
   LayoutPreset,
+  WorkspaceLayout,
   MediaOpenError,
   MediaProbeResult,
   MediaQueryError,
@@ -273,9 +282,9 @@ export type LoadedMedia = {
 export type StreamFilter = 'all' | 'video' | 'audio' | 'subtitle';
 
 // The layout preset's canonical home is the settings contract (it's a
-// persisted value: `defaultLayout`/`lastLayout`); re-exported so the workspace
+// persisted value: `defaultLayout` and `layout`); re-exported so the workspace
 // screen keeps importing it from the workspace domain.
-export type { LayoutPreset } from '@shared/api';
+export type { LayoutPresetName } from '@shared/api';
 
 /**
  * A request to open or close media that is waiting for the user to confirm
@@ -344,10 +353,47 @@ const streamFilterAtom = atom<StreamFilter>('all');
 
 /**
  * The active layout preset. Seeded on EVERY file load from the "Default
- * layout" setting (see {@link defaultLayoutPreset}); the initial value here
+ * layout" setting (see {@link defaultWorkspaceLayout}); the initial value here
  * only covers the empty state, where no layout shows.
  */
-const layoutPresetAtom = atom<LayoutPreset>(SETTING_DEFAULTS.lastLayout);
+const layoutAtom = atom<WorkspaceLayout>(SETTING_DEFAULTS.layout);
+const layoutPresetAtom = atom((get) => getLayoutPresetName(get(layoutAtom)));
+type WorkspacePanelOverrides = {
+  visibility?: Partial<Record<LayoutPreset, boolean>>;
+  columnWeights?: Partial<Record<LayoutPreset, number>>;
+  timelineHeight?: number;
+};
+const workspacePanelOverridesAtom = atom<WorkspacePanelOverrides>({});
+
+/** Temporary panel visibility and sizes for panels added to the preset. */
+export function useWorkspacePanelOverrides() {
+  return useAtom(workspacePanelOverridesAtom);
+}
+
+function reportWorkspacePanels(panels: LayoutPreset[]): void {
+  void setWorkspacePanels(panels).catch((error: unknown) => {
+    log.warn('Could not update the Workspace window minimum', error);
+  });
+}
+
+/** Keeps the native minimum in sync with the panels on the active screen. */
+export function useWorkspaceWindowMinimum(
+  panels: readonly LayoutPreset[]
+): void {
+  const preview = panels.includes('preview');
+  const streams = panels.includes('streams');
+  const subs = panels.includes('subs');
+  const timeline = panels.includes('timeline');
+  useEffect(() => {
+    const visible: LayoutPreset[] = [];
+    if (preview) visible.push('preview');
+    if (streams) visible.push('streams');
+    if (subs) visible.push('subs');
+    if (timeline) visible.push('timeline');
+    reportWorkspacePanels(visible);
+  }, [preview, streams, subs, timeline]);
+  useEffect(() => () => reportWorkspacePanels([]), []);
+}
 
 /** Index of the stream selected in the Streams panel, if any. */
 type SelectedStream = {
@@ -913,12 +959,14 @@ function setPlaying(playing: boolean): void {
 /**
  * The layout preset a freshly loaded file opens in, per the "Default layout"
  * setting: a fixed preset, or — for `last` — whichever preset was showing
- * last, in this session or a previous one (`lastLayout`, persisted by
+ * last, in this session or a previous one (`layout`, persisted by
  * {@link setLayoutPreset}).
  */
-function defaultLayoutPreset(): LayoutPreset {
+function defaultWorkspaceLayout(): WorkspaceLayout {
   const setting = readSetting('defaultLayout');
-  return setting === 'last' ? readSetting('lastLayout') : setting;
+  return setting === 'last'
+    ? readSetting('layout')
+    : WORKSPACE_LAYOUT_PRESETS[setting];
 }
 
 /**
@@ -926,15 +974,16 @@ function defaultLayoutPreset(): LayoutPreset {
  * select-a-subtitle auto-switch in {@link selectStream}) and remembers it as
  * the LAST layout — across restarts, through the settings store — so the
  * "Restore the last layout" setting has something to restore. Loading a
- * file seeds the preset instead (see {@link defaultLayoutPreset}) without
+ * file seeds the preset instead (see {@link defaultWorkspaceLayout}) without
  * coming through here: a seed isn't a choice worth remembering.
  *
  * @param preset - The preset to show.
  */
-export function setLayoutPreset(preset: LayoutPreset): void {
-  store.set(layoutPresetAtom, preset);
-  if (readSetting('lastLayout') === preset) return;
-  writeSetting('lastLayout', preset);
+export function setLayoutPreset(preset: LayoutPresetName): void {
+  const layout = WORKSPACE_LAYOUT_PRESETS[preset];
+  store.set(layoutAtom, layout);
+  store.set(workspacePanelOverridesAtom, {});
+  writeSetting('layout', layout);
 }
 
 /**
@@ -1007,7 +1056,8 @@ function resetWorkspace(
   store.set(isDemoVideoAtom, isDemo);
   store.set(loadedMediaAtom, media);
   store.set(streamFilterAtom, 'all');
-  store.set(layoutPresetAtom, defaultLayoutPreset());
+  store.set(layoutAtom, defaultWorkspaceLayout());
+  store.set(workspacePanelOverridesAtom, {});
   store.set(playbackClockAtom, { position: 0 });
   store.set(selectedStagedAudioJobAtom, undefined);
   store.set(
@@ -2499,8 +2549,8 @@ export function useStreamsPanel(): StreamsPanelState {
  * @returns A `[preset, setPreset]` pair.
  */
 export function useLayoutPreset(): readonly [
-  LayoutPreset,
-  (preset: LayoutPreset) => void,
+  LayoutPresetName,
+  (preset: LayoutPresetName) => void,
 ] {
   return [useAtomValue(layoutPresetAtom), setLayoutPreset] as const;
 }
@@ -2653,4 +2703,19 @@ export function useAudioProxy(): AudioProxyView {
     convertedUpTo: useAtomValue(selectedAudioProxyProgressAtom),
     ensureAudioProxy,
   };
+}
+
+/** Reads the visible panel proportions and applies live or completed resizes. */
+export function useWorkspaceLayout(): readonly [
+  WorkspaceLayout,
+  (layout: WorkspaceLayout, commit: boolean) => void,
+] {
+  return [useAtomValue(layoutAtom), resizeWorkspaceLayout];
+}
+
+function resizeWorkspaceLayout(layout: WorkspaceLayout, commit: boolean): void {
+  store.set(layoutAtom, layout);
+  if (commit && readSetting('defaultLayout') === 'last') {
+    writeSetting('layout', layout);
+  }
 }

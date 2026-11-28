@@ -1,13 +1,22 @@
 import { clsx } from 'clsx';
 import type { FC } from 'react';
 
-import type { LayoutPreset } from '@renderer/state/workspace';
+import type { LayoutPresetName } from '@renderer/state/workspace';
+import { LAYOUT_PANELS } from '@shared/api';
+import type { LayoutPreset } from '@shared/api';
 import { LAYOUT_PRESET_LABELS } from '@shared/constants';
+
+export const PANEL_LABELS: Record<LayoutPreset, string> = {
+  preview: 'Preview',
+  streams: 'Streams',
+  subs: 'Subtitles',
+  timeline: 'Timeline',
+};
 
 /** One layout-preset button: its label, tooltip, and mini panel glyph. */
 type LayoutOption = {
   /** The preset the button activates. */
-  preset: LayoutPreset;
+  preset: LayoutPresetName;
   /**
    * Button label — from `LAYOUT_PRESET_LABELS`, shared with the Settings
    * screen's "Default layout" options so both name a preset identically.
@@ -46,10 +55,10 @@ const LAYOUT_OPTIONS: readonly LayoutOption[] = [
 
 /** Props for {@link WorkspaceToolbar}. */
 export type WorkspaceToolbarProps = {
-  /** The active layout preset (highlighted button). */
-  preset: LayoutPreset;
   /** Called with the picked preset. */
-  onPresetChange: (preset: LayoutPreset) => void;
+  onPresetChange: (preset: LayoutPresetName) => void;
+  visiblePanels: readonly LayoutPreset[];
+  onTogglePanel: (panel: LayoutPreset) => void;
 };
 
 /**
@@ -60,13 +69,14 @@ export type WorkspaceToolbarProps = {
  * @returns The rendered toolbar.
  */
 export const WorkspaceToolbar: FC<WorkspaceToolbarProps> = ({
-  preset,
   onPresetChange,
+  visiblePanels,
+  onTogglePanel,
 }) => {
   return (
     <div
       className={clsx(
-        'flex flex-none items-center gap-2 px-2.5 py-1.5',
+        'flex flex-none flex-wrap items-center gap-2 px-2.5 py-1.5',
         'border-b border-line-soft bg-panel'
       )}
     >
@@ -77,13 +87,7 @@ export const WorkspaceToolbar: FC<WorkspaceToolbarProps> = ({
           type="button"
           title={title}
           onClick={() => onPresetChange(option)}
-          className={clsx(
-            'inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-0.5',
-            'text-xs',
-            option === preset
-              ? 'border-accent bg-accent-soft text-ink'
-              : 'border-line bg-panel text-ink-soft hover:text-ink'
-          )}
+          className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-0.5 text-xs text-ink-soft hover:text-ink"
         >
           <span
             aria-hidden
@@ -103,6 +107,31 @@ export const WorkspaceToolbar: FC<WorkspaceToolbarProps> = ({
           {label}
         </button>
       ))}
+      <div
+        role="group"
+        aria-label="Workspace panels"
+        className="flex flex-wrap gap-2"
+      >
+        {LAYOUT_PANELS.map((panel) => {
+          const visible = visiblePanels.includes(panel);
+          return (
+            <button
+              key={panel}
+              type="button"
+              aria-pressed={visible}
+              onClick={() => onTogglePanel(panel)}
+              className={clsx(
+                'rounded-md border px-2 py-0.5 text-xs',
+                visible
+                  ? 'border-accent bg-accent-soft text-ink'
+                  : 'border-line bg-panel text-ink-soft hover:text-ink'
+              )}
+            >
+              {PANEL_LABELS[panel]}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 };

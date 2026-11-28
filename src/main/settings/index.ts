@@ -37,7 +37,10 @@ export function readSettings(): AppSettings {
       `The stored "${key}" setting (${JSON.stringify(stored[key])}) is not valid: reset to ${JSON.stringify(settings[key])}`
     );
   }
-  if (healed.length > 0) {
+  if (
+    healed.length > 0 ||
+    Object.keys(stored).some((key) => !Object.hasOwn(settings, key))
+  ) {
     getStore().store = settings;
   }
   return settings;

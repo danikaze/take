@@ -7,8 +7,11 @@ import type { Page } from '@playwright/test';
 import type { AppApi, AppConstants, AppSettings } from '@shared/api';
 import {
   LAYOUT_PRESET_LABELS,
+  PANEL_MIN_WIDTHS,
   WINDOW_MIN_HEIGHT,
   WINDOW_MIN_WIDTH,
+  workspaceContentMinWidth,
+  workspaceWindowMinHeight,
 } from '@shared/constants';
 
 import { stubOpenDialog } from './dialogs';
@@ -231,6 +234,177 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await app.close();
 });
 
+test('resizes Workspace panels in all three presets', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 1800, height: 900 });
+    await window.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
+
+    const preview = window
+      .getByRole('heading', { name: 'Preview' })
+      .locator('xpath=ancestor::section[1]');
+    const timeline = window
+      .getByRole('heading', { name: 'Timeline' })
+      .locator('xpath=ancestor::section[1]');
+    const streamsHandle = window.getByRole('separator', {
+      name: 'Resize Preview and Streams',
+    });
+    const originalWidth = (await preview.boundingBox())!.width;
+    const handle = (await streamsHandle.boundingBox())!;
+    await window.mouse.move(handle.x + handle.width / 2, handle.y + 30);
+    await window.mouse.down();
+    await window.mouse.move(handle.x + handle.width / 2 - 80, handle.y + 30);
+    await window.mouse.up();
+    await expect
+      .poll(async () => (await preview.boundingBox())!.width)
+      .toBeLessThan(originalWidth - 60);
+
+    await window.getByRole('button', { name: 'Video + Subs' }).click();
+    await expect(
+      window.getByRole('separator', { name: 'Resize Preview and Subtitles' })
+    ).toBeVisible();
+    const timelineHeight = (await timeline.boundingBox())!.height;
+    await window
+      .getByRole('separator', { name: 'Resize Timeline' })
+      .press('ArrowUp');
+    await expect
+      .poll(async () => (await timeline.boundingBox())!.height)
+      .toBeGreaterThan(timelineHeight);
+
+    await window.getByRole('button', { name: 'All', exact: true }).click();
+    await expect(window.getByRole('separator')).toHaveCount(3);
+    await expect(
+      window.getByRole('separator', { name: 'Resize Streams and Subtitles' })
+    ).toBeVisible();
+    await window
+      .getByRole('separator', { name: 'Resize Preview and Streams' })
+      .press('ArrowRight');
+
+    const panels = window.getByRole('group', { name: 'Workspace panels' });
+    const streamsToggle = panels.getByRole('button', { name: 'Streams' });
+    const subtitles = window
+      .getByRole('heading', { name: 'Subtitles' })
+      .locator('xpath=ancestor::section[1]');
+    const previewWidth = (await preview.boundingBox())!.width;
+    const subtitlesWidth = (await subtitles.boundingBox())!.width;
+    expect(previewWidth).toBeGreaterThan(subtitlesWidth);
+    await streamsToggle.click();
+    await expect(streamsToggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(window.getByRole('heading', { name: 'Streams' })).toHaveCount(
+      0
+    );
+    const expandedPreview = (await preview.boundingBox())!.width;
+    const expandedSubtitles = (await subtitles.boundingBox())!.width;
+    expect(expandedPreview).toBeGreaterThan(previewWidth);
+    expect(expandedPreview / expandedSubtitles).toBeCloseTo(
+      previewWidth / subtitlesWidth
+    );
+    await streamsToggle.click();
+    await expect
+      .poll(async () => (await preview.boundingBox())!.width)
+      .toBeCloseTo(previewWidth);
+
+    const timelineToggle = panels.getByRole('button', { name: 'Timeline' });
+    const previewHeight = (await preview.boundingBox())!.height;
+    await timelineToggle.click();
+    await expect(timeline).toHaveCount(0);
+    expect((await preview.boundingBox())!.height).toBeGreaterThan(
+      previewHeight
+    );
+    await timelineToggle.click();
+    await expect(timeline).toBeVisible();
+
+    const previewToggle = panels.getByRole('button', { name: 'Preview' });
+    await previewToggle.click();
+    await expect(preview).toBeHidden();
+    await expect(timeline).toBeVisible();
+    await previewToggle.click();
+    await expect(preview).toBeVisible();
+
+    await window.getByRole('button', { name: 'Video + Streams' }).click();
+    await expect
+      .poll(async () => (await preview.boundingBox())!.width)
+      .toBeCloseTo(originalWidth);
+    await expect(timelineToggle).toHaveAttribute('aria-pressed', 'false');
+    await timelineToggle.click();
+    await expect(timeline).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('grows the native window when a newly visible panel raises its minimum', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
+    const panels = page.getByRole('group', { name: 'Workspace panels' });
+    const subtitles = panels.getByRole('button', { name: 'Subtitles' });
+    await expect(subtitles).toHaveAttribute('aria-pressed', 'false');
+    const narrow = await app.evaluate(({ BrowserWindow, screen }) => {
+      const window = BrowserWindow.getAllWindows()[0]!;
+      window.setSize(...(window.getMinimumSize() as [number, number]));
+      const bounds = window.getBounds();
+      return {
+        width: bounds.width,
+        minWidth: window.getMinimumSize()[0],
+        frameWidth: Math.max(0, bounds.width - window.getContentBounds().width),
+        workArea: screen.getDisplayMatching(bounds).workArea,
+      };
+    });
+    const allWidth = workspaceContentMinWidth(Object.values(PANEL_MIN_WIDTHS));
+    const expectedWidth = Math.max(
+      WINDOW_MIN_WIDTH,
+      Math.min(narrow.workArea.width, allWidth + narrow.frameWidth)
+    );
+    const windowSizes = () =>
+      app.evaluate(({ BrowserWindow }) => {
+        const window = BrowserWindow.getAllWindows()[0]!;
+        return {
+          width: window.getBounds().width,
+          minWidth: window.getMinimumSize()[0],
+          height: window.getBounds().height,
+          minHeight: window.getMinimumSize()[1],
+        };
+      });
+    await subtitles.click();
+    await expect.poll(windowSizes).toMatchObject({
+      width: Math.max(narrow.width, expectedWidth),
+      minWidth: expectedWidth,
+    });
+    await subtitles.click();
+    await expect.poll(windowSizes).toMatchObject({
+      width: Math.max(narrow.width, expectedWidth),
+      minWidth: narrow.minWidth,
+    });
+    const timeline = panels.getByRole('button', { name: 'Timeline' });
+    const beforeTimeline = await windowSizes();
+    const expectedHeight = Math.max(
+      WINDOW_MIN_HEIGHT,
+      Math.min(narrow.workArea.height, workspaceWindowMinHeight(true))
+    );
+    await timeline.click();
+    await expect.poll(windowSizes).toEqual({
+      ...beforeTimeline,
+      height: Math.max(beforeTimeline.height, expectedHeight),
+      minHeight: expectedHeight,
+    });
+    await timeline.click();
+    await expect.poll(windowSizes).toEqual({
+      ...beforeTimeline,
+      height: Math.max(beforeTimeline.height, expectedHeight),
+      minHeight: WINDOW_MIN_HEIGHT,
+    });
+  } finally {
+    await app.close();
+  }
+});
+
 /**
  * Settings persist on disk (`electron-store`, `settings.json` in the
  * user-data dir) and the "Default layout" setting drives the Workspace:
@@ -238,7 +412,7 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
  *   doesn't stick — and survives a restart (the same user-data dir is
  *   relaunched), as does the theme, already applied on the first paint
  * - "Restore the last layout" reopens whichever preset was showing last,
- *   even one picked in a previous run
+ *   even one picked in a previous run, with its custom panel sizes
  * - the settings file on disk holds exactly those values
  */
 test('persists settings across restarts and applies the default workspace layout', async () => {
@@ -307,6 +481,39 @@ test('persists settings across restarts and applies the default workspace layout
   await window.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
   await expect(subtitlesHeading(window)).toBeVisible();
   await expect(streamsHeading(window)).toHaveCount(0);
+
+  const columnHandle = (page: Page) =>
+    page.getByRole('separator', { name: 'Resize Preview and Subtitles' });
+  const timelineHandle = (page: Page) =>
+    page.getByRole('separator', { name: 'Resize Timeline' });
+  const columnStart = (await columnHandle(window).boundingBox())!;
+  await window.mouse.move(
+    columnStart.x + columnStart.width / 2,
+    columnStart.y + 30
+  );
+  await window.mouse.down();
+  await window.mouse.move(
+    columnStart.x + columnStart.width / 2 + 40,
+    columnStart.y + 30
+  );
+  await window.mouse.up();
+  await timelineHandle(window).press('ArrowUp');
+  const resizedColumn = (await columnHandle(window).boundingBox())!.x;
+  const resizedTimeline = (await timelineHandle(window).boundingBox())!.y;
+  expect(resizedColumn).toBeGreaterThan(columnStart.x + 30);
+
+  // The Workspace uses the stored proportions on the next launch.
+  await app.close();
+  app = await electron.launch({ args: launchArgs(userDataDir) });
+  window = await app.firstWindow();
+  await window.setViewportSize({ width: 1280, height: 800 });
+  await window.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
+  await expect
+    .poll(async () => (await columnHandle(window).boundingBox())?.x)
+    .toBeCloseTo(resizedColumn);
+  await expect
+    .poll(async () => (await timelineHandle(window).boundingBox())?.y)
+    .toBeCloseTo(resizedTimeline);
   await app.close();
 
   // What's on disk is what the app ran with — read after the app closed, so
@@ -317,8 +524,18 @@ test('persists settings across restarts and applies the default workspace layout
   expect(stored).toMatchObject({
     theme: 'dark',
     defaultLayout: 'last',
-    lastLayout: 'subs',
   } satisfies Partial<AppSettings>);
+  expect(Object.keys(stored.layout ?? {}).sort()).toEqual([
+    'preview',
+    'subs',
+    'timeline',
+  ]);
+  expect(stored.layout!.preview![0] + stored.layout!.subs![0]).toBeCloseTo(1);
+  expect(stored.layout!.preview![1]).toBeCloseTo(stored.layout!.subs![1]);
+  expect(stored.layout!.timeline![0]).toBe(1);
+  expect(stored.layout!.preview![1] + stored.layout!.timeline![1]).toBeCloseTo(
+    1
+  );
 });
 
 /**
