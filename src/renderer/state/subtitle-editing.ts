@@ -506,6 +506,8 @@ export function zoomOut(): void {
 
 /** What {@link useSubtitleEditing} returns — feeds `PanelSubtitle`. */
 export type SubtitleEditing = {
+  /** Whether the panel is showing the Timeline's second subtitle track. */
+  secondaryTrack: boolean;
   /** Whether this is a read-only preview of an external subtitle. */
   readOnly: boolean;
   /** The stream being edited, if any (the panel's header summary). */
@@ -551,6 +553,7 @@ export type SubtitleEditing = {
 export function useSubtitleEditing(): SubtitleEditing {
   const [search, setSearch] = useAtom(cueSearchAtom);
   return {
+    secondaryTrack: useAtomValue(editingSecondarySubtitleAtom),
     readOnly: useAtomValue(readOnlySubtitleAtom),
     stream: useAtomValue(editedStreamAtom),
     cues: useAtomValue(editedCuesAtom),

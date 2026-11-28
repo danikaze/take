@@ -37,6 +37,8 @@ export type PanelSubtitleProps = {
   readError?: MediaQueryErrorKind;
   /** Index (into `cues`) of the selected cue, if any. */
   selectedIndex?: number;
+  /** Uses the Timeline's secondary track color for the selected cue. */
+  secondaryTrack?: boolean;
   /** Text filter applied to the cue list (kept by the caller). */
   search?: string;
   /** Tint overlapping cues red (mirrors the setting). */
@@ -89,6 +91,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   loading,
   readError,
   selectedIndex,
+  secondaryTrack,
   search = '',
   overlapWarning,
   onSearchChange,
@@ -208,6 +211,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
           overlapWarning={overlapWarning}
           multilingual={stream?.language === MERGED_SUBTITLE_LANGUAGE}
           selectedIndex={selectedIndex}
+          secondaryTrack={secondaryTrack}
           onSelectCue={(index) => onSelectCue?.(index)}
         />
       )}

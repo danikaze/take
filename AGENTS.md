@@ -90,7 +90,8 @@ synchronization (global delay, per-line time and duration edits).
      blue Streams selection. Both embedded tracks support moving and resizing
      cues from the Timeline. The Subtitles panel starts on the first track
      and follows the selected Timeline cue to its track without reordering
-     the lanes. Clicking the Timeline background clears the cue selection
+     the lanes. Its selected cue row uses the matching track color.
+     Clicking the Timeline background clears the cue selection
      while keeping that track open. A selected cue appears above overlapping
      cues in its lane. Within each track, overlapping cues occupy equal
      rows with the same 4px gap used between tracks, so an overlap between

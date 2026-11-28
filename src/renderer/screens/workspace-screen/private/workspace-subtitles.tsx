@@ -19,6 +19,7 @@ export const WorkspaceSubtitles: FC = () => {
   return (
     <PanelSubtitle
       stream={editing.stream}
+      secondaryTrack={editing.secondaryTrack}
       cues={editing.cues}
       cueLanguages={editing.cueLanguages}
       duration={editing.duration}

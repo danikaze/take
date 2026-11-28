@@ -25,6 +25,8 @@ export type CueTableProps = {
   items: readonly CueTableItem[];
   /** Full-list index of the selected cue, if any. */
   selectedIndex?: number;
+  /** Uses the Timeline's secondary track color for the selected row. */
+  secondaryTrack?: boolean;
   /** Called with the cue's full-list index when a row is clicked. */
   onSelectCue?: (index: number) => void;
   /** Which overlapping rows to tint red. */
@@ -45,11 +47,15 @@ export type CueTableProps = {
 export const CueTable: FC<CueTableProps> = ({
   items,
   selectedIndex,
+  secondaryTrack,
   onSelectCue,
   overlapWarning = 'never',
   multilingual,
 }) => {
   const previousByLanguage = new Map<string | undefined, SubtitleCue>();
+  const selectedBackground = secondaryTrack
+    ? 'bg-secondary-track-soft'
+    : 'bg-accent-soft';
   return (
     <div className="min-h-0 flex-1 overflow-auto">
       <table className="w-full border-collapse text-xs">
@@ -95,7 +101,7 @@ export const CueTable: FC<CueTableProps> = ({
                 className={clsx(
                   'cursor-pointer align-top',
                   index === selectedIndex
-                    ? 'bg-accent-soft'
+                    ? selectedBackground
                     : overlaps
                       ? 'bg-danger-soft'
                       : 'hover:bg-app'
