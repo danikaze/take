@@ -3,6 +3,7 @@ import type { FC } from 'react';
 
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
+import { LanguageFlag } from '@renderer/components/ui/icons';
 import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { useAppConstants } from '@renderer/shared/app-constants';
@@ -160,6 +161,13 @@ export const Timeline: FC<TimelineProps> = ({
   const audioOptions: SelectOption[] = audioStreams.map((stream) => ({
     value: String(stream.index),
     label: audioSourceLabel(stream),
+    icon: stream.language && (
+      <LanguageFlag
+        code={stream.language}
+        streamTitle={stream.title}
+        size={15}
+      />
+    ),
   }));
 
   return (
@@ -210,7 +218,14 @@ export const Timeline: FC<TimelineProps> = ({
             <label className="flex items-center gap-1.5 text-[11px] text-ink-soft">
               waveform:
               {soleAudio ? (
-                <span>{audioSourceLabel(soleAudio)}</span>
+                <span className="inline-flex items-center gap-1">
+                  <LanguageFlag
+                    code={soleAudio.language}
+                    streamTitle={soleAudio.title}
+                    size={15}
+                  />
+                  {audioSourceLabel(soleAudio)}
+                </span>
               ) : (
                 <Select
                   size="sm"

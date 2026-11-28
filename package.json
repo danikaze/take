@@ -38,6 +38,7 @@
   "dependencies": {
     "@headlessui/react": "^2.2.10",
     "clsx": "^2.1.1",
+    "country-flag-icons": "^1.6.20",
     "electron-store": "^11.0.2",
     "jotai": "^2.20.3",
     "jotai-family": "^1.1.0",

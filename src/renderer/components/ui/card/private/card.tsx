@@ -9,6 +9,8 @@ export type CardProps = {
   subtitle?: ReactNode;
   /** Header controls, right-aligned. */
   actions?: ReactNode;
+  /** Lets header controls wrap when the heading and subtitle need more room. */
+  wrapHeader?: boolean;
   /** Remove body padding (for lists/tables that manage their own). */
   flush?: boolean;
   /** Extra classes for the outer container. */
@@ -37,6 +39,7 @@ export const Card: FC<CardProps> = ({
   title,
   subtitle,
   actions,
+  wrapHeader,
   flush,
   className,
   children,
@@ -52,7 +55,12 @@ export const Card: FC<CardProps> = ({
       )}
     >
       {hasHeader && (
-        <header className="flex flex-none items-center gap-2 border-b border-line-soft px-3 py-2">
+        <header
+          className={clsx(
+            'flex flex-none items-center gap-2 border-b border-line-soft px-3 py-2',
+            wrapHeader && 'flex-wrap'
+          )}
+        >
           {title !== undefined && (
             <h3 className="text-xs font-semibold tracking-wider whitespace-nowrap text-ink uppercase">
               {title}

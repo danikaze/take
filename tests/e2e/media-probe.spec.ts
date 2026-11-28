@@ -65,6 +65,20 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(panel.getByText('aac', { exact: true })).toHaveCount(2);
   await expect(panel.getByText('srt', { exact: true })).toHaveCount(3);
   await expect(panel.getByText('jpn', { exact: true })).toHaveCount(2);
+  const languageFlag = (index: number, code: string) =>
+    streamRow(window, index)
+      .getByText(code, { exact: true })
+      .locator('..')
+      .locator('svg');
+  await expect(languageFlag(4, 'jpn')).toBeVisible();
+  const englishFlags = languageFlag(3, 'eng');
+  await expect(englishFlags).toHaveCount(2);
+  await expect(englishFlags.first()).toHaveAttribute('data-country', 'GB');
+  await expect(englishFlags.last()).toHaveAttribute('data-country', 'US');
+  await expect(englishFlags.last()).toHaveCSS(
+    'clip-path',
+    'polygon(0px 0px, 100% 0px, 0px 100%)'
+  );
   await expect(panel.getByText('English (forced)')).toBeVisible();
   await expect(panel.getByText('forced', { exact: true })).toBeVisible();
   await expect(panel.getByText('default', { exact: true })).toHaveCount(3);
@@ -100,6 +114,18 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(panel.getByText('srt', { exact: true })).toHaveCount(0);
   await filter('Audio streams').click();
   await window.getByRole('option', { name: 'All', exact: true }).click();
+
+  const subtitleSelect = window.getByRole('button', {
+    name: 'Subtitle',
+    exact: true,
+  });
+  await subtitleSelect.click();
+  const japaneseOption = window.getByRole('option', { name: /#4 .*jpn/ });
+  await expect(japaneseOption.locator('svg[data-country="JP"]')).toBeVisible();
+  await expect(
+    window.getByRole('option', { name: 'none', exact: true }).locator('svg')
+  ).toHaveCount(0);
+  await window.getByRole('option', { name: 'none', exact: true }).click();
   await expect(panel.getByText('srt', { exact: true })).toHaveCount(3);
 
   // Nothing was left in the loading state, and no failure copy shows.
@@ -273,8 +299,12 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   });
   await expect(audioSelect).toHaveText(/#1 aac/);
   await audioSelect.click();
-  await window.getByRole('option', { name: /#2 aac/ }).click();
+  const japaneseAudio = window.getByRole('option', { name: /#2 aac/ });
+  await expect(japaneseAudio.locator('svg[data-country="JP"]')).toBeVisible();
+  await japaneseAudio.click();
   await expect(audioSelect).toHaveText(/#2 aac/);
+  const waveformSelect = timeline.getByRole('button', { name: /waveform:/i });
+  await expect(waveformSelect.locator('svg[data-country="JP"]')).toBeVisible();
   await expect.poll(readTracks).toEqual(['eng:false', 'jpn:true']);
   await window.getByRole('button', { name: 'Play' }).click();
   await expect

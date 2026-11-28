@@ -8,6 +8,7 @@ import {
   GoToEndIcon,
   JumpBackIcon,
   JumpForwardIcon,
+  LanguageFlag,
   NextFrameIcon,
   PauseIcon,
   PlayIcon,
@@ -149,12 +150,26 @@ export const PanelVideo: FC<PanelVideoProps> = ({
   const audioOptions: SelectOption[] = audioStreams.map((stream) => ({
     value: String(stream.index),
     label: audioTrackLabel(stream),
+    icon: stream.language && (
+      <LanguageFlag
+        code={stream.language}
+        streamTitle={stream.title}
+        size={15}
+      />
+    ),
   }));
   const subtitleOptions: SelectOption[] = [
     { value: SUBTITLES_OFF, label: 'none' },
     ...subtitleStreams.map((stream) => ({
       value: String(stream.index),
       label: subtitleTrackLabel(stream),
+      icon: stream.language && (
+        <LanguageFlag
+          code={stream.language}
+          streamTitle={stream.title}
+          size={15}
+        />
+      ),
     })),
   ];
   const playing = clock.startedAt !== undefined;

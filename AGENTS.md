@@ -43,8 +43,18 @@ synchronization (global delay, per-line time and duration edits).
      `panel-streams`, with a compact type-filter dropdown that shows All or
      the active type icon when closed and full labels when open, and a 48px
      minimum row height that fits the action buttons and both text lines as
-     selection changes and details load), the
-     preview (`panel-video`: track selects, overlay,
+     selection changes and details load). The Streams row shows a rectangular
+     `country-flag-icons` flag next to the language tag when the tag resolves
+     to a country. `LanguageFlag` uses a single flag for explicit locale
+     regions or configured bare-language defaults. Bare Arabic, English,
+     Spanish, Portuguese, French, German, Dutch, and Chinese use diagonal
+     pairs (SA/EG, US/GB, ES/MX, PT/BR, FR/CA, DE/AT, NL/BE, and CN/TW).
+     Other ambiguous
+     and unknown tags remain text-only. For `mul`, recognized language
+     names in a `+`-separated stream title display their usual flags in
+     title order. The Subtitles header uses the same flags before the
+     selected stream number. Both Preview track selectors and the Timeline's
+     waveform track label and options show the same flags. The preview (`panel-video`: track selects, overlay,
      transport), the subtitle editing set (`cue-table` — rows carry full-list
      indices so filtered views keep numbering — `timeline`, `panel-subtitle`;
      the details strip `subtitle-details` edits the selected cue's text AND

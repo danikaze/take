@@ -3,6 +3,7 @@ import type { FC } from 'react';
 import { CueTable } from '@renderer/components/shared/cue-table';
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
+import { LanguageFlag } from '@renderer/components/ui/icons';
 import { Input } from '@renderer/components/ui/input';
 import { Spinner } from '@renderer/components/ui/spinner';
 import { Tooltip } from '@renderer/components/ui/tooltip';
@@ -121,11 +122,22 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   return (
     <Card
       title="Subtitles"
+      wrapHeader
       subtitle={
-        stream &&
-        `— stream #${stream.index} · ${formatCodec(stream.codec)}${
-          stream.language ? ` · ${stream.language}` : ''
-        }`
+        stream && (
+          <span className="inline-flex max-w-full items-center gap-1.5 align-middle">
+            <LanguageFlag
+              code={stream.language}
+              streamTitle={stream.title}
+              size={15}
+            />
+            <span className="truncate">
+              {`stream #${stream.index} · ${formatCodec(stream.codec)}${
+                stream.language ? ` · ${stream.language}` : ''
+              }`}
+            </span>
+          </span>
+        )
       }
       flush
       actions={

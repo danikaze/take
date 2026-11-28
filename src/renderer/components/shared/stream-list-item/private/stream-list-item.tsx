@@ -11,6 +11,7 @@ import {
   AudioStreamIcon,
   EditIcon,
   ExtractIcon,
+  LanguageFlag,
   RemoveIcon,
   SubtitleStreamIcon,
   VideoStreamIcon,
@@ -186,7 +187,14 @@ export const StreamListItem: FC<StreamListItemProps> = ({
         <span className="flex items-center gap-1.5 overflow-hidden text-xs text-ink">
           <b>{formatCodec(stream.codec)}</b>
           {stream.language && (
-            <span className="text-ink-soft">{stream.language}</span>
+            <span className="inline-flex shrink-0 items-center gap-1 text-ink-soft">
+              <LanguageFlag
+                code={stream.language}
+                streamTitle={stream.title}
+                size={15}
+              />
+              <span>{stream.language}</span>
+            </span>
           )}
           {stream.title && (
             <span className="min-w-0 truncate">{stream.title}</span>

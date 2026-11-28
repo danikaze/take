@@ -348,8 +348,12 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
 
   const source = await copyAsset('sample-multitrack.mkv');
   const outputs = path.dirname(source);
-  const subtitle = path.join(outputs, 'extra.fre.srt');
-  await writeFile(subtitle, ADDED_SRT);
+  const subtitle = path.join(outputs, 'extra.ara.srt');
+  const arabicSrt = ADDED_SRT.replace('Bonjour.', 'مرحبًا.').replace(
+    'Au revoir.',
+    'وداعًا.'
+  );
+  await writeFile(subtitle, arabicSrt);
   // Never run (discarded below): only its extension matters for the drop.
   const audio = path.join(outputs, 'commentary.m4a');
   await writeFile(audio, Buffer.from([1, 2, 3]));
@@ -364,7 +368,10 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
   await stubOpenDialog(app, subtitle);
   await window.getByRole('button', { name: 'Add', exact: true }).click();
   const subtitleRow = streamRow(window, 7);
-  await expect(subtitleRow).toContainText('extra.fre.srt');
+  await expect(subtitleRow).toContainText('extra.ara.srt');
+  await expect(subtitleRow.getByText('ara', { exact: true })).toBeVisible();
+  await expect(subtitleRow.locator('svg[data-country="SA"]')).toBeVisible();
+  await expect(subtitleRow.locator('svg[data-country="EG"]')).toBeVisible();
   await expect(subtitleRow.getByText('staged', { exact: true })).toBeVisible();
   await expect(window.getByText('1 job pending')).toBeVisible();
   await expect(window.getByRole('dialog')).toHaveCount(0);
@@ -376,20 +383,18 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
   const subtitles = window
     .getByRole('heading', { name: 'Subtitles' })
     .locator('../..');
-  await expect(subtitles.getByText('Bonjour.', { exact: true })).toBeVisible();
-  await expect(
-    subtitles.getByText('Au revoir.', { exact: true })
-  ).toBeVisible();
+  await expect(subtitles.getByText('مرحبًا.', { exact: true })).toBeVisible();
+  await expect(subtitles.getByText('وداعًا.', { exact: true })).toBeVisible();
   const save = subtitles.getByRole('button', { name: 'Save', exact: true });
   await expect(save).toBeDisabled();
-  await subtitles.getByRole('cell', { name: 'Bonjour.', exact: true }).click();
-  await subtitles.locator('textarea').fill('Bonjour, modifié.');
+  await subtitles.getByRole('cell', { name: 'مرحبًا.', exact: true }).click();
+  await subtitles.locator('textarea').fill('مرحبًا بك.');
   await subtitles.getByRole('button', { name: '+', exact: true }).click();
   await expect(save).toBeEnabled();
   await save.click();
   await expect(save).toBeDisabled();
   await expect(window.getByText('1 job pending')).toBeVisible();
-  expect(await readFile(subtitle, 'utf8')).toBe(ADDED_SRT);
+  expect(await readFile(subtitle, 'utf8')).toBe(arabicSrt);
 
   // Dropping the same subtitle deduplicates against the picker job. The
   // audio file stages as stream #8, an audio row.
@@ -404,7 +409,7 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
   // command mapping both extra inputs.
   const navRail = window.getByRole('navigation', { name: 'Screens' });
   await navRail.getByRole('button', { name: 'Jobs' }).click();
-  const ADD_SUBTITLE_TITLE = 'Add extra.fre.srt → sample-multitrack.edited.mkv';
+  const ADD_SUBTITLE_TITLE = 'Add extra.ara.srt → sample-multitrack.edited.mkv';
   const ADD_AUDIO_TITLE = 'Add commentary.m4a → sample-multitrack.edited.mkv';
   const planned = runCard(window, ADD_SUBTITLE_TITLE);
   await expect(jobRow(planned, ADD_AUDIO_TITLE)).toBeVisible();
@@ -417,7 +422,7 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
     .click();
   await expect(jobRow(planned, ADD_AUDIO_TITLE)).toHaveCount(0);
   await expect(planned).not.toContainText('-map 2:0');
-  await writeFile(subtitle, ADDED_SRT.replace('Bonjour.', 'Changed on disk.'));
+  await writeFile(subtitle, arabicSrt.replace('مرحبًا.', 'Changed on disk.'));
   await planned.getByRole('button', { name: 'Run now' }).click();
   await expect(planned.getByText('done', { exact: true })).toBeVisible();
   const edited = path.join(outputs, 'sample-multitrack.edited.mkv');
@@ -427,7 +432,7 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
   // more, so it replaces the source at once), it lists a fourth SRT track
   // with the picked file's two cues.
   await navRail.getByRole('button', { name: 'Workspace' }).click();
-  await expect(subtitles.getByText('Bonjour.', { exact: true })).toHaveCount(0);
+  await expect(subtitles.getByText('مرحبًا.', { exact: true })).toHaveCount(0);
   await dropFile(preview, edited);
   await expect(window.locator('video')).toHaveAttribute(
     'src',
@@ -447,8 +452,8 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
   expect(remuxed).toEqual({
     ok: true,
     cues: [
-      { start: 600, end: 2100, text: 'Bonjour, modifié.' },
-      { start: 2600, end: 4100, text: 'Au revoir.' },
+      { start: 600, end: 2100, text: 'مرحبًا بك.' },
+      { start: 2600, end: 4100, text: 'وداعًا.' },
     ],
   });
 
@@ -546,13 +551,37 @@ test('merges selected subtitles and exports the staged SRT independently', async
     await merge.click();
     const staged = streamRow(window, 7);
     await expect(staged.getByText('staged')).toBeVisible();
-    await expect(staged.getByText('mul', { exact: true })).toBeVisible();
+    const mergedFlags = (row: Locator) =>
+      row
+        .getByText('mul', { exact: true })
+        .locator('..')
+        .locator(':scope > span')
+        .first();
+    await expect(mergedFlags(staged).locator(':scope > *')).toHaveCount(2);
+    await expect(
+      mergedFlags(staged).locator(':scope > span svg[data-country="US"]')
+    ).toBeVisible();
+    await expect(
+      mergedFlags(staged).locator(':scope > svg[data-country="JP"]')
+    ).toBeVisible();
     await expect(
       staged.getByText('English + Japanese', { exact: true })
     ).toBeVisible();
     await expect(staged.getByText('6 cues')).toBeVisible();
 
     await staged.click();
+    const subtitleHeader = window
+      .getByRole('heading', { name: 'Subtitles' })
+      .locator('..');
+    await expect(
+      subtitleHeader.getByText('stream #7 · srt · mul', { exact: true })
+    ).toBeVisible();
+    await expect(
+      subtitleHeader.locator('svg[data-country="US"]')
+    ).toBeVisible();
+    await expect(
+      subtitleHeader.locator('svg[data-country="JP"]')
+    ).toBeVisible();
     const timeline = window
       .locator('section', {
         has: window.getByRole('heading', { name: 'Timeline' }),
@@ -672,7 +701,12 @@ Quiet. Someone's coming.
     await dropFile(window.getByRole('heading', { name: 'Preview' }), edited);
     const embeddedMerge = streamRow(window, 7);
     await expect(embeddedMerge.getByText('6 cues')).toBeVisible();
-    await expect(embeddedMerge.getByText('mul', { exact: true })).toBeVisible();
+    await expect(mergedFlags(embeddedMerge).locator(':scope > *')).toHaveCount(
+      2
+    );
+    await expect(
+      mergedFlags(embeddedMerge).locator(':scope > svg[data-country="JP"]')
+    ).toBeVisible();
     await expect(
       embeddedMerge.getByText('English + Japanese', { exact: true })
     ).toBeVisible();
