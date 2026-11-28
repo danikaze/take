@@ -579,11 +579,44 @@ test('merges selected subtitles and exports the staged SRT independently', async
     await expect(laterJapanese).toHaveAttribute('lang', 'jpn');
     expect((await laterEnglish.boundingBox())?.y).toBe(upperBlock.y);
     expect((await laterJapanese.boundingBox())?.y).toBe(lowerBlock.y);
+
+    const nav = window.getByRole('navigation', { name: 'Screens' });
+    const subtitles = window
+      .getByRole('heading', { name: 'Subtitles' })
+      .locator('../..');
+    const firstJapanese = subtitles.getByRole('row', {
+      name: /ここはどこだ？/,
+    });
+    const secondEnglish = subtitles.getByRole('row', {
+      name: /Quiet. Someone's coming/,
+    });
+    const warning = /\bbg-danger-soft\b/;
+    const chooseWarning = async (name: string) => {
+      await nav.getByRole('button', { name: 'Settings' }).click();
+      await window
+        .getByRole('button', { name: 'Warn on overlapping cues' })
+        .click();
+      await window.getByRole('option', { name, exact: true }).click();
+      await nav.getByRole('button', { name: 'Workspace' }).click();
+    };
+
+    await expect(firstJapanese).not.toHaveClass(warning);
+    await chooseWarning('Always');
+    await expect(firstJapanese).toHaveClass(warning);
+    await chooseWarning('Only within the same language');
+    await expect(firstJapanese).not.toHaveClass(warning);
+    const duration = subtitles.getByRole('textbox', { name: /Duration/ });
+    await duration.fill('2.5');
+    await expect(secondEnglish).toHaveClass(warning);
+    await expect(firstJapanese).not.toHaveClass(warning);
+    await chooseWarning('Never');
+    await expect(secondEnglish).not.toHaveClass(warning);
+    await duration.fill('1.5');
+
     await staged
       .getByRole('button', { name: 'Extract to file' })
       .click({ modifiers: ['Control'] });
 
-    const nav = window.getByRole('navigation', { name: 'Screens' });
     await nav.getByRole('button', { name: 'Jobs' }).click();
     const addTitle = 'Add English + Japanese';
     await expect(

@@ -6,7 +6,8 @@ import { Card } from '@renderer/components/ui/card';
 import { Input } from '@renderer/components/ui/input';
 import { Spinner } from '@renderer/components/ui/spinner';
 import { Tooltip } from '@renderer/components/ui/tooltip';
-import type { MediaQueryErrorKind } from '@shared/api';
+import type { MediaQueryErrorKind, OverlapWarning } from '@shared/api';
+import { MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
 import type { SubtitleCue, SubtitleStreamDescriptor } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 import { formatCodec } from '@shared/utils/format';
@@ -38,7 +39,7 @@ export type PanelSubtitleProps = {
   /** Text filter applied to the cue list (kept by the caller). */
   search?: string;
   /** Tint overlapping cues red (mirrors the setting). */
-  warnOverlaps?: boolean;
+  overlapWarning?: OverlapWarning;
   /** Called with the new filter text on every keystroke. */
   onSearchChange?: (search: string) => void;
   /** Called with the cue index when a row is clicked. */
@@ -88,7 +89,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   readError,
   selectedIndex,
   search = '',
-  warnOverlaps,
+  overlapWarning,
   onSearchChange,
   onSelectCue,
   onCueChange,
@@ -192,7 +193,8 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
       ) : (
         <CueTable
           items={visibleItems}
-          warnOverlaps={warnOverlaps}
+          overlapWarning={overlapWarning}
+          multilingual={stream?.language === MERGED_SUBTITLE_LANGUAGE}
           selectedIndex={selectedIndex}
           onSelectCue={(index) => onSelectCue?.(index)}
         />

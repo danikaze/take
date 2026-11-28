@@ -54,7 +54,7 @@ export const OverlapWarning: Story = {
       { start: 12_200, end: 14_000, text: 'Overlaps the previous one.' },
       { start: 15_000, end: 17_000, text: 'Back to normal.' },
     ]),
-    warnOverlaps: true,
+    overlapWarning: 'always',
   },
   render: (args) => (
     <div className="max-w-2xl border border-line bg-panel">

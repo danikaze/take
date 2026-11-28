@@ -1783,7 +1783,12 @@ found` rows) and drives `setPaths` with paths that are missing/not
      text matches in other loaded, language-tagged subtitle tracks. It
      tries previous matching tracks first, preserves source stream order
      for language lanes, and places unmatched cues in a separate bottom
-     lane when there are matches. These labels are UI state only.
+     lane when there are matches. These labels are UI state only. The
+     "Warn on overlapping cues" dropdown offers Never, Only within the same
+     language (default), and Always. Same-language warnings compare against the
+     previous cue in that language. Untagged single-language tracks use
+     their normal cue order, and unmatched multilingual cues are skipped
+     in this mode. Existing checkbox values migrate to Never or Always.
 
    - 6.5 ✅ **Edit staged text subtitles.** Both Timeline lanes and the
      Subtitles panel can edit cues of pending file-backed or merged staging

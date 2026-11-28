@@ -2,6 +2,7 @@ import { clsx } from 'clsx';
 import type { FC } from 'react';
 
 import { SubtitleText } from '@renderer/components/ui/subtitle-text';
+import type { OverlapWarning } from '@shared/api';
 import type { SubtitleCue } from '@shared/media';
 import { formatSecondsBrief, formatTimecode } from '@shared/utils/format';
 
@@ -26,11 +27,10 @@ export type CueTableProps = {
   selectedIndex?: number;
   /** Called with the cue's full-list index when a row is clicked. */
   onSelectCue?: (index: number) => void;
-  /**
-   * Tint rows red when their range overlaps the previous row's (mirrors the
-   * "warn on overlapping cues" setting).
-   */
-  warnOverlaps?: boolean;
+  /** Which overlapping rows to tint red. */
+  overlapWarning?: OverlapWarning;
+  /** Cues without a language match in a multilingual track have unknown language. */
+  multilingual?: boolean;
 };
 
 /**
@@ -46,8 +46,10 @@ export const CueTable: FC<CueTableProps> = ({
   items,
   selectedIndex,
   onSelectCue,
-  warnOverlaps,
+  overlapWarning = 'never',
+  multilingual,
 }) => {
+  const previousByLanguage = new Map<string | undefined, SubtitleCue>();
   return (
     <div className="min-h-0 flex-1 overflow-auto">
       <table className="w-full border-collapse text-xs">
@@ -65,11 +67,17 @@ export const CueTable: FC<CueTableProps> = ({
         </thead>
         <tbody>
           {items.map(({ index, cue, language }, position) => {
-            const previous = items[position - 1];
-            const overlaps =
-              warnOverlaps &&
-              previous !== undefined &&
-              cue.start < previous.cue.end;
+            let previous: SubtitleCue | undefined;
+            if (overlapWarning === 'always') {
+              previous = items[position - 1]?.cue;
+            } else if (
+              overlapWarning === 'same-language' &&
+              (language || !multilingual)
+            ) {
+              previous = previousByLanguage.get(language);
+              previousByLanguage.set(language, cue);
+            }
+            const overlaps = previous !== undefined && cue.start < previous.end;
             return (
               <tr
                 key={index}

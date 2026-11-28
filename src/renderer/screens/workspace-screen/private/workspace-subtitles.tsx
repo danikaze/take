@@ -14,7 +14,7 @@ import { useSubtitleEditing } from '@renderer/state/subtitle-editing';
  */
 export const WorkspaceSubtitles: FC = () => {
   const editing = useSubtitleEditing();
-  const [warnOverlaps] = useSetting('warnOverlappingCues');
+  const [overlapWarning] = useSetting('warnOverlappingCues');
 
   return (
     <PanelSubtitle
@@ -31,7 +31,7 @@ export const WorkspaceSubtitles: FC = () => {
       }
       selectedIndex={editing.selectedIndex}
       search={editing.search}
-      warnOverlaps={warnOverlaps}
+      overlapWarning={overlapWarning}
       onSearchChange={editing.setSearch}
       onSelectCue={editing.selectCue}
       onCueChange={editing.changeCue}

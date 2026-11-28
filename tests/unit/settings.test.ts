@@ -80,9 +80,6 @@ describe('isSettingValue', () => {
   });
 
   it('requires real booleans for flags', () => {
-    expect(isSettingValue('warnOverlappingCues', false)).toBe(true);
-    expect(isSettingValue('warnOverlappingCues', 'true')).toBe(false);
-    expect(isSettingValue('warnOverlappingCues', 0)).toBe(false);
     expect(isSettingValue('convertPreviewAudio', true)).toBe(true);
     expect(isSettingValue('convertPreviewAudio', 'off')).toBe(false);
   });
@@ -102,6 +99,21 @@ describe('sanitizeSettings', () => {
     expect(sanitizeSettings(null)).toEqual(SETTING_DEFAULTS);
     expect(sanitizeSettings('nope')).toEqual(SETTING_DEFAULTS);
     expect(sanitizeSettings([])).toEqual(SETTING_DEFAULTS);
+  });
+
+  it('migrates the old overlap warning checkbox and preserves dropdown values', () => {
+    expect(sanitizeSettings({}).warnOverlappingCues).toBe('same-language');
+    expect(
+      sanitizeSettings({ warnOverlappingCues: true }).warnOverlappingCues
+    ).toBe('always');
+    expect(
+      sanitizeSettings({ warnOverlappingCues: false }).warnOverlappingCues
+    ).toBe('never');
+    expect(
+      sanitizeSettings({ warnOverlappingCues: 'same-language' })
+        .warnOverlappingCues
+    ).toBe('same-language');
+    expect(isSettingValue('warnOverlappingCues', true)).toBe(false);
   });
 
   it('keeps valid values, replaces invalid ones, drops unknown keys', () => {

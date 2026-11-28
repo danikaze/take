@@ -21,6 +21,10 @@ export const THEME_NAMES = ['light', 'dark', 'system'] as const;
 /** The app's color theme: a fixed one, or `system` following the OS. */
 export type ThemeName = (typeof THEME_NAMES)[number];
 
+/** Warning modes for overlapping cues in the Subtitles table. */
+export const OVERLAP_WARNINGS = ['never', 'same-language', 'always'] as const;
+export type OverlapWarning = (typeof OVERLAP_WARNINGS)[number];
+
 /** The Timeline strip's height divisions (see {@link TimelineLayout}). */
 export const TIMELINE_LAYOUTS = ['split', 'cues', 'overlay'] as const;
 
@@ -91,8 +95,8 @@ export type AppSettings = {
    * at once — turning it off stops the conversions in flight.
    */
   convertPreviewAudio: boolean;
-  /** Tint overlapping cues red in the cue table (and later the timeline). */
-  warnOverlappingCues: boolean;
+  /** Which overlapping cues are tinted red in the cue table. */
+  warnOverlappingCues: OverlapWarning;
   /** How the Timeline strip divides its height (see {@link TimelineLayout}). */
   timelineLayout: TimelineLayout;
   /** How the timeline's waveform is read (see {@link WaveformChannelMode}). */
@@ -142,7 +146,7 @@ export const SETTING_DEFAULTS: AppSettings = {
   shortJumpSpan: 5,
   longJumpSpan: 30,
   convertPreviewAudio: true,
-  warnOverlappingCues: true,
+  warnOverlappingCues: 'same-language',
   timelineLayout: 'split',
   waveformChannels: 'stereo',
   maxParallelJobs: 2,
@@ -224,7 +228,7 @@ const SETTING_VALIDATORS: {
   shortJumpSpan: isNumberAtLeast(MIN_JUMP_SPAN),
   longJumpSpan: isNumberAtLeast(MIN_JUMP_SPAN),
   convertPreviewAudio: isBoolean,
-  warnOverlappingCues: isBoolean,
+  warnOverlappingCues: isOneOf(OVERLAP_WARNINGS),
   timelineLayout: isOneOf(TIMELINE_LAYOUTS),
   waveformChannels: isOneOf(WAVEFORM_CHANNEL_MODES),
   maxParallelJobs: isPositiveInteger,
@@ -289,6 +293,10 @@ export function sanitizeSettings(stored: unknown): AppSettings {
       : {};
   const settings: AppSettings = { ...SETTING_DEFAULTS };
   for (const key of SETTING_KEYS) assignIfValid(settings, key, source[key]);
+  const legacyOverlap = source.warnOverlappingCues;
+  if (typeof legacyOverlap === 'boolean') {
+    settings.warnOverlappingCues = legacyOverlap ? 'always' : 'never';
+  }
   return settings;
 }
 
