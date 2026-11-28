@@ -27,8 +27,10 @@ function extractExtension(stream: StreamDescriptor): string {
   }
 }
 
-/** Whether a Matroska copy is needed to store merged SRT cues as timed. */
-export function needsMatroskaForMerge(source: FileDescriptor): boolean {
+/** Whether a Matroska copy is needed to store generated SRT cues as timed. */
+export function needsMatroskaForSubtitleSnapshot(
+  source: FileDescriptor
+): boolean {
   return ['mp4', 'm4v', 'mov', 'webm'].includes(
     fileExtension(source.name).toLowerCase()
   );
@@ -43,10 +45,10 @@ export function needsMatroskaForMerge(source: FileDescriptor): boolean {
  */
 export function editedOutputPath(
   source: FileDescriptor,
-  withMerge = false
+  withSubtitleSnapshot = false
 ): string {
   const extension =
-    withMerge && needsMatroskaForMerge(source)
+    withSubtitleSnapshot && needsMatroskaForSubtitleSnapshot(source)
       ? 'mkv'
       : fileExtension(source.name);
   const name = `${fileStem(source.name)}.edited.${extension}`;
@@ -77,7 +79,7 @@ const OUTPUT_PATH_DERIVERS: {
   readonly [T in JobType]: (spec: JobSpecs[T]) => string;
 } = {
   'extract-stream': (spec) =>
-    spec.cues
+    spec.cues && spec.stream.language === 'mul'
       ? siblingFilePath(
           spec.source.path,
           `${fileStem(spec.source.name)}.merged.srt`

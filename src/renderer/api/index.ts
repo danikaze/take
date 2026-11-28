@@ -34,6 +34,7 @@ export {
   runAllJobs,
   runJobAlone,
   startRun,
+  updateSubtitleCues,
 } from './private/jobs';
 export { listLogEntries, showLogsFolder, writeLogEntry } from './private/logs';
 export {

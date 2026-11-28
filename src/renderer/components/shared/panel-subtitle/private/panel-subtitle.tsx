@@ -162,10 +162,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
               >
                 Export…
               </Button>
-              <Tooltip
-                align="end"
-                content="Saves the edited subtitle (staged as a pending job)"
-              >
+              <Tooltip align="end" content="Save changes to the subtitle cues">
                 <Button
                   variant="primary"
                   size="sm"

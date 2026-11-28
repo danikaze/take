@@ -36,6 +36,7 @@ export const WorkspaceStreams: FC = () => {
       canExtractSelectedStreams={panel.canExtractSelectedStreams}
       onExtractSelectedStreams={panel.extractSelectedStreams}
       canMergeSelectedSubtitles={panel.canMergeSelectedSubtitles}
+      loadingMergeSelection={panel.loadingMergeSelection}
       onMergeSelectedSubtitles={(start) =>
         void panel.mergeSelectedSubtitles(start)
       }

@@ -7,6 +7,7 @@
  * `src/main/api/jobs.ts`.
  */
 import type { Job, JobOf, JobSpecs, JobType, Run } from '@shared/jobs';
+import type { SubtitleCue } from '@shared/media';
 
 /** Methods of the `jobs` namespace: create and drive the main-owned jobs and runs. */
 export type JobsApiNamespace = {
@@ -25,6 +26,11 @@ export type JobsApiNamespace = {
    * @typeParam T - The job type.
    */
   create<T extends JobType>(type: T, spec: JobSpecs[T]): Promise<JobOf<T>>;
+  /** Saves the cue snapshot on an existing pending subtitle addition. */
+  updateSubtitleCues(
+    jobId: string,
+    cues: readonly SubtitleCue[]
+  ): Promise<void>;
   /** Admits a `planned` run (Run now), or re-plans and admits a `failed` one (Retry). */
   run(runId: string): Promise<void>;
   /**
@@ -54,6 +60,7 @@ export const JOBS_METHOD_NAMES = [
   'list',
   'runs',
   'create',
+  'updateSubtitleCues',
   'run',
   'runOnly',
   'runAll',

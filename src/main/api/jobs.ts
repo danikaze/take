@@ -6,8 +6,13 @@ import { createJobManager } from '@main/jobs';
 import type { JobManager, RunBinaries } from '@main/jobs';
 import { log } from '@main/logs';
 import type { AppApi } from '@shared/api';
-import { ACTIVE_JOB_STATUSES, isJobSpec, isJobType } from '@shared/jobs';
-import type { JobSpecs, JobType } from '@shared/jobs';
+import {
+  ACTIVE_JOB_STATUSES,
+  isJobSpec,
+  isJobType,
+  isSubtitleSnapshot,
+} from '@shared/jobs';
+import type { JobInputs, JobSpecs, JobType } from '@shared/jobs';
 
 import { emitApiEvent } from './events';
 import { getBinaryResolver } from './ffmpeg';
@@ -57,7 +62,7 @@ function assertId(id: unknown): asserts id is string {
 /** Finds the input of a staged stream addition for a media query. */
 export function findStagedAddStream(
   id: unknown
-): JobSpecs['add-stream'] | undefined {
+): JobInputs['add-stream'] | undefined {
   assertId(id);
   const job = manager?.list().find((entry) => entry.id === id);
   if (job?.type !== 'add-stream' || !ACTIVE_JOB_STATUSES.includes(job.status)) {
@@ -142,6 +147,14 @@ export const jobsHandlers: AppApi['jobs'] = {
     }
     assertJobPaths(type, spec);
     return getManager().create(type, spec);
+  },
+
+  async updateSubtitleCues(jobId, cues) {
+    assertId(jobId);
+    if (!isSubtitleSnapshot(cues)) {
+      throw new Error('Invalid edited subtitle cues');
+    }
+    getManager().updateSubtitleCues(jobId, cues);
   },
 
   async run(runId) {

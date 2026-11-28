@@ -24,11 +24,13 @@ export const primarySubtitleIndexAtom = atom<number | undefined>(undefined);
 export const editingSecondarySubtitleAtom = atom(false);
 
 /**
- * The unapplied cue modifications, per subtitle-stream index. Streams
+ * The unapplied cue modifications, per embedded index or staged job ID. Streams
  * without an entry are unedited; entries are dropped when they become no-ops
  * (see `cue-edits.ts`).
  */
-export const cueEditsAtom = atom<ReadonlyMap<number, CueEdits>>(new Map());
+export const cueEditsAtom = atom<ReadonlyMap<number | string, CueEdits>>(
+  new Map()
+);
 
 /**
  * Index (into the full cue list) of the selected cue. May go stale when the

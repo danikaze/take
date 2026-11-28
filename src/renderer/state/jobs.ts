@@ -6,6 +6,7 @@ import { useMemo } from 'react';
 import * as api from '@renderer/api';
 import { ACTIVE_JOB_STATUSES } from '@shared/jobs';
 import type { Job, JobOf, JobSpecs, JobType, Run } from '@shared/jobs';
+import type { SubtitleCue } from '@shared/media';
 
 import { log } from './logs';
 import { startJobsSync } from './private/jobs-sync';
@@ -167,6 +168,14 @@ export function stageJob<T extends JobType>(
   spec: JobSpecs[T]
 ): Promise<JobOf<T>> {
   return api.createJob(type, spec);
+}
+
+/** Saves an edited snapshot on the existing staged subtitle job. */
+export function saveStagedSubtitleCues(
+  jobId: string,
+  cues: readonly SubtitleCue[]
+): Promise<void> {
+  return api.updateSubtitleCues(jobId, cues);
 }
 
 /**

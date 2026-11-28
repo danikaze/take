@@ -437,6 +437,36 @@ describe('createJobManager', () => {
     });
   });
 
+  it('freezes saved subtitle edits while queued and accepts edits after cancellation', () => {
+    const blocker = stage.extract(ENG_SUBTITLE, OTHER_SOURCE);
+    const subtitle = stage.add();
+    const saved = [{ start: 500, end: 1000, text: 'Saved cue' }];
+    const updated = [{ start: 600, end: 1100, text: 'Later edit' }];
+
+    manager.run(blocker.runId);
+    manager.updateSubtitleCues(subtitle.id, saved);
+    manager.runOnly(subtitle.id);
+    const queued = manager.list().find(({ id }) => id === subtitle.id);
+    expect(queued?.status).toBe('queued');
+    expect(() => manager.updateSubtitleCues(subtitle.id, updated)).toThrow();
+    expect(manager.list()).toContainEqual(
+      expect.objectContaining({
+        id: subtitle.id,
+        input: expect.objectContaining({ editedCues: saved }),
+      })
+    );
+
+    manager.cancel(queued!.runId);
+    manager.updateSubtitleCues(subtitle.id, updated);
+    expect(manager.list()).toContainEqual(
+      expect.objectContaining({
+        id: subtitle.id,
+        status: 'pending',
+        input: expect.objectContaining({ editedCues: updated }),
+      })
+    );
+  });
+
   describe('cancel', () => {
     it('returns the whole run to planned and promotes the oldest queued run', () => {
       const remove = stage.remove();

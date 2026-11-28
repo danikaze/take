@@ -29,6 +29,7 @@ import type {
   RunProgress,
   RunStatus,
 } from '@shared/jobs';
+import type { SubtitleCue } from '@shared/media';
 import type { Milliseconds, Seconds } from '@shared/types';
 import { createEmitter } from '@shared/utils/emitter';
 import type { Unsubscribe } from '@shared/utils/emitter';
@@ -38,6 +39,7 @@ import {
   siblingFilePath,
 } from '@shared/utils/file-path';
 import { formatJobDuration } from '@shared/utils/format';
+import { addedStreamType } from '@shared/utils/stream-file';
 
 import { compileRuns } from './compile-runs';
 import { defaultOutputPath, editedOutputPath } from './output-path';
@@ -154,6 +156,8 @@ export type JobManager = {
    * @returns The created job — or the active job already staging that change.
    */
   create<T extends JobType>(type: T, spec: JobSpecs[T]): JobOf<T>;
+  /** Updates an existing subtitle addition while it is still pending. */
+  updateSubtitleCues(jobId: string, cues: readonly SubtitleCue[]): void;
   /**
    * Admits a `planned` run — `running` when nothing runs, else `queued` —
    * or, for a `failed` run, returns its jobs to pending, re-plans them
@@ -503,9 +507,9 @@ export function createJobManager(options: JobManagerOptions): JobManager {
    */
   function replan(): void {
     const pending = jobs.filter((job) => job.status === 'pending');
-    const mergedSources = new Set(
+    const sourcesWithSubtitleSnapshots = new Set(
       pending.flatMap((job) =>
-        job.type === 'add-stream' && job.input.cues
+        job.type === 'add-stream' && (job.input.cues || job.input.editedCues)
           ? [job.input.source.path]
           : []
       )
@@ -517,7 +521,7 @@ export function createJobManager(options: JobManagerOptions): JobManager {
         const { source } = job.input;
         const outputPath = editedOutputPath(
           source,
-          mergedSources.has(source.path)
+          sourcesWithSubtitleSnapshots.has(source.path)
         );
         if (outputPath === job.input.outputPath) return job;
         adjustedPaths.set(job.id, outputPath);
@@ -848,6 +852,24 @@ export function createJobManager(options: JobManagerOptions): JobManager {
       );
       replan();
       return (findJob(job.id) ?? job) as JobOf<typeof type>;
+    },
+
+    updateSubtitleCues(jobId, cues) {
+      const job = findJob(jobId);
+      if (
+        job?.type !== 'add-stream' ||
+        job.status !== 'pending' ||
+        addedStreamType(job.input.file.path) !== 'subtitle'
+      ) {
+        throw new Error('Only pending subtitle additions can be edited');
+      }
+      const updated = { ...job, input: { ...job.input, editedCues: cues } };
+      jobs = jobs.map((entry) => (entry.id === jobId ? updated : entry));
+      replan();
+      const current = findJob(jobId);
+      if (current === updated) {
+        emitter.emit('changed', updated);
+      }
     },
 
     run(runId) {

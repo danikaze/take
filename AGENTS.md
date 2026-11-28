@@ -1747,7 +1747,7 @@ found` rows) and drives `setPaths` with paths that are missing/not
      Selecting a staged subtitle opens its cues in the Subtitles panel and
      Timeline before the run. `media.readStagedSubtitles` resolves the active
      job's external file and uses the shared text-cue reader. The preview is
-     read-only because the staged row has no embedded stream to edit or export.
+     editable and exportable as described in 6.5.
      Staged audio is offered in the Preview and Timeline audio selectors.
      Selecting its Streams row also opens the Timeline if hidden. The Timeline
      reads peaks from the external file. Preview uses a synchronized audio proxy
@@ -1763,7 +1763,8 @@ found` rows) and drives `setPaths` with paths that are missing/not
      stream in its tooltip. Empty or unreadable cue lists cannot match. Staged
      files are read on addition and the cue viewer shares those results.
    - 6.4 ✅ **Merge selected subtitles.** The Streams header shows Merge when
-     two or more selected rows are all subtitles. The staged add-stream job
+     two or more selected rows are all subtitles and disables it until every
+     selected track has finished loading its cues. The staged add-stream job
      carries an in-memory cue snapshot from readable text tracks, including
      current embedded cue edits. Cues retain their text and independent times,
      sorted by start time with ties in selection order. Merged tracks use the
@@ -1774,6 +1775,14 @@ found` rows) and drives `setPaths` with paths that are missing/not
      materialized during execution under `<temp>/take-media-tool/generated-subtitles/`
      and removed after the run. MP4, MOV, M4V and WebM sources use a Matroska
      edited copy for merges so the output can retain overlapping SRT cues.
+
+   - 6.5 ✅ **Edit staged text subtitles.** Both Timeline lanes and the
+     Subtitles panel can edit cues of pending file-backed or merged staging
+     jobs. Save updates the same job with an in-memory cue snapshot. FFmpeg
+     uses that snapshot for remuxing instead of reopening the subtitle file.
+     The saved revision freezes when the job is admitted to the serial queue.
+     Cancel returns it to pending, where it can be edited again. A standalone
+     export takes its own snapshot of the saved cues when requested.
 
 7. ✅ **Application log (DECIDED 2026-09-25, REVISED and landed 2026-10-05
    by owner spec — supersedes the three-commit plan: no category, no

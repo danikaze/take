@@ -62,6 +62,8 @@ export type JobInputs = {
     source: FileDescriptor;
     /** The external file being added (subtitle or audio). */
     file: FileDescriptor;
+    /** Saved edits to the staged subtitle, used in place of the original input. */
+    editedCues?: readonly SubtitleCue[];
     /** Display title for a generated subtitle track. */
     subtitleTitle?: string;
     /** In-memory subtitle content, when the added stream was generated. */
@@ -88,7 +90,7 @@ export type JobType = keyof JobInputs;
  * entry minus `outputPath`, which the job manager derives (roadmap 5.5).
  */
 export type JobSpecs = {
-  [T in JobType]: Omit<JobInputs[T], 'outputPath'>;
+  [T in JobType]: Omit<JobInputs[T], 'outputPath' | 'editedCues'>;
 };
 
 /** A produced file — what every job type reports on `done` today. */
@@ -309,7 +311,9 @@ export const JOB_TYPES = [
 export const isJobType = isOneOf(JOB_TYPES);
 
 /** Validates a generated subtitle snapshot crossing IPC. */
-function isSubtitleSnapshot(value: unknown): value is readonly SubtitleCue[] {
+export function isSubtitleSnapshot(
+  value: unknown
+): value is readonly SubtitleCue[] {
   return (
     Array.isArray(value) &&
     value.length > 0 &&
@@ -359,6 +363,7 @@ export function isJobSpec<T extends JobType>(
     case 'add-stream':
       return (
         isFileDescriptor(candidate.file) &&
+        candidate.editedCues === undefined &&
         (candidate.subtitleTitle === undefined ||
           (candidate.cues !== undefined &&
             typeof candidate.subtitleTitle === 'string' &&

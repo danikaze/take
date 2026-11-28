@@ -15,6 +15,10 @@ export const listJobs: AppApi['jobs']['list'] = () => bridge().jobs.list();
 export const listRuns: AppApi['jobs']['runs'] = () => bridge().jobs.runs();
 export const createJob: AppApi['jobs']['create'] = (type, spec) =>
   bridge().jobs.create(type, spec);
+export const updateSubtitleCues: AppApi['jobs']['updateSubtitleCues'] = (
+  jobId,
+  cues
+) => bridge().jobs.updateSubtitleCues(jobId, cues);
 export const startRun: AppApi['jobs']['run'] = (runId) =>
   bridge().jobs.run(runId);
 export const runJobAlone: AppApi['jobs']['runOnly'] = (jobId) =>

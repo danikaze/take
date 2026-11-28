@@ -13,7 +13,7 @@ import type { SubtitleCue } from '@shared/media';
 import { fileExtension } from '@shared/utils/file-path';
 import { formatTimecode } from '@shared/utils/format';
 
-import { needsMatroskaForMerge } from './output-path';
+import { needsMatroskaForSubtitleSnapshot } from './output-path';
 
 /**
  * The plan of ONE run from its jobs (roadmap 5.12, commit 3) — the seed of
@@ -30,6 +30,7 @@ const MOV_TEXT_CONTAINERS = ['mp4', 'm4v', 'mov'];
 /** Serializes a sorted cue snapshot with fresh SRT numbering. */
 function serializeSrt(cues: readonly SubtitleCue[]): string {
   return cues
+    .toSorted((a, b) => a.start - b.start)
     .map(
       ({ start, end, text }, index) =>
         `${index + 1}\n${formatTimecode(start).replace('.', ',')} --> ${formatTimecode(end).replace('.', ',')}\n${text}\n\n`
@@ -110,7 +111,8 @@ export function planRun(jobs: readonly Job[]): RunPlan {
         case 'remove-stream':
           removedStreams.push(job.input.stream.index);
           break;
-        case 'add-stream':
+        case 'add-stream': {
+          const cues = job.input.editedCues ?? job.input.cues;
           addedStreams.push({
             input: inputs.length,
             streamIndex: 0,
@@ -123,15 +125,16 @@ export function planRun(jobs: readonly Job[]): RunPlan {
           });
           inputs.push({
             path: job.input.file.path,
-            ...(job.input.cues ? { srt: serializeSrt(job.input.cues) } : {}),
+            ...(cues ? { srt: serializeSrt(cues) } : {}),
           });
           break;
+        }
         default:
           job satisfies never;
       }
     }
     const convertsToMatroska =
-      needsMatroskaForMerge(firstStructural.input.source) &&
+      needsMatroskaForSubtitleSnapshot(firstStructural.input.source) &&
       fileExtension(editedPath).toLowerCase() === 'mkv';
     outputs.push({
       kind: 'edited',

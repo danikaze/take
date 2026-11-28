@@ -275,7 +275,8 @@ export const mediaHandlers: AppApi['media'] = {
     if (!query && (app.isPackaged || openPath !== undefined)) {
       return cancelledQuery(input.source.path);
     }
-    if (input.cues) return { ok: true, cues: input.cues };
+    const cues = input.editedCues ?? input.cues;
+    if (cues) return { ok: true, cues };
     return querySubtitles(input.file.path, 0, query?.signal);
   },
 

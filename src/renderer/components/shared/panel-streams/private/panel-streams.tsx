@@ -65,6 +65,8 @@ export type PanelStreamsProps = {
   onExtractSelectedStreams?: (start: boolean) => void;
   /** Enables merging when the selected subtitles have usable cues. */
   canMergeSelectedSubtitles?: boolean;
+  /** Whether Merge is waiting for the selected cues to load. */
+  loadingMergeSelection?: boolean;
   /** Stages one merged subtitle from the selection. */
   onMergeSelectedSubtitles?: (start: boolean) => void;
   /** Active type filter. Defaults to `all`. */
@@ -168,6 +170,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
   canExtractSelectedStreams,
   onExtractSelectedStreams,
   canMergeSelectedSubtitles,
+  loadingMergeSelection,
   onMergeSelectedSubtitles,
   filter = 'all',
   onFilterChange,
@@ -238,6 +241,8 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
                     <br />
                     Ctrl+click to start instead of queue the job
                   </>
+                ) : loadingMergeSelection ? (
+                  'Waiting for selected subtitle tracks to load'
                 ) : (
                   'Merge requires readable text subtitle tracks with cues'
                 )

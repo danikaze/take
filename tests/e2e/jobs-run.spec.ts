@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { _electron as electron, expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
-import { isFfmpegReady } from '@shared/api';
+import { apiChannel, isFfmpegReady } from '@shared/api';
 import type { AppApi, FfmpegStatus } from '@shared/api';
 
 import { stubOpenDialog } from './dialogs';
@@ -380,9 +380,16 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
   await expect(
     subtitles.getByText('Au revoir.', { exact: true })
   ).toBeVisible();
-  await expect(
-    subtitles.getByRole('button', { name: 'Save', exact: true })
-  ).toHaveCount(0);
+  const save = subtitles.getByRole('button', { name: 'Save', exact: true });
+  await expect(save).toBeDisabled();
+  await subtitles.getByRole('cell', { name: 'Bonjour.', exact: true }).click();
+  await subtitles.locator('textarea').fill('Bonjour, modifié.');
+  await subtitles.getByRole('button', { name: '+', exact: true }).click();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect(window.getByText('1 job pending')).toBeVisible();
+  expect(await readFile(subtitle, 'utf8')).toBe(ADDED_SRT);
 
   // Dropping the same subtitle deduplicates against the picker job. The
   // audio file stages as stream #8, an audio row.
@@ -410,6 +417,7 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
     .click();
   await expect(jobRow(planned, ADD_AUDIO_TITLE)).toHaveCount(0);
   await expect(planned).not.toContainText('-map 2:0');
+  await writeFile(subtitle, ADDED_SRT.replace('Bonjour.', 'Changed on disk.'));
   await planned.getByRole('button', { name: 'Run now' }).click();
   await expect(planned.getByText('done', { exact: true })).toBeVisible();
   const edited = path.join(outputs, 'sample-multitrack.edited.mkv');
@@ -432,8 +440,69 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
     .last();
   await expect(streams.getByText('srt', { exact: true })).toHaveCount(4);
   await expect(streams.getByText('2 cues')).toBeVisible();
+  const remuxed = await window.evaluate((file) => {
+    const { appApi } = globalThis as unknown as { appApi: AppApi };
+    return appApi.media.readSubtitles(file, 7);
+  }, edited);
+  expect(remuxed).toEqual({
+    ok: true,
+    cues: [
+      { start: 600, end: 2100, text: 'Bonjour, modifié.' },
+      { start: 2600, end: 4100, text: 'Au revoir.' },
+    ],
+  });
 
   await app.close();
+});
+
+test('waits for every selected subtitle to load before enabling Merge', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    test.skip(
+      !isFfmpegReady(await readFfmpegStatus(window)),
+      'no ffmpeg/ffprobe install detected on this machine'
+    );
+    await app.evaluate(
+      ({ ipcMain }, channel) => {
+        const release = new Promise<void>((resolve) => {
+          ipcMain.once('test:release-subtitle-read', () => resolve());
+        });
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(
+          channel,
+          async (_event, _path: string, index: number) => {
+            if (index === 4) {
+              await release;
+            }
+            return { ok: true, cues: [{ start: 500, end: 1000, text: 'Cue' }] };
+          }
+        );
+      },
+      apiChannel('media', 'readSubtitles')
+    );
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      await copyAsset('sample-multitrack.mkv')
+    );
+    await expect(streamRow(window, 3).getByText('1 cue')).toBeVisible();
+    await streamRow(window, 3).click();
+    await streamRow(window, 4).click({ modifiers: ['Control'] });
+    const merge = window.getByRole('button', {
+      name: 'Merge selected subtitles',
+    });
+    await expect(merge).toBeVisible();
+    await expect(merge).toBeDisabled();
+
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.emit('test:release-subtitle-read');
+    });
+    await expect(merge).toBeEnabled();
+  } finally {
+    await app.close();
+  }
 });
 
 test('merges selected subtitles and exports the staged SRT independently', async () => {
