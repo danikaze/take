@@ -91,6 +91,8 @@ export type StreamListItemProps = {
   stream: StreamDescriptor;
   /** Highlights the row as the current selection. */
   selected?: boolean;
+  /** Uses the Timeline’s secondary track color when selected. */
+  secondaryTrack?: boolean;
   /** Staged-change state; alters the row's visuals (see the type's docs). */
   staged?: StreamStagedState;
   /** Called when the row is clicked. Ignored for read-only streams. */
@@ -127,6 +129,7 @@ function stopPropagation(event: MouseEvent): void {
 export const StreamListItem: FC<StreamListItemProps> = ({
   stream,
   selected,
+  secondaryTrack,
   staged,
   onSelect,
   onEdit,
@@ -137,6 +140,7 @@ export const StreamListItem: FC<StreamListItemProps> = ({
 }) => {
   const interactive = !stream.readonly;
   const duplicated = duplicateOf !== undefined;
+  const secondarySelected = selected && secondaryTrack;
   const TypeIcon = STREAM_TYPE_ICONS[stream.type];
 
   return (
@@ -145,17 +149,21 @@ export const StreamListItem: FC<StreamListItemProps> = ({
       className={clsx(
         'group flex min-h-12 items-center gap-2 border-b border-l-3 border-b-line-soft px-2.5 py-1.5',
         selected
-          ? 'border-l-accent'
+          ? secondarySelected
+            ? 'border-l-secondary-track'
+            : 'border-l-accent'
           : staged === 'added'
             ? 'border-l-ok'
             : 'border-l-transparent',
-        duplicated
-          ? selected
-            ? 'bg-danger-soft'
-            : 'bg-danger-soft/60 hover:bg-danger-soft'
-          : selected
-            ? 'bg-accent-soft/50 hover:bg-accent-soft'
-            : interactive && 'hover:bg-app',
+        secondarySelected
+          ? 'bg-secondary-track-soft'
+          : duplicated
+            ? selected
+              ? 'bg-danger-soft'
+              : 'bg-danger-soft/60 hover:bg-danger-soft'
+            : selected
+              ? 'bg-accent-soft/50 hover:bg-accent-soft'
+              : interactive && 'hover:bg-app',
         interactive ? 'cursor-pointer' : 'opacity-55',
         staged === 'removed' && 'opacity-45'
       )}

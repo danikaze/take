@@ -32,8 +32,13 @@ export const WorkspaceStreams: FC = () => {
       }
       filter={panel.filter}
       selectedIndices={panel.selectedIndices}
+      secondarySubtitleIndex={panel.secondarySubtitleIndex}
       canExtractSelectedStreams={panel.canExtractSelectedStreams}
       onExtractSelectedStreams={panel.extractSelectedStreams}
+      canMergeSelectedSubtitles={panel.canMergeSelectedSubtitles}
+      onMergeSelectedSubtitles={(start) =>
+        void panel.mergeSelectedSubtitles(start)
+      }
       onFilterChange={panel.setFilter}
       onSelectStream={panel.selectStream}
       onAddStream={

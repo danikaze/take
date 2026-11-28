@@ -18,6 +18,7 @@ export { AttachmentStreamIcon } from './private/attachment-stream-icon';
 export { AddIcon } from './private/add-icon';
 export { RemoveIcon } from './private/remove-icon';
 export { ExtractIcon } from './private/extract-icon';
+export { MergeIcon } from './private/merge-icon';
 export { EditIcon } from './private/edit-icon';
 export { CloseIcon } from './private/close-icon';
 export { PlayIcon } from './private/play-icon';

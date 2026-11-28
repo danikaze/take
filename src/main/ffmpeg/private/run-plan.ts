@@ -34,6 +34,8 @@ export type RunSource = {
 
 /** An extra input of a run: an external file whose stream an edited output adds. */
 export type RunInput = {
+  /** Generated SRT materialized only for execution. */
+  srt?: string;
   /** Absolute path of the file. */
   path: string;
 };
@@ -78,7 +80,7 @@ export type AddedStream = {
  * hold text subtitles as they are (Matroska), `mov_text` for MP4, which
  * stores nothing else — a text conversion, not a re-encode of media.
  */
-export type EditedSubtitleCodec = 'copy' | 'mov_text';
+export type EditedSubtitleCodec = 'copy' | 'mov_text' | 'srt';
 
 /**
  * A run output that copies the source with its structure changed: every
@@ -97,10 +99,22 @@ export type EditedOutput = {
   addedStreams: readonly AddedStream[];
   /** What happens to the subtitle streams (see {@link EditedSubtitleCodec}). */
   subtitleCodec: EditedSubtitleCodec;
+  /** Keeps generated cue timestamps even when the source has negative priming packets. */
+  preserveCueTimes?: boolean;
 };
 
 /** An output of a run, discriminated on `kind`. */
-export type RunOutput = ExtractOutput | EditedOutput;
+export type RunOutput =
+  | ExtractOutput
+  | EditedOutput
+  | {
+      /** A generated SRT export written verbatim. */
+      kind: 'subtitle-file';
+      /** Absolute path of the produced file. */
+      path: string;
+      /** The serialized SRT to write. */
+      srt: string;
+    };
 
 /** One ffmpeg invocation as data — see the module doc. */
 export type RunPlan = {

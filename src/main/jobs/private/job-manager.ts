@@ -13,7 +13,11 @@ import type {
 } from '@main/ffmpeg';
 import { log } from '@main/logs';
 import type { BinaryPaths } from '@shared/api';
-import { ACTIVE_JOB_STATUSES, runOnlyGroup } from '@shared/jobs';
+import {
+  ACTIVE_JOB_STATUSES,
+  isStructuralJob,
+  runOnlyGroup,
+} from '@shared/jobs';
 import type {
   Job,
   JobInputs,
@@ -36,7 +40,7 @@ import {
 import { formatJobDuration } from '@shared/utils/format';
 
 import { compileRuns } from './compile-runs';
-import { defaultOutputPath } from './output-path';
+import { defaultOutputPath, editedOutputPath } from './output-path';
 import { planRun } from './plan-run';
 
 /**
@@ -341,7 +345,8 @@ function withoutUndefined<T extends object>(value: T): T {
 /** The command a group of jobs would run, or `undefined` when it can't be planned. */
 function previewCommand(jobs: readonly Job[]): string | undefined {
   try {
-    return formatCommand(buildRunArgs(planRun(jobs)));
+    const args = buildRunArgs(planRun(jobs));
+    return args.length > 0 ? formatCommand(args) : undefined;
   } catch {
     return undefined;
   }
@@ -379,8 +384,8 @@ function stagingKey<T extends JobType>(
       return JSON.stringify(['remove', source.path, stream.index]);
     }
     case 'add-stream': {
-      const { source, file } = spec as JobSpecs['add-stream'];
-      return JSON.stringify(['add', source.path, file.path]);
+      const { source, file, cues } = spec as JobSpecs['add-stream'];
+      return cues ? undefined : JSON.stringify(['add', source.path, file.path]);
     }
     case 'extract-stream':
       return undefined;
@@ -498,7 +503,27 @@ export function createJobManager(options: JobManagerOptions): JobManager {
    */
   function replan(): void {
     const pending = jobs.filter((job) => job.status === 'pending');
-    const groups = compileRuns(pending);
+    const mergedSources = new Set(
+      pending.flatMap((job) =>
+        job.type === 'add-stream' && job.input.cues
+          ? [job.input.source.path]
+          : []
+      )
+    );
+    const adjustedPaths = new Map<string, string>();
+    const groups = compileRuns(
+      pending.map((job) => {
+        if (!isStructuralJob(job)) return job;
+        const { source } = job.input;
+        const outputPath = editedOutputPath(
+          source,
+          mergedSources.has(source.path)
+        );
+        if (outputPath === job.input.outputPath) return job;
+        adjustedPaths.set(job.id, outputPath);
+        return { ...job, input: { ...job.input, outputPath } } as Job;
+      })
+    );
     const planned = runs.filter((run) => run.status === 'planned');
     const claimed = new Set<string>();
     const nextById = new Map<string, Run>();
@@ -561,8 +586,16 @@ export function createJobManager(options: JobManagerOptions): JobManager {
     const changedJobs: Job[] = [];
     jobs = jobs.map((job) => {
       const runId = runIdByJob.get(job.id);
-      if (runId === undefined || job.runId === runId) return job;
-      const next = { ...job, runId };
+      const outputPath = adjustedPaths.get(job.id);
+      if (
+        runId === undefined ||
+        (job.runId === runId && outputPath === undefined)
+      )
+        return job;
+      const next =
+        outputPath === undefined
+          ? { ...job, runId }
+          : ({ ...job, runId, input: { ...job.input, outputPath } } as Job);
       changedJobs.push(next);
       return next;
     });
@@ -638,9 +671,11 @@ export function createJobManager(options: JobManagerOptions): JobManager {
       fail({ kind: 'exit', excerpt: errorMessage(error) });
       return;
     }
-    const command = formatCommand(args);
-    patchAttemptRun(attempt, { command });
-    log.debug(`Run ${runId} starting (${paths.ffmpeg}): ${command}`);
+    if (args.length > 0) {
+      const command = formatCommand(args);
+      patchAttemptRun(attempt, { command });
+      log.debug(`Run ${runId} starting (${paths.ffmpeg}): ${command}`);
+    }
 
     const updates = createRunUpdates((patch) =>
       patchAttemptRun(attempt, patch)

@@ -1,5 +1,7 @@
+import { execFile } from 'node:child_process';
 import { copyFile, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 import { _electron as electron, expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -432,4 +434,207 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
   await expect(streams.getByText('2 cues')).toBeVisible();
 
   await app.close();
+});
+
+test('merges selected subtitles and exports the staged SRT independently', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 1280, height: 800 });
+    test.skip(
+      !isFfmpegReady(await readFfmpegStatus(window)),
+      'no ffmpeg/ffprobe install detected on this machine'
+    );
+    const source = await copyAsset('sample-multitrack.mkv');
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      source
+    );
+
+    const merge = window.getByRole('button', {
+      name: 'Merge selected subtitles',
+    });
+    await streamRow(window, 3).click();
+    await expect(merge).toHaveCount(0);
+    await streamRow(window, 4).click({ modifiers: ['Control'] });
+    await expect(merge).toBeEnabled();
+    await streamRow(window, 2).click({ modifiers: ['Control'] });
+    await expect(merge).toHaveCount(0);
+    await streamRow(window, 2).click({ modifiers: ['Control'] });
+
+    await merge.click();
+    const staged = streamRow(window, 7);
+    await expect(staged.getByText('staged')).toBeVisible();
+    await expect(staged.getByText('mul', { exact: true })).toBeVisible();
+    await expect(
+      staged.getByText('English + Japanese', { exact: true })
+    ).toBeVisible();
+    await expect(staged.getByText('6 cues')).toBeVisible();
+
+    await staged.click();
+    const timeline = window
+      .locator('section', {
+        has: window.getByRole('heading', { name: 'Timeline' }),
+      })
+      .last();
+    const upperCue = timeline.getByRole('button', { name: 'Where are we?' });
+    const lowerCue = timeline.getByRole('button', { name: 'ここはどこだ？' });
+    await expect(upperCue).toBeVisible();
+    await expect(lowerCue).toBeVisible();
+    const upperBlock = (await upperCue.boundingBox())!;
+    const lowerBlock = (await lowerCue.boundingBox())!;
+    expect(lowerBlock.y - (upperBlock.y + upperBlock.height)).toBe(4);
+    expect(lowerBlock.height).toBeCloseTo(upperBlock.height, 0);
+    expect(lowerBlock.x).toBeCloseTo(upperBlock.x, 0);
+    await lowerCue.click();
+    await expect(lowerCue).toHaveClass(/\bbg-accent(?:\s|$)/);
+    await upperCue.click();
+    await expect(upperCue).toHaveClass(/\bbg-accent(?:\s|$)/);
+    await staged
+      .getByRole('button', { name: 'Extract to file' })
+      .click({ modifiers: ['Control'] });
+
+    const nav = window.getByRole('navigation', { name: 'Screens' });
+    await nav.getByRole('button', { name: 'Jobs' }).click();
+    const addTitle = 'Add English + Japanese';
+    await expect(
+      runCard(window, addTitle).getByText('pending', { exact: true })
+    ).toBeVisible();
+    await expect(
+      runCard(window, 'Extract stream #7').getByText('done', { exact: true })
+    ).toBeVisible();
+
+    const exported = await readFile(
+      path.join(path.dirname(source), 'sample-multitrack.merged.srt'),
+      'utf8'
+    );
+    expect(exported.replaceAll('\r\n', '\n').trim()).toBe(`1
+00:00:00,500 --> 00:00:02,000
+Where are we?
+
+2
+00:00:00,500 --> 00:00:02,000
+ここはどこだ？
+
+3
+00:00:02,500 --> 00:00:04,000
+Quiet. Someone's coming.
+
+4
+00:00:02,500 --> 00:00:04,000
+静かに。誰か来る。
+
+5
+00:00:04,500 --> 00:00:05,800
+<i>Run!</i>
+
+6
+00:00:04,500 --> 00:00:05,800
+走れ！`);
+
+    await nav.getByRole('button', { name: 'Workspace' }).click();
+    await staged.getByRole('button', { name: 'Stage removal' }).click();
+    await streamRow(window, 3).click();
+    await streamRow(window, 4).click({ modifiers: ['Control'] });
+    await merge.click({ modifiers: ['Control'] });
+
+    await nav.getByRole('button', { name: 'Jobs' }).click();
+    await expect(
+      runCard(window, addTitle).getByText('done', { exact: true })
+    ).toBeVisible();
+    const edited = path.join(
+      path.dirname(source),
+      'sample-multitrack.edited.mkv'
+    );
+    await nav.getByRole('button', { name: 'Workspace' }).click();
+    await dropFile(window.getByRole('heading', { name: 'Preview' }), edited);
+    const embeddedMerge = streamRow(window, 7);
+    await expect(embeddedMerge.getByText('6 cues')).toBeVisible();
+    await expect(embeddedMerge.getByText('mul', { exact: true })).toBeVisible();
+    await expect(
+      embeddedMerge.getByText('English + Japanese', { exact: true })
+    ).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('remuxes overlapping merged subtitles from an MP4 to Matroska', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    const status = await readFfmpegStatus(window);
+    test.skip(
+      !isFfmpegReady(status) || !status.ffmpeg.path,
+      'no ffmpeg/ffprobe install detected on this machine'
+    );
+    const source = await copyAsset('sample-h264.mp4');
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      source
+    );
+    const preview = window.getByRole('heading', { name: 'Preview' });
+    const stagedTracks = [
+      { start: 500, end: 2000, text: '<i>Who am I?</i>' },
+      { start: 750, end: 2500, text: '私は誰だ' },
+    ];
+    for (const [index, cue] of stagedTracks.entries()) {
+      const input = path.join(path.dirname(source), `track-${index}.srt`);
+      const timing =
+        index === 0
+          ? '00:00:00,500 --> 00:00:02,000'
+          : '00:00:00,750 --> 00:00:02,500';
+      await writeFile(input, `1\n${timing}\n${cue.text}\n`);
+      await dropFile(preview, input);
+      await streamRow(window, index + 2).click({ modifiers: ['Control'] });
+    }
+    await window
+      .getByRole('button', { name: 'Merge selected subtitles' })
+      .click({ modifiers: ['Control'] });
+
+    const nav = window.getByRole('navigation', { name: 'Screens' });
+    await nav.getByRole('button', { name: 'Jobs' }).click();
+    const merged = runCard(window, 'Add Unknown language + Unknown language');
+    await expect(merged.getByText('done', { exact: true })).toBeVisible();
+    await expect(
+      jobRow(
+        merged,
+        'Add Unknown language + Unknown language → sample-h264.edited.mkv'
+      )
+    ).toBeVisible();
+
+    const edited = path.join(path.dirname(source), 'sample-h264.edited.mkv');
+    await nav.getByRole('button', { name: 'Workspace' }).click();
+    await dropFile(preview, edited);
+    await expect(streamRow(window, 4).getByText('2 cues')).toBeVisible();
+    // Inspect raw timestamps. The ordinary reader normalizes to the file's
+    // start, which can be negative because of AAC priming.
+    const ffmpeg = status.ffmpeg.path;
+    if (!ffmpeg) throw new Error('ffmpeg path missing after binary setup');
+    const { stdout } = await promisify(execFile)(ffmpeg, [
+      '-v',
+      'error',
+      '-copyts',
+      '-i',
+      edited,
+      '-map',
+      '0:4',
+      '-f',
+      'srt',
+      'pipe:1',
+    ]);
+    expect(stdout.replaceAll('\r\n', '\n').trim()).toBe(`1
+00:00:00,500 --> 00:00:02,000
+<i>Who am I?</i>
+
+2
+00:00:00,750 --> 00:00:02,500
+私は誰だ`);
+  } finally {
+    await app.close();
+  }
 });

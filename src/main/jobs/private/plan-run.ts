@@ -6,10 +6,14 @@ import type {
   RunPlan,
   RunSource,
 } from '@main/ffmpeg';
-import { isStructuralJob } from '@shared/jobs';
+import { isStructuralJob, MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
 import type { ExtractStreamJob, Job } from '@shared/jobs';
 import { subtitleCodecKind } from '@shared/media';
+import type { SubtitleCue } from '@shared/media';
 import { fileExtension } from '@shared/utils/file-path';
+import { formatTimecode } from '@shared/utils/format';
+
+import { needsMatroskaForMerge } from './output-path';
 
 /**
  * The plan of ONE run from its jobs (roadmap 5.12, commit 3) — the seed of
@@ -22,6 +26,16 @@ import { fileExtension } from '@shared/utils/file-path';
 
 /** Containers whose only text-subtitle codec is `mov_text`: an edited copy converts. */
 const MOV_TEXT_CONTAINERS = ['mp4', 'm4v', 'mov'];
+
+/** Serializes a sorted cue snapshot with fresh SRT numbering. */
+function serializeSrt(cues: readonly SubtitleCue[]): string {
+  return cues
+    .map(
+      ({ start, end, text }, index) =>
+        `${index + 1}\n${formatTimecode(start).replace('.', ',')} --> ${formatTimecode(end).replace('.', ',')}\n${text}\n\n`
+    )
+    .join('');
+}
 
 /** The output extracting `job`'s stream: text subtitles convert to SRT, everything else copies. */
 function extractOutput(job: ExtractStreamJob): ExtractOutput {
@@ -97,28 +111,54 @@ export function planRun(jobs: readonly Job[]): RunPlan {
           removedStreams.push(job.input.stream.index);
           break;
         case 'add-stream':
-          addedStreams.push({ input: inputs.length, streamIndex: 0 });
-          inputs.push({ path: job.input.file.path });
+          addedStreams.push({
+            input: inputs.length,
+            streamIndex: 0,
+            ...(job.input.cues
+              ? {
+                  language: MERGED_SUBTITLE_LANGUAGE,
+                  title: job.input.subtitleTitle ?? job.input.file.name,
+                }
+              : {}),
+          });
+          inputs.push({
+            path: job.input.file.path,
+            ...(job.input.cues ? { srt: serializeSrt(job.input.cues) } : {}),
+          });
           break;
         default:
           job satisfies never;
       }
     }
+    const convertsToMatroska =
+      needsMatroskaForMerge(firstStructural.input.source) &&
+      fileExtension(editedPath).toLowerCase() === 'mkv';
     outputs.push({
       kind: 'edited',
       path: editedPath,
       removedStreams,
       addedStreams,
-      subtitleCodec: MOV_TEXT_CONTAINERS.includes(
-        fileExtension(editedPath).toLowerCase()
-      )
-        ? 'mov_text'
-        : 'copy',
+      ...(inputs.some((input) => input.srt !== undefined)
+        ? { preserveCueTimes: true }
+        : {}),
+      subtitleCodec: convertsToMatroska
+        ? 'srt'
+        : MOV_TEXT_CONTAINERS.includes(fileExtension(editedPath).toLowerCase())
+          ? 'mov_text'
+          : 'copy',
     });
   }
   for (const job of jobs) {
     if (job.type === 'extract-stream') {
-      outputs.push(extractOutput(job));
+      outputs.push(
+        job.input.cues
+          ? {
+              kind: 'subtitle-file',
+              path: job.input.outputPath,
+              srt: serializeSrt(job.input.cues),
+            }
+          : extractOutput(job)
+      );
     }
   }
   return { source, inputs, outputs, overwrite: false };

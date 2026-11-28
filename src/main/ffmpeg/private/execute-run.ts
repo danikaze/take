@@ -1,7 +1,19 @@
-import { stat, unlink } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  open,
+  rm,
+  rmdir,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { log } from '@main/logs';
 import type { BinaryPaths } from '@shared/api';
+import { TEMP_FOLDER_NAME } from '@shared/constants';
 import type { JobOutput, RunError, RunProgress } from '@shared/jobs';
 import type { Milliseconds } from '@shared/types';
 
@@ -213,7 +225,9 @@ export async function executeRun(
 ): Promise<ExecuteRunResult> {
   const inputPaths = [
     plan.source.path,
-    ...plan.inputs.map((input) => input.path),
+    ...plan.inputs
+      .filter((input) => input.srt === undefined)
+      .map((input) => input.path),
   ];
   const clobbered = plan.outputs.find((output) =>
     inputPaths.includes(output.path)
@@ -242,11 +256,31 @@ export async function executeRun(
 
   const parser = createProgressParser();
   const stderrTail: string[] = [];
+  let generatedDir: string | undefined;
+  const generatedFiles: string[] = [];
+  const openedExports = new Set<string>();
+  let startedFfmpeg = false;
+  const directExports = plan.outputs.filter(
+    (output) => output.kind === 'subtitle-file'
+  );
   try {
-    await spawnBinary(
-      binaries.ffmpeg,
-      [...RUN_PLUMBING_ARGS, ...buildRunArgs(plan)],
-      {
+    const inputs = [...plan.inputs];
+    if (inputs.some((input) => input.srt !== undefined)) {
+      const root = join(tmpdir(), TEMP_FOLDER_NAME, 'generated-subtitles');
+      await mkdir(root, { recursive: true });
+      generatedDir = await mkdtemp(join(root, 'run-'));
+      for (const [index, input] of inputs.entries()) {
+        if (input.srt === undefined) continue;
+        const path = join(generatedDir, `${index}.srt`);
+        generatedFiles.push(path);
+        await writeFile(path, input.srt, { signal });
+        inputs[index] = { path };
+      }
+    }
+    const args = buildRunArgs({ ...plan, inputs });
+    if (args.length > 0) {
+      startedFfmpeg = true;
+      await spawnBinary(binaries.ffmpeg, [...RUN_PLUMBING_ARGS, ...args], {
         signal,
         gracefulStop: CANCEL_GRACE_TIMEOUT,
         onStdout: (line) => {
@@ -261,13 +295,44 @@ export async function executeRun(
           }
           onLog?.(line);
         },
+      });
+    }
+    for (const output of directExports) {
+      signal?.throwIfAborted();
+      const file = await open(output.path, plan.overwrite ? 'w' : 'wx');
+      openedExports.add(output.path);
+      try {
+        await file.writeFile(output.srt, { signal });
+      } finally {
+        await file.close();
       }
-    );
+    }
   } catch (error) {
+    await removeTouchedOutputs(
+      before.filter(
+        ({ path }) =>
+          openedExports.has(path) ||
+          (startedFfmpeg &&
+            !directExports.some((output) => output.path === path))
+      )
+    );
     if (!isFfmpegError(error)) throw error;
-    await removeTouchedOutputs(before);
     if (error.kind === 'cancelled') throw error;
     return { ok: false, error: classifyRunFailure(error) };
+  } finally {
+    if (generatedDir) {
+      try {
+        await Promise.all(
+          generatedFiles.map((path) => rm(path, { force: true }))
+        );
+        await rmdir(generatedDir);
+      } catch (error) {
+        log.warn(
+          `Could not clean up generated subtitles in ${generatedDir}:`,
+          error
+        );
+      }
+    }
   }
 
   const outputs: JobOutput[] = [];

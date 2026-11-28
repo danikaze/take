@@ -49,7 +49,7 @@ export type PanelSubtitleProps = {
   canExport?: boolean;
   canSave?: boolean;
   /** Called by the "Export…" button. */
-  onExport?: () => void;
+  onExport?: (start: boolean) => void;
   /** Called by the "Save" button (stages the edits as a pending job). */
   onSaveAsStream?: () => void;
 };
@@ -158,7 +158,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
               <Button
                 size="sm"
                 disabled={!canExport || !onExport}
-                onClick={onExport}
+                onClick={(event) => onExport?.(event.ctrlKey)}
               >
                 Export…
               </Button>

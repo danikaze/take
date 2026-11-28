@@ -26,6 +26,7 @@ import {
   timelineWindowDurationAtom,
 } from './private/subtitle-editing-atoms';
 import {
+  extractStream,
   loadedMediaAtom,
   overlaySubtitleIndexAtom,
   playbackClockAtom,
@@ -200,7 +201,8 @@ const canSaveCuesAtom = atom((get) => {
 const exportableSubtitleAtom = atom((get) => {
   const stream = get(editedStreamAtom);
   return stream &&
-    !get(viewingExternalSubtitleAtom) &&
+    (!get(viewingExternalSubtitleAtom) ||
+      get(editedStagedSubtitleAtom)?.generated) &&
     subtitleCodecKind(stream.codec) === 'text'
     ? stream
     : undefined;
@@ -343,18 +345,9 @@ export function saveCuesAsStream(): void {
 }
 
 /** Stages exporting the edited stream to its own file (pending job). */
-export function exportCues(): void {
-  const media = store.get(loadedMediaAtom);
+export function exportCues(start = false): void {
   const stream = store.get(exportableSubtitleAtom);
-  if (!media || !stream) return;
-  stageJob('extract-stream', { source: media.file, stream }).catch(
-    (error: unknown) => {
-      log.error(
-        `Could not stage exporting stream #${stream.index} of ${media.file.path}:`,
-        error
-      );
-    }
-  );
+  if (stream) extractStream(stream.index, start);
 }
 
 /**
@@ -418,7 +411,7 @@ export type SubtitleEditing = {
   /** The "Save" button: stages the edits (see {@link saveCuesAsStream}). */
   saveAsStream: () => void;
   /** Stages an export of the edited stream (see {@link exportCues}). */
-  exportCues: () => void;
+  exportCues: (start?: boolean) => void;
   canSave: boolean;
   canExport: boolean;
 };

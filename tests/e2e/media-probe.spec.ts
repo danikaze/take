@@ -153,6 +153,16 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(extractSelected).toBeEnabled();
   await expect(firstCue).toBeVisible();
   await expect(secondCue).toBeVisible();
+  await expect(firstCue).toHaveClass(/\bbg-accent-soft\b/);
+  await expect(secondCue).toHaveClass(/\bbg-secondary-track-soft\b/);
+  const secondaryRow = streamRow(window, 4);
+  const secondaryBackground = await secondCue.evaluate((node) => {
+    const browser = globalThis as unknown as {
+      getComputedStyle: (element: unknown) => { backgroundColor: string };
+    };
+    return browser.getComputedStyle(node).backgroundColor;
+  });
+  await expect(secondaryRow).toHaveCSS('background-color', secondaryBackground);
   const firstBlock = (await firstCue.boundingBox())!;
   const secondBlock = (await secondCue.boundingBox())!;
   expect(secondBlock.y - (firstBlock.y + firstBlock.height)).toBe(4);
@@ -161,6 +171,7 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await secondCue.click();
   const cueText = subtitles.locator('textarea');
   await expect(cueText).toHaveValue('ここはどこだ？');
+  await expect(secondCue).toHaveClass(/\bbg-secondary-track(?:\s|$)/);
   await expect(subtitles.getByText('Where are we?')).toHaveCount(0);
   await cueText.fill('Edited lower cue');
   await expect(
@@ -170,7 +181,7 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await window.mouse.click(secondBlock.x, secondBlock.y - 2);
   await expect(cueText).toHaveCount(0);
   await expect(subtitles.getByText('ここはどこだ？')).toBeVisible();
-  await expect(secondCue).not.toHaveClass(/\bbg-accent(?:\s|$)/);
+  await expect(secondCue).not.toHaveClass(/\bbg-secondary-track(?:\s|$)/);
   await firstCue.click();
   await expect(cueText).toHaveValue('Where are we?');
   await expect(secondCue).toBeVisible();
@@ -220,6 +231,8 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await nav.getByRole('button', { name: 'Workspace' }).click();
   await streamRow(window, 3).click({ modifiers: ['Control'] });
   await expect(firstCue).toHaveCount(0);
+  await expect(secondaryRow).not.toHaveClass(/\bbg-secondary-track-soft\b/);
+  await expect(secondCue).toHaveClass(/\bbg-accent(?:-soft)?(?:\s|$)/);
   await expect(
     timeline.getByText('[sign: EXIT]', { exact: true })
   ).toBeVisible();

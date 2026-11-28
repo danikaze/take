@@ -60,6 +60,7 @@ function editedArgs(output: EditedOutput, plan: RunPlan): string[] {
       }
     });
   }
+  if (output.preserveCueTimes) args.push('-avoid_negative_ts', 'disabled');
   args.push(output.path);
   return args;
 }
@@ -71,6 +72,8 @@ function outputArgs(output: RunOutput, plan: RunPlan): string[] {
       return extractArgs(output);
     case 'edited':
       return editedArgs(output, plan);
+    case 'subtitle-file':
+      return [];
     default:
       return output satisfies never;
   }
@@ -96,11 +99,13 @@ function outputArgs(output: RunOutput, plan: RunPlan): string[] {
  * ```
  */
 export function buildRunArgs(plan: RunPlan): string[] {
+  const outputs = plan.outputs.flatMap((output) => outputArgs(output, plan));
+  if (outputs.length === 0) return [];
   return [
     plan.overwrite ? '-y' : '-n',
     '-i',
     plan.source.path,
     ...plan.inputs.flatMap((input) => ['-i', input.path]),
-    ...plan.outputs.flatMap((output) => outputArgs(output, plan)),
+    ...outputs,
   ];
 }

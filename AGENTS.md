@@ -22,10 +22,9 @@ Initial feature scope:
 - Add or remove streams (e.g. extra subtitle tracks).
 - Extract streams into separate files (e.g. `ffmpeg -map`).
 
-The design must keep **actions pluggable**: future actions include merging two subtitle
-sources into one bilingual track (both languages visible at once, plain-text stacking per
-cue like subtitletools.com's merge — SRT output is fine, no ASS positioning needed), and
-subtitle synchronization (global delay, per-line time/duration edits).
+The design must keep **actions pluggable**. Subtitle merging (6.4) interleaves
+independently timed SRT cues in one track. Future actions include subtitle
+synchronization (global delay, per-line time and duration edits).
 
 ## Roadmap / current status
 
@@ -73,12 +72,17 @@ subtitle synchronization (global delay, per-line time/duration edits).
      in click order, including staged tracks. The first two selected text
      subtitles are shown in the Timeline. With two displayed,
      the Timeline cue area has equal upper and lower lanes on the same time
-     axis with a 4px gap. Both embedded tracks support moving and resizing
+     axis with a 4px gap. The second track uses blue cue bars and a matching
+     blue Streams selection. Both embedded tracks support moving and resizing
      cues from the Timeline. The Subtitles panel starts on the first track
      and follows the selected Timeline cue to its track without reordering
      the lanes. Clicking the Timeline background clears the cue selection
      while keeping that track open. A selected cue appears above overlapping
-     cues in its lane. Ctrl-clicking the first stream row again
+     cues in its lane. Within each track, overlapping cues occupy equal
+     rows with the same 4px gap used between tracks, so an overlap between
+     two cues puts one in each half of the track. Larger overlap groups use
+     more rows. Isolated cues fill their
+     track height. Ctrl-clicking the first stream row again
      promotes the second. With two or more selected streams the Streams
      header offers bulk extraction, staging one job per selected stream
      when all are embedded streams that support extraction. Ctrl-clicking
@@ -1758,6 +1762,19 @@ found` rows) and drives `setPaths` with paths that are missing/not
      and a red info icon naming the first
      stream in its tooltip. Empty or unreadable cue lists cannot match. Staged
      files are read on addition and the cue viewer shares those results.
+   - 6.4 ✅ **Merge selected subtitles.** The Streams header shows Merge when
+     two or more selected rows are all subtitles. The staged add-stream job
+     carries an in-memory cue snapshot from readable text tracks, including
+     current embedded cue edits. Cues retain their text and independent times,
+     sorted by start time with ties in selection order. Merged tracks use the
+     language tag `mul` and a title joining the source language names with
+     `+` in selection order. The staged track can
+     be exported through its own extract job without applying the addition.
+     Ctrl+click starts either action in the serial queue. Generated inputs are
+     materialized during execution under `<temp>/take-media-tool/generated-subtitles/`
+     and removed after the run. MP4, MOV, M4V and WebM sources use a Matroska
+     edited copy for merges so the output can retain overlapping SRT cues.
+
 7. ✅ **Application log (DECIDED 2026-09-25, REVISED and landed 2026-10-05
    by owner spec — supersedes the three-commit plan: no category, no
    ffmpeg bridge, transports with their own levels, a Logs screen that
@@ -2942,18 +2959,3 @@ folder, Open in editor).
     default sort column + direction (`'asc' | 'desc'`), and more as needed.
   - Generic components can't use `FC` — follow the generic-arrow exception in
     CODING_STANDARDS (like `Select<T>`).
-- **Overlap warnings must become context-aware with the merge-subtitles action.**
-  `CueTable`'s `warnOverlaps` is deliberately parent-controlled: for normal tracks,
-  overlaps are accidents (global "Warn on overlapping cues" setting, default on).
-  Reminder of the merge semantics: "bilingual" means ONE output track whose cues STACK
-  both languages' text (subtitletools-style), so both are visible at once regardless of
-  the player's multi-track support — the merged RESULT is therefore a normal track
-  where overlaps are accidents again and the standard warning applies. The systematic,
-  EXPECTED overlaps happen in the merge-EDITING view, where the two source tracks' cues
-  are listed together (interleaved by time) for pairing/reconciling — there, nearly
-  every adjacent row pair overlaps and the naive previous-row check would tint the
-  whole table. For that view: (a) add a per-panel toggle (icon/flag in
-  `panel-subtitle`'s header, seeded by the global setting, overridable per session),
-  and (b) make detection per-source — `SubtitleCue` grows a source/track field then,
-  and a cue only warns against the previous cue of the SAME source. The component API
-  stays as-is; only the caller's policy and the cue data evolve.

@@ -1,5 +1,9 @@
 import { isFileDescriptor, isStreamDescriptor } from '@shared/media';
-import type { FileDescriptor, StreamDescriptor } from '@shared/media';
+import type {
+  FileDescriptor,
+  StreamDescriptor,
+  SubtitleCue,
+} from '@shared/media';
 import type { Bytes, Milliseconds, Seconds } from '@shared/types';
 import { isOneOf } from '@shared/utils/one-of';
 
@@ -13,6 +17,9 @@ import { isOneOf } from '@shared/utils/one-of';
  * Pending structural jobs double as the workspace's staged stream changes
  * (see "State management" in AGENTS.md). Design: roadmap 5.4, 5.7 and 5.12.
  */
+
+/** ISO 639-2 tag for merged subtitle tracks. */
+export const MERGED_SUBTITLE_LANGUAGE = 'mul';
 
 /** Lifecycle state of a job (matches the `Tag` status variants). */
 export type JobStatus = 'pending' | 'queued' | 'running' | 'done' | 'failed';
@@ -44,6 +51,8 @@ export type JobInputs = {
     source: FileDescriptor;
     /** The stream being extracted (`index` is ffmpeg's `-map 0:<index>`). */
     stream: StreamDescriptor;
+    /** In-memory subtitle content for an independent export of a staged merge. */
+    cues?: readonly SubtitleCue[];
     /** Path of the produced file (e.g. `…/sample.eng.srt`). */
     outputPath: string;
   };
@@ -53,6 +62,10 @@ export type JobInputs = {
     source: FileDescriptor;
     /** The external file being added (subtitle or audio). */
     file: FileDescriptor;
+    /** Display title for a generated subtitle track. */
+    subtitleTitle?: string;
+    /** In-memory subtitle content, when the added stream was generated. */
+    cues?: readonly SubtitleCue[];
     /** Path of the produced file — the source's edited copy, never the source. */
     outputPath: string;
   };
@@ -295,6 +308,27 @@ export const JOB_TYPES = [
  */
 export const isJobType = isOneOf(JOB_TYPES);
 
+/** Validates a generated subtitle snapshot crossing IPC. */
+function isSubtitleSnapshot(value: unknown): value is readonly SubtitleCue[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((cue: unknown) => {
+      if (typeof cue !== 'object' || cue === null) return false;
+      const { start, end, text } = cue as Record<string, unknown>;
+      return (
+        typeof start === 'number' &&
+        Number.isSafeInteger(start) &&
+        start >= 0 &&
+        typeof end === 'number' &&
+        Number.isSafeInteger(end) &&
+        end > start &&
+        typeof text === 'string'
+      );
+    })
+  );
+}
+
 /**
  * Whether an untrusted value is a usable {@link JobSpecs} entry for `type`:
  * a `source` file descriptor plus the type's own field (`stream` or
@@ -314,9 +348,25 @@ export function isJobSpec<T extends JobType>(
   if (!isFileDescriptor(candidate.source)) return false;
   switch (type as JobType) {
     case 'extract-stream':
+      return (
+        isStreamDescriptor(candidate.stream) &&
+        (candidate.cues === undefined ||
+          (candidate.stream.type === 'subtitle' &&
+            isSubtitleSnapshot(candidate.cues)))
+      );
     case 'remove-stream':
       return isStreamDescriptor(candidate.stream);
     case 'add-stream':
-      return isFileDescriptor(candidate.file);
+      return (
+        isFileDescriptor(candidate.file) &&
+        (candidate.subtitleTitle === undefined ||
+          (candidate.cues !== undefined &&
+            typeof candidate.subtitleTitle === 'string' &&
+            candidate.subtitleTitle.trim().length > 0 &&
+            !candidate.subtitleTitle.includes('\0'))) &&
+        (candidate.cues === undefined ||
+          (candidate.file.container === 'srt' &&
+            isSubtitleSnapshot(candidate.cues)))
+      );
   }
 }

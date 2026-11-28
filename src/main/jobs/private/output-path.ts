@@ -27,6 +27,13 @@ function extractExtension(stream: StreamDescriptor): string {
   }
 }
 
+/** Whether a Matroska copy is needed to store merged SRT cues as timed. */
+export function needsMatroskaForMerge(source: FileDescriptor): boolean {
+  return ['mp4', 'm4v', 'mov', 'webm'].includes(
+    fileExtension(source.name).toLowerCase()
+  );
+}
+
 /**
  * Output of a source's structural run — `<stem>.edited.<ext>` beside the
  * source. ONE per source: every structural job on it shares this path.
@@ -34,8 +41,15 @@ function extractExtension(stream: StreamDescriptor): string {
  * @param source - The file being edited.
  * @returns The edited copy's path.
  */
-export function editedOutputPath(source: FileDescriptor): string {
-  const name = `${fileStem(source.name)}.edited.${fileExtension(source.name)}`;
+export function editedOutputPath(
+  source: FileDescriptor,
+  withMerge = false
+): string {
+  const extension =
+    withMerge && needsMatroskaForMerge(source)
+      ? 'mkv'
+      : fileExtension(source.name);
+  const name = `${fileStem(source.name)}.edited.${extension}`;
   return siblingFilePath(source.path, name);
 }
 
@@ -62,8 +76,15 @@ export function extractOutputPath(
 const OUTPUT_PATH_DERIVERS: {
   readonly [T in JobType]: (spec: JobSpecs[T]) => string;
 } = {
-  'extract-stream': (spec) => extractOutputPath(spec.source, spec.stream),
-  'add-stream': (spec) => editedOutputPath(spec.source),
+  'extract-stream': (spec) =>
+    spec.cues
+      ? siblingFilePath(
+          spec.source.path,
+          `${fileStem(spec.source.name)}.merged.srt`
+        )
+      : extractOutputPath(spec.source, spec.stream),
+  'add-stream': (spec) =>
+    editedOutputPath(spec.source, spec.cues !== undefined),
   'remove-stream': (spec) => editedOutputPath(spec.source),
 };
 

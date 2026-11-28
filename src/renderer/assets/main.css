@@ -20,6 +20,8 @@
    */
   --color-accent: #689f38;
   --color-accent-soft: #dcedc8;
+  --color-secondary-track: #2563b8;
+  --color-secondary-track-soft: #dbeafe;
   --color-danger: #dc2626;
   --color-danger-soft: #fee2e2;
   --color-ok: #16a34a;
@@ -49,6 +51,8 @@
   --color-ink-soft: #9a9aa4;
   --color-accent: #7cb342;
   --color-accent-soft: #2f4a1e;
+  --color-secondary-track: #356dc1;
+  --color-secondary-track-soft: #203b61;
   --color-danger: #f87171;
   --color-danger-soft: #451a1a;
   --color-ok: #4ade80;

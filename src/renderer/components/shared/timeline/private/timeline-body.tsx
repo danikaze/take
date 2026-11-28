@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FC, PointerEvent } from 'react';
 
 import { SubtitleText } from '@renderer/components/ui/subtitle-text';
@@ -130,6 +130,45 @@ function tickStep(windowDuration: Milliseconds): Milliseconds {
   return steps.find((step) => windowDuration / step <= 8) ?? 120_000;
 }
 
+/** Gap between subtitle tracks and between overlapping cue rows. */
+const CUE_LANE_GAP = 4;
+
+/** Vertical placement within a subtitle track, indexed by original cue order. */
+type CueRow = {
+  row: number;
+  group: { count: number };
+};
+
+/**
+ * Packs each group of overlapping cues into rows. Time-adjacent cues can
+ * reuse a row, and isolated cues get the full height of their track.
+ */
+function packCueRows(cues: readonly SubtitleCue[]): CueRow[] {
+  const ordered = cues
+    .map(({ start, end }, index) => ({ start, end, index }))
+    .sort((a, b) => a.start - b.start);
+  const placement: CueRow[] = [];
+  let rowEnds: Milliseconds[] = [];
+  let group = { count: 0 };
+  let groupEnd = -Infinity;
+
+  for (const { start, end, index } of ordered) {
+    if (start >= groupEnd) {
+      rowEnds = [];
+      group = { count: 0 };
+      groupEnd = end;
+    }
+    const available = rowEnds.findIndex((rowEnd) => rowEnd <= start);
+    const row = available === -1 ? rowEnds.length : available;
+    rowEnds[row] = end;
+    group.count = rowEnds.length;
+    groupEnd = Math.max(groupEnd, end);
+    // All cues in the group share its final row count.
+    placement[index] = { row, group };
+  }
+  return placement;
+}
+
 /** One cue-block drag in flight (a ref — the dragged cue renders via props). */
 type CueDrag = {
   /** The originating lane's handlers. */
@@ -184,6 +223,11 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   onSeek,
 }) => {
   const playhead = usePlaybackPosition(clock, duration);
+  const primaryRows = useMemo(() => packCueRows(cues), [cues]);
+  const secondaryRows = useMemo(
+    () => (secondaryCues ? packCueRows(secondaryCues) : []),
+    [secondaryCues]
+  );
   const stripRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<CueDrag | undefined>(undefined);
   const suppressClickRef = useRef(false);
@@ -432,7 +476,10 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
       {/* cue blocks — click selects; with `onChangeCue`, dragging the body
           moves the cue along time (duration preserved) and dragging an
           edge handle moves just that bound */}
-      <div className={clsx(LAYOUT_CLASSES[layout].lane, 'flex flex-col gap-1')}>
+      <div
+        className={clsx(LAYOUT_CLASSES[layout].lane, 'flex flex-col')}
+        style={{ gap: CUE_LANE_GAP }}
+      >
         {(secondaryCues ? [cues, secondaryCues] : [cues]).map(
           (lane, laneIndex) => (
             <div
@@ -440,6 +487,11 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
               className="relative min-h-0 flex-1 basis-0 overflow-hidden"
             >
               {lane.map((cue, index) => {
+                const placement = (
+                  laneIndex === 0 ? primaryRows : secondaryRows
+                )[index];
+                if (!placement) return null;
+                const { row, group } = placement;
                 const changeCue =
                   laneIndex === 0 ? onChangeCue : onChangeSecondaryCue;
                 const selectCue =
@@ -451,19 +503,31 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
                 if (right < 0 || left > 1) {
                   return null;
                 }
+                const top = row / group.count;
+                const bottom = (group.count - row - 1) / group.count;
                 const style = {
+                  top: `calc(${top * 100}% + ${top * CUE_LANE_GAP}px)`,
+                  bottom: `calc(${bottom * 100}% + ${bottom * CUE_LANE_GAP}px)`,
                   left: `${Math.max(0, left) * 100}%`,
                   width: `${(Math.min(1, right) - Math.max(0, left)) * 100}%`,
                 };
                 const blockClass = clsx(
-                  'absolute inset-y-0 flex items-start overflow-hidden text-left',
+                  'absolute flex items-start overflow-hidden text-left',
                   'rounded border whitespace-pre-line',
-                  'px-2 py-1 text-xs'
+                  'px-2 text-xs',
+                  group.count > 1 ? 'leading-tight' : 'py-1'
                 );
-                const unselectedClass = clsx(
-                  'border-accent text-ink',
-                  layout === 'overlay' ? 'bg-accent-soft/80' : 'bg-accent-soft'
-                );
+                const secondary = laneIndex === 1;
+                const borderColor = secondary
+                  ? 'border-secondary-track'
+                  : 'border-accent';
+                const unselectedBackground = secondary
+                  ? layout === 'overlay'
+                    ? 'bg-secondary-track-soft/80'
+                    : 'bg-secondary-track-soft'
+                  : layout === 'overlay'
+                    ? 'bg-accent-soft/80'
+                    : 'bg-accent-soft';
                 return (
                   <button
                     key={index}
@@ -485,10 +549,17 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
                     style={style}
                     className={clsx(
                       blockClass,
+                      borderColor,
                       changeCue && 'cursor-grab',
                       index === selected
-                        ? 'z-10 border-accent bg-accent text-white'
-                        : clsx(unselectedClass, 'hover:brightness-105')
+                        ? clsx(
+                            'z-10 text-white',
+                            secondary ? 'bg-secondary-track' : 'bg-accent'
+                          )
+                        : clsx(
+                            unselectedBackground,
+                            'text-ink hover:brightness-105'
+                          )
                     )}
                   >
                     {/* min-w-0 lets the flex item shrink so long text WRAPS
@@ -499,11 +570,21 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
                       <>
                         <span
                           data-drag-mode="start"
-                          className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize border-r border-accent/60 hover:bg-ink/15"
+                          className={clsx(
+                            'absolute inset-y-0 left-0 w-1.5 cursor-ew-resize border-r hover:bg-ink/15',
+                            secondary
+                              ? 'border-secondary-track/60'
+                              : 'border-accent/60'
+                          )}
                         />
                         <span
                           data-drag-mode="end"
-                          className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize border-l border-accent/60 hover:bg-ink/15"
+                          className={clsx(
+                            'absolute inset-y-0 right-0 w-1.5 cursor-ew-resize border-l hover:bg-ink/15',
+                            secondary
+                              ? 'border-secondary-track/60'
+                              : 'border-accent/60'
+                          )}
                         />
                       </>
                     )}

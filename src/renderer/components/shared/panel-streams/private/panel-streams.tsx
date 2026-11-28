@@ -9,6 +9,7 @@ import {
   AddIcon,
   AudioStreamIcon,
   ExtractIcon,
+  MergeIcon,
   SubtitleStreamIcon,
   VideoStreamIcon,
 } from '@renderer/components/ui/icons';
@@ -56,10 +57,16 @@ export type PanelStreamsProps = {
   onSetUpFfmpeg?: () => void;
   /** Indices of the selected streams (highlighted rows). */
   selectedIndices?: readonly number[];
+  /** Selected subtitle row that matches the Timeline’s second track. */
+  secondarySubtitleIndex?: number;
   /** Enables bulk extraction when every selected stream can be extracted. */
   canExtractSelectedStreams?: boolean;
   /** Stages one extraction per selected stream. */
   onExtractSelectedStreams?: (start: boolean) => void;
+  /** Enables merging when the selected subtitles have usable cues. */
+  canMergeSelectedSubtitles?: boolean;
+  /** Stages one merged subtitle from the selection. */
+  onMergeSelectedSubtitles?: (start: boolean) => void;
   /** Active type filter. Defaults to `all`. */
   filter?: StreamFilter;
   /** Called when a filter is selected. */
@@ -157,8 +164,11 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
   probeError,
   onSetUpFfmpeg,
   selectedIndices = [],
+  secondarySubtitleIndex,
   canExtractSelectedStreams,
   onExtractSelectedStreams,
+  canMergeSelectedSubtitles,
+  onMergeSelectedSubtitles,
   filter = 'all',
   onFilterChange,
   onAddStream,
@@ -170,6 +180,14 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
   const visible = items.filter(
     ({ stream }) => filter === 'all' || stream.type === filter
   );
+
+  const showMerge =
+    selectedIndices.length >= 2 &&
+    selectedIndices.every((index) =>
+      items.some(
+        ({ stream }) => stream.index === index && stream.type === 'subtitle'
+      )
+    );
 
   return (
     <Card
@@ -195,7 +213,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
                     Ctrl+click to start instead of queue the job
                   </>
                 ) : (
-                  'Select only embedded streams that support extraction'
+                  'Select streams that support extraction'
                 )
               }
               align="end"
@@ -208,6 +226,32 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
                 onClick={(event) => onExtractSelectedStreams(event.ctrlKey)}
               >
                 <ExtractIcon size={13} />
+              </Button>
+            </Tooltip>
+          )}
+          {showMerge && onMergeSelectedSubtitles && (
+            <Tooltip
+              content={
+                canMergeSelectedSubtitles ? (
+                  <>
+                    Merge selected subtitles into a new track
+                    <br />
+                    Ctrl+click to start instead of queue the job
+                  </>
+                ) : (
+                  'Merge requires readable text subtitle tracks with cues'
+                )
+              }
+              align="end"
+            >
+              <Button
+                size="sm"
+                square
+                disabled={!canMergeSelectedSubtitles}
+                ariaLabel="Merge selected subtitles"
+                onClick={(event) => onMergeSelectedSubtitles(event.ctrlKey)}
+              >
+                <MergeIcon size={13} />
               </Button>
             </Tooltip>
           )}
@@ -239,6 +283,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
               stream={stream}
               staged={staged}
               selected={selectedIndices.includes(stream.index)}
+              secondaryTrack={stream.index === secondarySubtitleIndex}
               onSelect={(event) =>
                 onSelectStream?.(stream.index, event.ctrlKey)
               }

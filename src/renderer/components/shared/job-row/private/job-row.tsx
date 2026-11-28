@@ -40,7 +40,7 @@ function jobTitle(job: Job): string {
     case 'extract-stream':
       return `Extract stream #${job.input.stream.index} → ${output}`;
     case 'add-stream':
-      return `Add ${job.input.file.name} → ${output}`;
+      return `Add ${job.input.subtitleTitle ?? job.input.file.name} → ${output}`;
     case 'remove-stream':
       return `Remove stream #${job.input.stream.index} → ${output}`;
   }
