@@ -1,6 +1,6 @@
 import { Button as HeadlessButton } from '@headlessui/react';
 import { clsx } from 'clsx';
-import type { FC, ReactNode } from 'react';
+import type { FC, MouseEventHandler, ReactNode } from 'react';
 
 /** Visual style of a {@link Button}. */
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
@@ -37,7 +37,7 @@ export type ButtonProps = {
   /** Extra classes merged after the built-in ones. */
   className?: string;
   /** Click handler. */
-  onClick?: () => void;
+  onClick?: MouseEventHandler<HTMLButtonElement>;
   /** Button content (text, icons, or both). */
   children: ReactNode;
 };

@@ -145,11 +145,12 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(firstCue).toHaveCount(0);
   await expect(subtitles.getByText('ここはどこだ？')).toBeVisible();
   await streamRow(window, 3).click();
-  await streamRow(window, 4).click({ modifiers: ['Control'] });
   const extractSelected = panel.getByRole('button', {
     name: 'Extract selected streams',
   });
   await expect(extractSelected).toHaveCount(0);
+  await streamRow(window, 4).click({ modifiers: ['Control'] });
+  await expect(extractSelected).toBeEnabled();
   await expect(firstCue).toBeVisible();
   await expect(secondCue).toBeVisible();
   const firstBlock = (await firstCue.boundingBox())!;

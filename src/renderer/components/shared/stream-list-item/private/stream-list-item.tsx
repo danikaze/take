@@ -98,7 +98,7 @@ export type StreamListItemProps = {
   /** Called by the row's "edit metadata" action; omitted = hidden. */
   onEdit?: () => void;
   /** Called by the row's "extract to file" action; omitted = hidden. */
-  onExtract?: () => void;
+  onExtract?: (start: boolean) => void;
   /**
    * Renders the extract action DISABLED, with this reason as its tooltip
    * (see {@link ExtractBlockedReason}). Only meaningful with `onExtract`.
@@ -221,9 +221,15 @@ export const StreamListItem: FC<StreamListItemProps> = ({
           {onExtract && (
             <Tooltip
               content={
-                extractBlocked
-                  ? EXTRACT_BLOCKED_COPY[extractBlocked]
-                  : 'Extract this stream to its own file'
+                extractBlocked ? (
+                  EXTRACT_BLOCKED_COPY[extractBlocked]
+                ) : (
+                  <>
+                    Extract this stream to its own file
+                    <br />
+                    Ctrl+click to start instead of queue the job
+                  </>
+                )
               }
               align="end"
             >
@@ -231,9 +237,10 @@ export const StreamListItem: FC<StreamListItemProps> = ({
                 size="sm"
                 square
                 disabled={extractBlocked !== undefined}
-                onClick={onExtract}
+                ariaLabel="Extract to file"
+                onClick={(event) => onExtract(event.ctrlKey)}
               >
-                <ExtractIcon size={13} title="Extract to file" />
+                <ExtractIcon size={13} />
               </Button>
             </Tooltip>
           )}

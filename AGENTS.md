@@ -77,9 +77,11 @@ subtitle synchronization (global delay, per-line time/duration edits).
      the lanes. Clicking the Timeline background clears the cue selection
      while keeping that track open. A selected cue appears above overlapping
      cues in its lane. Ctrl-clicking the first stream row again
-     promotes the second. With three or more selected streams the Streams
+     promotes the second. With two or more selected streams the Streams
      header offers bulk extraction, staging one job per selected stream
-     when all are embedded streams that support extraction. Extract jobs
+     when all are embedded streams that support extraction. Ctrl-clicking
+     either Extract button starts the jobs from that click through the
+     normal serial queue, leaving other pending jobs untouched. Extract jobs
      get numbered output names when their defaults are reserved by active jobs.
      The timeline's
      waveform strip draws REAL peaks since 5.6's third slice (2026-09-26;

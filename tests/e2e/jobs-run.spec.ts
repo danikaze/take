@@ -51,6 +51,69 @@ async function copyAsset(fileName: string): Promise<string> {
   return target;
 }
 
+test('Ctrl-click starts only the jobs from the single or bulk extract action', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 1280, height: 800 });
+    test.skip(
+      !isFfmpegReady(await readFfmpegStatus(window)),
+      'no ffmpeg/ffprobe install detected on this machine'
+    );
+    const source = await copyAsset('sample-multitrack.mkv');
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      source
+    );
+
+    const video = streamRow(window, 0);
+    await video.click();
+    await video.getByRole('button', { name: 'Stage removal' }).click();
+    await expect(window.getByText('1 job pending')).toBeVisible();
+
+    const englishSubtitles = streamRow(window, 3);
+    await englishSubtitles.click();
+    const extract = englishSubtitles.getByRole('button', {
+      name: 'Extract to file',
+    });
+    await extract.hover();
+    await expect(window.getByRole('tooltip')).toContainText(
+      'Ctrl+click to start instead of queue the job'
+    );
+    await expect(extract.locator('[title], svg title')).toHaveCount(0);
+    await extract.click({ modifiers: ['Control'] });
+
+    const nav = window.getByRole('navigation', { name: 'Screens' });
+    await nav.getByRole('button', { name: 'Jobs' }).click();
+    const removal = runCard(window, 'Remove stream #0');
+    await expect(
+      runCard(window, 'Extract stream #3').getByText('done', { exact: true })
+    ).toBeVisible();
+    await expect(removal.getByText('pending', { exact: true })).toBeVisible();
+
+    await nav.getByRole('button', { name: 'Workspace' }).click();
+    await streamRow(window, 1).click();
+    await streamRow(window, 2).click({ modifiers: ['Control'] });
+    await window
+      .getByRole('button', { name: 'Extract selected streams' })
+      .click({ modifiers: ['Control'] });
+
+    await nav.getByRole('button', { name: 'Jobs' }).click();
+    for (const index of [1, 2]) {
+      await expect(
+        runCard(window, `Extract stream #${index}`).getByText('done', {
+          exact: true,
+        })
+      ).toBeVisible();
+    }
+    await expect(removal.getByText('pending', { exact: true })).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
 /**
  * Real jobs (roadmap 5.12): a staged extraction and a staged removal on
  * the multitrack asset run through the resolved ffmpeg — needs one on the

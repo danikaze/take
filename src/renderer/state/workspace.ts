@@ -50,7 +50,7 @@ import { fileBaseName, fileExtension } from '@shared/utils/file-path';
 import { addedStreamType } from '@shared/utils/stream-file';
 
 import { readAppInfo } from './app-info';
-import { discardJob, jobsAtom, stageJob } from './jobs';
+import { discardJob, jobsAtom, runOnly, stageJob } from './jobs';
 import { log } from './logs';
 import {
   MOCK_CUES_BY_STREAM,
@@ -1838,19 +1838,37 @@ async function stageAddition(file: FileDescriptor): Promise<void> {
  * for it too; this is defense in depth.
  *
  * @param index - The stream's container index.
+ * @param start - Whether to start the new extraction immediately.
  */
-export function extractStream(index: number): void {
+export function extractStream(index: number, start = false): void {
+  void extractStreams([index], start);
+}
+
+/** Stages the whole selection before starting any of its jobs. */
+async function extractStreams(
+  indices: readonly number[],
+  start: boolean
+): Promise<void> {
   const media = store.get(loadedMediaAtom);
-  const stream = media?.streams.find((entry) => entry.index === index);
-  if (!media || !isExtractableStream(stream)) return;
-  stageJob('extract-stream', { source: media.file, stream }).catch(
-    (error: unknown) => {
-      log.error(
-        `Could not stage extracting stream #${index} of ${media.file.path}:`,
-        error
+  if (!media) return;
+  const jobs = await Promise.all(
+    indices.map((index) => {
+      const stream = media.streams.find((entry) => entry.index === index);
+      if (!isExtractableStream(stream)) return undefined;
+      return stageJob('extract-stream', { source: media.file, stream }).catch(
+        (error: unknown) => {
+          log.error(
+            `Could not stage extracting stream #${index} of ${media.file.path}:`,
+            error
+          );
+        }
       );
-    }
+    })
   );
+  if (!start) return;
+  for (const job of jobs) {
+    if (job) runOnly(job.id);
+  }
 }
 
 /** Only embedded, writable streams supported by the extract action. */
@@ -1868,7 +1886,7 @@ const canExtractSelectedStreamsAtom = atom((get) => {
   const indices = get(selectedStreamIndicesAtom);
   const streams = get(embeddedStreamsAtom);
   return (
-    indices.length > 2 &&
+    indices.length >= 2 &&
     indices.every((index) =>
       isExtractableStream(streams?.find((stream) => stream.index === index))
     )
@@ -1876,10 +1894,9 @@ const canExtractSelectedStreamsAtom = atom((get) => {
 });
 
 /** Stages one extraction per selected stream using the row action's rules. */
-function extractSelectedStreams(): void {
+function extractSelectedStreams(start = false): void {
   if (!store.get(canExtractSelectedStreamsAtom)) return;
-  for (const index of store.get(selectedStreamIndicesAtom))
-    extractStream(index);
+  void extractStreams(store.get(selectedStreamIndicesAtom), start);
 }
 
 /**
@@ -2108,7 +2125,7 @@ export type StreamsPanelState = {
   /** Whether the entire selection can be extracted in bulk. */
   canExtractSelectedStreams: boolean;
   /** Stages one extraction job per selected stream. */
-  extractSelectedStreams: () => void;
+  extractSelectedStreams: (start?: boolean) => void;
   /** Selects a row (see {@link selectStream}). */
   selectStream: (index: number, additive?: boolean) => void;
   /** Stages adding an external file (see {@link stageAddStream}). */
@@ -2116,7 +2133,7 @@ export type StreamsPanelState = {
   /** Stages/un-stages a removal (see {@link stageRemoveStream}). */
   stageRemoveStream: (index: number) => void;
   /** Stages an extraction (see {@link extractStream}). */
-  extractStream: (index: number) => void;
+  extractStream: (index: number, start?: boolean) => void;
   /** Whether unapplied stream changes exist (gates close/load confirms). */
   hasStagedChanges: boolean;
 };

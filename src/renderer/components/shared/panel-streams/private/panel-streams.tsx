@@ -59,7 +59,7 @@ export type PanelStreamsProps = {
   /** Enables bulk extraction when every selected stream can be extracted. */
   canExtractSelectedStreams?: boolean;
   /** Stages one extraction per selected stream. */
-  onExtractSelectedStreams?: () => void;
+  onExtractSelectedStreams?: (start: boolean) => void;
   /** Active type filter. Defaults to `all`. */
   filter?: StreamFilter;
   /** Called when a filter is selected. */
@@ -71,7 +71,7 @@ export type PanelStreamsProps = {
   /** Called with the stream index by a row's "edit metadata" action; omitted = the action is hidden on every row. */
   onEditStream?: (index: number) => void;
   /** Called with the stream index by a row's "extract to file" action; omitted = hidden. */
-  onExtractStream?: (index: number) => void;
+  onExtractStream?: (index: number, start: boolean) => void;
   /** Called with the stream index by a row's "stage removal" action; omitted = hidden. */
   onRemoveStream?: (index: number) => void;
 };
@@ -185,12 +185,18 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
             size="sm"
             compact
           />
-          {selectedIndices.length > 2 && onExtractSelectedStreams && (
+          {selectedIndices.length >= 2 && onExtractSelectedStreams && (
             <Tooltip
               content={
-                canExtractSelectedStreams
-                  ? 'Extract every selected stream to its own file'
-                  : 'Select only embedded streams that support extraction'
+                canExtractSelectedStreams ? (
+                  <>
+                    Extract every selected stream to its own file
+                    <br />
+                    Ctrl+click to start instead of queue the job
+                  </>
+                ) : (
+                  'Select only embedded streams that support extraction'
+                )
               }
               align="end"
             >
@@ -198,9 +204,10 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
                 size="sm"
                 square
                 disabled={!canExtractSelectedStreams}
-                onClick={onExtractSelectedStreams}
+                ariaLabel="Extract selected streams"
+                onClick={(event) => onExtractSelectedStreams(event.ctrlKey)}
               >
-                <ExtractIcon size={13} title="Extract selected streams" />
+                <ExtractIcon size={13} />
               </Button>
             </Tooltip>
           )}
@@ -240,7 +247,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
               }
               onExtract={
                 onExtractStream
-                  ? () => onExtractStream(stream.index)
+                  ? (start) => onExtractStream(stream.index, start)
                   : undefined
               }
               extractBlocked={extractBlocked}
