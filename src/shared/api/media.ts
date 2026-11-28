@@ -176,6 +176,8 @@ export type MediaApiNamespace = {
    * every outstanding query about it (a running probe) is aborted.
    */
   close(): Promise<void>;
+  /** Opens the current media file's containing folder in the OS file manager. */
+  showFolder(): Promise<void>;
   /**
    * Describes the OPEN file with ffprobe — container, duration, and every
    * stream with its typed details (roadmap 5.6). A query, not a job: the
@@ -251,6 +253,7 @@ export type MediaApiNamespace = {
 export const MEDIA_METHOD_NAMES = [
   'open',
   'close',
+  'showFolder',
   'probe',
   'readSubtitles',
   'readStagedSubtitles',

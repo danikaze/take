@@ -22,6 +22,7 @@ export { ExtractIcon } from './private/extract-icon';
 export { MergeIcon } from './private/merge-icon';
 export { EditIcon } from './private/edit-icon';
 export { CloseIcon } from './private/close-icon';
+export { CopyIcon } from './private/copy-icon';
 export { PlayIcon } from './private/play-icon';
 export { PauseIcon } from './private/pause-icon';
 export { PreviousFrameIcon } from './private/previous-frame-icon';

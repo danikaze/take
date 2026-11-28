@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
 import { Button } from '@renderer/components/ui/button';
@@ -8,12 +9,14 @@ import { FileInfo } from '@renderer/components/ui/file-info';
 import {
   CancelJobIcon,
   CloseIcon,
+  CopyIcon,
   RetryIcon,
   RunJobIcon,
 } from '@renderer/components/ui/icons';
 import { ProgressBar } from '@renderer/components/ui/progress-bar';
 import { Tag } from '@renderer/components/ui/tag';
 import type { TagVariant } from '@renderer/components/ui/tag';
+import { Tooltip } from '@renderer/components/ui/tooltip';
 import type { Run, RunStatus } from '@shared/jobs';
 import { formatJobDuration } from '@shared/utils/format';
 
@@ -113,11 +116,7 @@ export const RunCard: FC<RunCardProps> = ({
           )}
         </header>
         <ul className="divide-y divide-line-soft">{children}</ul>
-        {run.command && (
-          <Code block className="select-text">
-            {run.command}
-          </Code>
-        )}
+        {run.command && <RunCommand key={run.command} command={run.command} />}
         {run.status === 'running' && (
           <ProgressBar
             value={run.progress?.percent}
@@ -132,5 +131,52 @@ export const RunCard: FC<RunCardProps> = ({
         {run.log && <ExecutionLog>{run.log}</ExecutionLog>}
       </div>
     </Card>
+  );
+};
+
+/** Displays the full command and copies it verbatim to the clipboard. */
+const RunCommand: FC<{ command: string }> = ({ command }) => {
+  const [feedback, setFeedback] = useState<{ message: string }>();
+
+  useEffect(() => {
+    if (!feedback) return;
+    const timeout = window.setTimeout(() => setFeedback(undefined), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [feedback]);
+
+  /** Writes the command and reports the clipboard result. */
+  async function copyCommand(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(command);
+      setFeedback({ message: 'Command copied to the clipboard' });
+    } catch {
+      setFeedback({ message: 'Could not copy command' });
+    }
+  }
+
+  return (
+    <div className="flex items-start rounded-md border border-line-soft bg-app">
+      <Code block className="min-w-0 grow border-transparent select-text">
+        {command}
+      </Code>
+      <Tooltip
+        content={feedback?.message ?? 'Copy command'}
+        align="end"
+        className="m-0.5 shrink-0"
+      >
+        <Button
+          variant="ghost"
+          size="sm"
+          square
+          ariaLabel="Copy command"
+          onClick={() => void copyCommand()}
+        >
+          <CopyIcon size={13} />
+        </Button>
+      </Tooltip>
+      <span className="sr-only" role="status">
+        {feedback?.message}
+      </span>
+    </div>
   );
 };

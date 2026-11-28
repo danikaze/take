@@ -15,6 +15,7 @@ import {
   readStagedWaveform,
   readStagedSubtitles,
   showAddStreamDialog,
+  showMediaFolder as showMediaFolderApi,
   showOpenMediaDialog,
 } from '@renderer/api';
 import { playbackPositionAt } from '@renderer/shared/playback';
@@ -81,6 +82,13 @@ import {
   selectedCueIndexAtom,
 } from './private/subtitle-editing-atoms';
 import { readSetting, writeSetting } from './settings';
+
+/** Opens the loaded media file's folder in the system file manager. */
+export function showMediaFolder(): void {
+  showMediaFolderApi().catch((error: unknown) => {
+    log.error('Could not open the media folder:', error);
+  });
+}
 
 /**
  * Workspace state: the loaded media file (pristine — nothing ever writes

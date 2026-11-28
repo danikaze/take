@@ -2,10 +2,10 @@ import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
 import type { ReadStream } from 'node:fs';
 import { access, constants, stat } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { Readable } from 'node:stream';
 
-import { app, BrowserWindow, protocol } from 'electron';
+import { app, BrowserWindow, protocol, shell } from 'electron';
 
 import { createAudioProxies } from '@main/audio-proxies';
 import type { AudioProxies } from '@main/audio-proxies';
@@ -227,6 +227,14 @@ export const mediaHandlers: AppApi['media'] = {
       log.info(`Closed ${openPath}`);
     }
     forgetOpenFile();
+  },
+
+  async showFolder() {
+    if (openPath === undefined) return;
+    const directory = dirname(openPath);
+    const error = await shell.openPath(directory);
+    if (error)
+      log.warn(`Could not open the media folder ${directory}: ${error}`);
   },
 
   async probe(path) {

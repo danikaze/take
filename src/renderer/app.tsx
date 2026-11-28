@@ -18,6 +18,7 @@ import { useNavigation } from '@renderer/state/navigation';
 import type { ScreenName } from '@renderer/state/navigation';
 import { useThemeClass } from '@renderer/state/settings';
 import {
+  showMediaFolder,
   useLoadedMedia,
   useMediaOpenFailure,
   usePendingMediaRequest,
@@ -56,7 +57,7 @@ const SCREEN_VIEWS: Record<ScreenName, ReactNode> = {
 const App: FC = () => {
   useThemeClass();
   const { activeScreen, navigate } = useNavigation();
-  const { media, pickAndOpenMedia, closeFile } = useLoadedMedia();
+  const { media, pickAndOpenMedia, closeFile, isDemoVideo } = useLoadedMedia();
   const pendingRequest = usePendingMediaRequest();
   const openFailure = useMediaOpenFailure();
   const { badgeCount, runningCount, pendingCount } = useJobsSummary();
@@ -117,6 +118,7 @@ const App: FC = () => {
       </div>
       <AppStatusBar
         file={media?.file}
+        onShowFolder={isDemoVideo ? undefined : showMediaFolder}
         jobsStatus={formatJobsStatus(runningCount, pendingCount)}
         onJobsClick={() => navigate({ screen: 'jobs' })}
         warning={ffmpegWarning}

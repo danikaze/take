@@ -1,7 +1,8 @@
 import type { FC } from 'react';
 
+import { Button } from '@renderer/components/ui/button';
 import { FileInfo } from '@renderer/components/ui/file-info';
-import { WarningIcon } from '@renderer/components/ui/icons';
+import { ShowInFolderIcon, WarningIcon } from '@renderer/components/ui/icons';
 import type { FileDescriptor } from '@shared/media';
 
 /** Props for {@link AppStatusBar}. */
@@ -11,6 +12,8 @@ export type AppStatusBarProps = {
    * `no file loaded` hint instead.
    */
   file?: FileDescriptor;
+  /** Opens the loaded file's containing folder. */
+  onShowFolder?: () => void;
   /**
    * Right side: background-jobs summary (e.g. `2 jobs running`) or
    * `no background jobs`.
@@ -44,6 +47,7 @@ export type AppStatusBarProps = {
  */
 export const AppStatusBar: FC<AppStatusBarProps> = ({
   file,
+  onShowFolder,
   jobsStatus,
   onJobsClick,
   warning,
@@ -51,6 +55,17 @@ export const AppStatusBar: FC<AppStatusBarProps> = ({
 }) => {
   return (
     <footer className="flex items-center gap-2 border-t border-line bg-panel px-3 py-1 font-mono text-[11px] text-ink-soft">
+      {file && onShowFolder && (
+        <Button
+          variant="ghost"
+          size="sm"
+          square
+          ariaLabel="Open media folder"
+          onClick={onShowFolder}
+        >
+          <ShowInFolderIcon size={13} />
+        </Button>
+      )}
       {file ? <FileInfo file={file} /> : <span>no file loaded</span>}
       <span className="grow" />
       {warning !== undefined ? (

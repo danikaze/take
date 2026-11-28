@@ -141,6 +141,9 @@ synchronization (global delay, per-line time and duration edits).
      `formatJobsStatus` formatter) around the active screen. The e2e test
      now smoke-tests the shell + navigation and drives the IPC round-trip
      directly through `window.appApi` (no UI calls the API until step 5).
+     The status bar has a ghost folder button before the filename for real
+     media. It opens the containing folder through `media.showFolder`,
+     using the current file path held by main.
    - 3.6 ✅ About screen: identity + version + commit/build info (since the
      `appConstants` split: entirely synchronous from `useAppConstants()` —
      the ffmpeg row it carried until step 4 was DROPPED once the binaries
@@ -2548,7 +2551,9 @@ The `ui` → `shared` arrow is one-way: `ui` MUST NOT import from `shared`, whil
 
 `RunCard` (`shared/run-card`) renders one RUN — the unit that executes (roadmap 5.12):
 the shared shell (status tag, the source file, the run-level actions — planned: Run now ·
-queued/running: Cancel · failed: Retry · finished: Dismiss — the ffmpeg command, the
+queued/running: Cancel · failed: Retry · finished: Dismiss — the ffmpeg command with
+a top-right button that copies the full command to the clipboard and shows
+the result for three seconds, the
 progress bar, the error excerpt, the collapsible log) around its job rows. `JobRow`
 (`shared/job-row`) is the factory/dispatcher for ONE job inside it: the headline and a
 per-type body component (`extract-stream-job`, `add-stream-job`, `remove-stream-job`,
