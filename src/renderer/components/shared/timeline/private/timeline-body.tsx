@@ -47,6 +47,12 @@ const LAYOUT_CLASSES: Record<
 export type TimelineBodyProps = {
   /** All cues; only those inside the window render. */
   cues: readonly SubtitleCue[];
+  /** Cues in the lower lane when a second track is selected. */
+  secondaryCues?: readonly SubtitleCue[];
+  /** Selects a cue in the lower lane. */
+  onSelectSecondaryCue?: (index: number) => void;
+  /** Edits the times of a cue in the lower lane. */
+  onChangeSecondaryCue?: (index: number, cue: SubtitleCue) => void;
   /** The playback clock, interpolated per animation frame while playing. */
   clock: PlaybackClock;
   /** Total media duration (bounds the window). */
@@ -61,6 +67,8 @@ export type TimelineBodyProps = {
   panCenter?: Milliseconds;
   /** Index (into `cues`) of the selected cue block, if any. */
   selectedIndex?: number;
+  /** Index of the selected cue in the lower lane, if any. */
+  secondarySelectedIndex?: number;
   /**
    * The selected audio track's waveform — drawn when ready, a pulsing
    * placeholder while loading, a flat lane with a note when failed; omitted
@@ -79,6 +87,8 @@ export type TimelineBodyProps = {
   onZoomBy?: (factor: number) => void;
   /** Called with the cue index when a block is clicked. */
   onSelectCue?: (index: number) => void;
+  /** Clears the selected cue on a background click. */
+  onClearCueSelection?: () => void;
   /**
    * Called with a cue's new times while its block is dragged: the body moves
    * the whole cue (duration preserved), the left/right edge edits start/end
@@ -122,6 +132,9 @@ function tickStep(windowDuration: Milliseconds): Milliseconds {
 
 /** One cue-block drag in flight (a ref — the dragged cue renders via props). */
 type CueDrag = {
+  /** The originating lane's handlers. */
+  selectCue?: (index: number) => void;
+  changeCue: (index: number, cue: SubtitleCue) => void;
   /** What was grabbed: the body moves the cue, an edge resizes it. */
   mode: 'move' | 'start' | 'end';
   /** Index of the dragged cue. */
@@ -152,16 +165,21 @@ type CueDrag = {
  */
 export const TimelineBody: FC<TimelineBodyProps> = ({
   cues,
+  secondaryCues,
+  onSelectSecondaryCue,
+  onChangeSecondaryCue,
   clock,
   duration,
   windowDuration,
   panCenter,
   selectedIndex,
+  secondarySelectedIndex,
   waveform,
   layout,
   onPan,
   onZoomBy,
   onSelectCue,
+  onClearCueSelection,
   onChangeCue,
   onSeek,
 }) => {
@@ -274,14 +292,18 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   const beginBlockDrag = (
     event: PointerEvent<HTMLButtonElement>,
     index: number,
-    cue: SubtitleCue
+    cue: SubtitleCue,
+    selectCue: CueDrag['selectCue'],
+    changeCue: CueDrag['changeCue'] | undefined
   ): void => {
     suppressClickRef.current = false;
     const width = stripRef.current?.clientWidth;
-    if (!onChangeCue || event.button !== 0 || !width) return;
+    if (!changeCue || event.button !== 0 || !width) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const mode = (event.target as HTMLElement).dataset.dragMode;
     dragRef.current = {
+      selectCue,
+      changeCue,
       mode: mode === 'start' || mode === 'end' ? mode : 'move',
       index,
       originX: event.clientX,
@@ -305,7 +327,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
     if (!drag.moved && Math.abs(deltaX) < DRAG_THRESHOLD) return;
     if (!drag.moved) {
       drag.moved = true;
-      onSelectCue?.(drag.index);
+      drag.selectCue?.(drag.index);
     }
     const delta = Math.round(deltaX / drag.pxPerMs / DRAG_SNAP) * DRAG_SNAP;
     let { start, end } = drag.cue;
@@ -318,7 +340,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
     } else {
       end = Math.max(start + MIN_CUE_DURATION, Math.min(duration, end + delta));
     }
-    onChangeCue?.(drag.index, { ...drag.cue, start, end });
+    drag.changeCue(drag.index, { ...drag.cue, start, end });
   };
 
   /**
@@ -339,6 +361,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
     // TimelineLayout and LAYOUT_CLASSES).
     <div
       ref={stripRef}
+      onClick={onClearCueSelection}
       className="relative flex min-h-24 flex-1 flex-col overflow-hidden select-none"
     >
       {/* ruler — a seek surface like the preview's bar: click to jump,
@@ -409,73 +432,94 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
       {/* cue blocks — click selects; with `onChangeCue`, dragging the body
           moves the cue along time (duration preserved) and dragging an
           edge handle moves just that bound */}
-      <div className={LAYOUT_CLASSES[layout].lane}>
-        {cues.map((cue, index) => {
-          const left = fraction(cue.start);
-          const right = fraction(cue.end);
-          if (right < 0 || left > 1) {
-            return null;
-          }
-          return (
-            <button
-              key={index}
-              type="button"
-              onPointerDown={(event) => beginBlockDrag(event, index, cue)}
-              onPointerMove={moveBlockDrag}
-              onPointerUp={endBlockDrag}
-              onPointerCancel={endBlockDrag}
-              onClick={() => {
-                if (suppressClickRef.current) {
-                  suppressClickRef.current = false;
-                  return;
-                }
-                onSelectCue?.(index);
-              }}
-              style={{
-                left: `${Math.max(0, left) * 100}%`,
-                width: `${(Math.min(1, right) - Math.max(0, left)) * 100}%`,
-              }}
-              className={clsx(
-                'absolute inset-y-0 flex items-start overflow-hidden text-left',
-                'rounded border whitespace-pre-line',
-                'px-2 py-1 text-xs',
-                onChangeCue && 'cursor-grab',
-                index === selectedIndex
-                  ? 'border-accent bg-accent text-white'
-                  : clsx(
-                      'border-accent text-ink hover:brightness-105',
-                      layout === 'overlay'
-                        ? 'bg-accent-soft/80'
-                        : 'bg-accent-soft'
-                    )
-              )}
+      <div className={clsx(LAYOUT_CLASSES[layout].lane, 'flex flex-col gap-1')}>
+        {(secondaryCues ? [cues, secondaryCues] : [cues]).map(
+          (lane, laneIndex) => (
+            <div
+              key={laneIndex}
+              className="relative min-h-0 flex-1 basis-0 overflow-hidden"
             >
-              {/* min-w-0 lets the flex item shrink so long text WRAPS
+              {lane.map((cue, index) => {
+                const changeCue =
+                  laneIndex === 0 ? onChangeCue : onChangeSecondaryCue;
+                const selectCue =
+                  laneIndex === 0 ? onSelectCue : onSelectSecondaryCue;
+                const selected =
+                  laneIndex === 0 ? selectedIndex : secondarySelectedIndex;
+                const left = fraction(cue.start);
+                const right = fraction(cue.end);
+                if (right < 0 || left > 1) {
+                  return null;
+                }
+                const style = {
+                  left: `${Math.max(0, left) * 100}%`,
+                  width: `${(Math.min(1, right) - Math.max(0, left)) * 100}%`,
+                };
+                const blockClass = clsx(
+                  'absolute inset-y-0 flex items-start overflow-hidden text-left',
+                  'rounded border whitespace-pre-line',
+                  'px-2 py-1 text-xs'
+                );
+                const unselectedClass = clsx(
+                  'border-accent text-ink',
+                  layout === 'overlay' ? 'bg-accent-soft/80' : 'bg-accent-soft'
+                );
+                return (
+                  <button
+                    key={index}
+                    type="button"
+                    onPointerDown={(event) =>
+                      beginBlockDrag(event, index, cue, selectCue, changeCue)
+                    }
+                    onPointerMove={moveBlockDrag}
+                    onPointerUp={endBlockDrag}
+                    onPointerCancel={endBlockDrag}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (suppressClickRef.current) {
+                        suppressClickRef.current = false;
+                        return;
+                      }
+                      selectCue?.(index);
+                    }}
+                    style={style}
+                    className={clsx(
+                      blockClass,
+                      changeCue && 'cursor-grab',
+                      index === selected
+                        ? 'z-10 border-accent bg-accent text-white'
+                        : clsx(unselectedClass, 'hover:brightness-105')
+                    )}
+                  >
+                    {/* min-w-0 lets the flex item shrink so long text WRAPS
                   (pre-line: the cue's own line breaks render too) instead
                   of overflowing on one line */}
-              <SubtitleText text={cue.text} className="min-w-0" />
-              {onChangeCue && (
-                <>
-                  <span
-                    data-drag-mode="start"
-                    className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize border-r border-accent/60 hover:bg-ink/15"
-                  />
-                  <span
-                    data-drag-mode="end"
-                    className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize border-l border-accent/60 hover:bg-ink/15"
-                  />
-                </>
-              )}
-            </button>
-          );
-        })}
+                    <SubtitleText text={cue.text} className="min-w-0" />
+                    {changeCue && (
+                      <>
+                        <span
+                          data-drag-mode="start"
+                          className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize border-r border-accent/60 hover:bg-ink/15"
+                        />
+                        <span
+                          data-drag-mode="end"
+                          className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize border-l border-accent/60 hover:bg-ink/15"
+                        />
+                      </>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )
+        )}
       </div>
       {/* playhead — pointer-transparent: it crosses the (now full-height)
           cue blocks, and a 2px line must not eat their clicks */}
       {playheadFraction >= 0 && playheadFraction <= 1 && (
         <div
           style={{ left: `${playheadFraction * 100}%` }}
-          className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-danger"
+          className="pointer-events-none absolute inset-y-0 z-10 w-0.5 -translate-x-1/2 bg-danger"
         />
       )}
     </div>

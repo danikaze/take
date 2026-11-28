@@ -94,7 +94,7 @@ export type StreamListItemProps = {
   /** Staged-change state; alters the row's visuals (see the type's docs). */
   staged?: StreamStagedState;
   /** Called when the row is clicked. Ignored for read-only streams. */
-  onSelect?: () => void;
+  onSelect?: (event: MouseEvent<HTMLDivElement>) => void;
   /** Called by the row's "edit metadata" action; omitted = hidden. */
   onEdit?: () => void;
   /** Called by the row's "extract to file" action; omitted = hidden. */

@@ -1,5 +1,6 @@
 import { atom, getDefaultStore, useAtom, useAtomValue } from 'jotai';
 import { selectAtom } from 'jotai/utils';
+import type { Getter } from 'jotai/vanilla';
 
 import {
   closeMediaFile,
@@ -59,8 +60,9 @@ import {
 } from './private/mock-media';
 import { stagedStreamFromFile } from './private/staged-stream';
 import {
-  editedSubtitleIndexAtom,
+  editingSecondarySubtitleAtom,
   hasAnyCueEditsAtom,
+  primarySubtitleIndexAtom,
   resetSubtitleEditingAtom,
   selectedCueIndexAtom,
 } from './private/subtitle-editing-atoms';
@@ -326,7 +328,7 @@ const streamFilterAtom = atom<StreamFilter>('all');
 const layoutPresetAtom = atom<LayoutPreset>(SETTING_DEFAULTS.lastLayout);
 
 /** Index of the stream selected in the Streams panel, if any. */
-const selectedStreamIndexAtom = atom<number | undefined>(undefined);
+const selectedStreamKeyAtom = atom<number | string | undefined>(undefined);
 
 /**
  * The media request awaiting the user's confirmation, if any (see
@@ -396,7 +398,7 @@ const audioProxyProgressAtom = atom<
 /**
  * Stream index of the subtitle track overlaid on the preview; `undefined` =
  * subtitles off. Deliberately distinct from the EDITED subtitle stream
- * (`editedSubtitleIndexAtom`). State-layer internal (subtitle-editing
+ * (`primarySubtitleIndexAtom`). State-layer internal (subtitle-editing
  * derives the overlay text); components use {@link usePlayback}.
  */
 export const overlaySubtitleIndexAtom = atom<number | undefined>(undefined);
@@ -546,11 +548,32 @@ const stagedSubtitleReadsAtom = atom<
   ReadonlyMap<string, MediaSubtitlesResult | undefined>
 >(new Map());
 const selectedStagedSubtitleJobAtom = atom<string | undefined>(undefined);
+const secondarySubtitleKeyAtom = atom<number | string | undefined>(undefined);
+
+/** The second selected text subtitle, keyed by index or stable staged job ID. */
+export const secondarySubtitleAtom = atom((get) => {
+  const key = get(secondarySubtitleKeyAtom);
+  if (typeof key === 'number') return { index: key, key, staged: undefined };
+  if (key === undefined) return undefined;
+  const staged = getStagedSubtitle(get, key);
+  return staged && { index: staged.stream.index, key, staged };
+});
+
+const primaryStreamIndexAtom = atom((get) => {
+  const key = get(selectedStreamKeyAtom);
+  return typeof key === 'string'
+    ? get(stagedAdditionsAtom).find(({ jobId }) => jobId === key)?.stream.index
+    : key;
+});
 
 /** The selected external subtitle and its read, while its job is still active. */
-export const selectedStagedSubtitleAtom = atom((get) => {
+export const primaryStagedSubtitleAtom = atom((get) => {
   const job = get(selectedStagedSubtitleJobAtom);
-  if (!job) return undefined;
+  return job === undefined ? undefined : getStagedSubtitle(get, job);
+});
+
+/** Resolves a staged subtitle and its cue read by stable job ID. */
+function getStagedSubtitle(get: Getter, job: string) {
   const stream = get(stagedAdditionsAtom).find(
     ({ jobId }) => jobId === job
   )?.stream;
@@ -560,7 +583,7 @@ export const selectedStagedSubtitleAtom = atom((get) => {
     ? { ...stream, cueCount: result.cues.length }
     : stream;
   return { stream: subtitle, result };
-});
+}
 
 const embeddedSubtitleCuesAtom = atom(
   (get) => get(loadedMediaAtom)?.cuesByStream
@@ -854,6 +877,9 @@ function resetWorkspace(
   isDemo = false
 ): void {
   loadGeneration += 1;
+  clearSecondarySubtitle();
+  store.set(selectedStreamKeyAtom, undefined);
+  store.set(selectedStagedSubtitleJobAtom, undefined);
   discardStagedJobs();
   setPlaying(false);
   store.set(videoUrlAtom, videoUrl);
@@ -861,7 +887,6 @@ function resetWorkspace(
   store.set(loadedMediaAtom, media);
   store.set(streamFilterAtom, 'all');
   store.set(layoutPresetAtom, defaultLayoutPreset());
-  store.set(selectedStreamIndexAtom, undefined);
   store.set(playbackClockAtom, { position: 0 });
   store.set(selectedStagedAudioJobAtom, undefined);
   store.set(
@@ -870,7 +895,6 @@ function resetWorkspace(
   );
   store.set(audioProxyProgressAtom, undefined);
   store.set(overlaySubtitleIndexAtom, undefined);
-  store.set(selectedStagedSubtitleJobAtom, undefined);
   store.set(stagedSubtitleReadsAtom, new Map());
   store.set(resetSubtitleEditingAtom);
 }
@@ -1542,27 +1566,50 @@ export function dismissMediaOpenFailure(): void {
 }
 
 /**
- * Selects a stream row. Selecting a TEXT subtitle stream with parsed cues
- * also targets the editor at it, enables it as the preview's overlay track
- * (so navigating the timeline shows the cue under the playhead — the
- * overlay select can still be pointed elsewhere afterwards), and — from the
- * streams-only layout — switches to the layout that shows the editor
- * (wireframe behavior) — a text stream whose cues are still being read
- * enters the editor too, which shows its loading state until they land. A
- * bitmap subtitle stream has nothing to edit: it selects like any other
- * row, and that is all.
+ * Selects a stream row. Ctrl-click toggles text subtitles in selection
+ * order, up to two. The editor starts on the first track.
  *
  * @param index - The stream's container index.
+ * @param additive - Whether Ctrl was held when selecting the row.
  */
-export function selectStream(index: number): void {
-  store.set(selectedStreamIndexAtom, index);
+export function selectStream(index: number, additive = false): void {
   const addition = store
     .get(stagedAdditionsAtom)
     .find(({ stream }) => stream.index === index);
-  if (addition?.stream.type === 'subtitle') {
-    selectStagedSubtitle(addition.jobId);
+  const stream =
+    addition?.stream ??
+    store.get(loadedMediaAtom)?.streams.find((entry) => entry.index === index);
+  if (
+    addition?.stream.type === 'subtitle' ||
+    (stream && isEditableSubtitle(stream))
+  ) {
+    const key = addition?.jobId ?? index;
+    const primaryKey = store.get(selectedStreamKeyAtom);
+    const secondary = store.get(secondarySubtitleAtom);
+    if (!additive) {
+      clearSecondarySubtitle();
+      if (primaryKey !== key) setPrimarySubtitle(index, key);
+      else if (typeof key === 'string') ensureStagedSubtitleRead(key, true);
+    } else if (secondary?.key === key) {
+      clearSecondarySubtitle();
+    } else if (primaryKey === key) {
+      clearSecondarySubtitle();
+      setPrimarySubtitle(secondary?.index, secondary?.key);
+    } else if (
+      primaryKey !== undefined &&
+      (store.get(selectedStagedSubtitleJobAtom) === primaryKey ||
+        store.get(primarySubtitleIndexAtom) === primaryKey)
+    ) {
+      if (secondary) return;
+      store.set(secondarySubtitleKeyAtom, key);
+      if (typeof key === 'string') ensureStagedSubtitleRead(key, true);
+    } else {
+      setPrimarySubtitle(index, key);
+    }
     return;
   }
+  clearSecondarySubtitle();
+  store.set(selectedStreamKeyAtom, index);
   if (addition?.stream.type === 'audio') {
     selectAudio(index);
     if (store.get(layoutPresetAtom) === 'streams') {
@@ -1570,21 +1617,51 @@ export function selectStream(index: number): void {
     }
     return;
   }
-  const media = store.get(loadedMediaAtom);
-  const stream = media?.streams.find((entry) => entry.index === index);
-  if (!media || !stream || !isEditableSubtitle(stream)) return;
+}
+
+/** Returns the editor to the first lane if the second lane is removed. */
+function clearSecondarySubtitle(): void {
+  if (store.get(editingSecondarySubtitleAtom)) {
+    store.set(selectedCueIndexAtom, undefined);
+    store.set(editingSecondarySubtitleAtom, false);
+  }
+  store.set(secondarySubtitleKeyAtom, undefined);
+}
+
+/** Updates the Streams selection and the cue editor together. */
+function setPrimarySubtitle(index?: number, key?: number | string): void {
+  store.set(selectedStreamKeyAtom, key);
+  store.set(selectedCueIndexAtom, undefined);
+  if (typeof key === 'string') {
+    selectStagedSubtitle(key);
+    return;
+  }
   store.set(selectedStagedSubtitleJobAtom, undefined);
-  store.set(editedSubtitleIndexAtom, index);
+  store.set(primarySubtitleIndexAtom, index);
   store.set(overlaySubtitleIndexAtom, index);
-  if (store.get(layoutPresetAtom) === 'streams') {
+  if (index !== undefined && store.get(layoutPresetAtom) === 'streams') {
     setLayoutPreset('all');
   }
 }
 
+// Staged row indices can shift as jobs leave the queue. Promote the second
+// subtitle when the first disappears, using job IDs to keep both lanes stable.
+store.sub(stagedAdditionsAtom, () => {
+  const secondary = store.get(secondarySubtitleAtom);
+  if (!secondary) clearSecondarySubtitle();
+  if (
+    typeof store.get(selectedStreamKeyAtom) === 'string' &&
+    store.get(primaryStreamIndexAtom) === undefined
+  ) {
+    clearSecondarySubtitle();
+    setPrimarySubtitle(secondary?.index, secondary?.key);
+  }
+});
+
 /** Opens an external subtitle in the cue viewer using the same read as duplicate detection. */
 function selectStagedSubtitle(jobId: string): void {
   if (store.get(selectedStagedSubtitleJobAtom) !== jobId) {
-    store.set(editedSubtitleIndexAtom, undefined);
+    store.set(primarySubtitleIndexAtom, undefined);
     store.set(selectedCueIndexAtom, undefined);
     store.set(selectedStagedSubtitleJobAtom, jobId);
   }
@@ -2000,8 +2077,9 @@ export type StreamsPanelState = {
   setFilter: (filter: StreamFilter) => void;
   /** Index of the selected stream, if any. */
   selectedIndex: number | undefined;
+  secondarySelectedIndex: number | undefined;
   /** Selects a row (see {@link selectStream}). */
-  selectStream: (index: number) => void;
+  selectStream: (index: number, additive?: boolean) => void;
   /** Stages adding an external file (see {@link stageAddStream}). */
   stageAddStream: () => void;
   /** Stages/un-stages a removal (see {@link stageRemoveStream}). */
@@ -2025,7 +2103,8 @@ export function useStreamsPanel(): StreamsPanelState {
     probe: useAtomValue(probeStateAtom),
     filter,
     setFilter,
-    selectedIndex: useAtomValue(selectedStreamIndexAtom),
+    selectedIndex: useAtomValue(primaryStreamIndexAtom),
+    secondarySelectedIndex: useAtomValue(secondarySubtitleAtom)?.index,
     selectStream,
     stageAddStream,
     stageRemoveStream,

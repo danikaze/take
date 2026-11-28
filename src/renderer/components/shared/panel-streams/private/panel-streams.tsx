@@ -54,6 +54,8 @@ export type PanelStreamsProps = {
   onSetUpFfmpeg?: () => void;
   /** Index of the selected stream (highlighted row), if any. */
   selectedIndex?: number;
+  /** The second selected subtitle row, if any. */
+  secondarySelectedIndex?: number;
   /** Active type filter. Defaults to `all`. */
   filter?: StreamFilter;
   /** Called with the target filter when a filter chip is clicked. */
@@ -61,7 +63,7 @@ export type PanelStreamsProps = {
   /** Called when the "+ Add" button is clicked; omitted = the button is hidden. */
   onAddStream?: () => void;
   /** Called with the stream index when a row is clicked. */
-  onSelectStream?: (index: number) => void;
+  onSelectStream?: (index: number, additive: boolean) => void;
   /** Called with the stream index by a row's "edit metadata" action; omitted = the action is hidden on every row. */
   onEditStream?: (index: number) => void;
   /** Called with the stream index by a row's "extract to file" action; omitted = hidden. */
@@ -158,6 +160,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
   probeError,
   onSetUpFfmpeg,
   selectedIndex,
+  secondarySelectedIndex,
   filter = 'all',
   onFilterChange,
   onAddStream,
@@ -220,8 +223,13 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
               key={stream.index}
               stream={stream}
               staged={staged}
-              selected={stream.index === selectedIndex}
-              onSelect={() => onSelectStream?.(stream.index)}
+              selected={
+                stream.index === selectedIndex ||
+                stream.index === secondarySelectedIndex
+              }
+              onSelect={(event) =>
+                onSelectStream?.(stream.index, event.ctrlKey)
+              }
               onEdit={
                 onEditStream ? () => onEditStream(stream.index) : undefined
               }

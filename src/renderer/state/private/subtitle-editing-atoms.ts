@@ -16,11 +16,12 @@ import type { CueEdits } from './cue-edits';
 export const DEFAULT_TIMELINE_WINDOW: Milliseconds = 60_000;
 
 /**
- * Index of the subtitle stream the editor panel targets — set by selecting a
- * subtitle stream in the Streams panel. Distinct from the preview overlay's
- * track selection (`overlaySubtitleIndexAtom` in `workspace.ts`).
+ * Index of the first selected embedded subtitle stream.
  */
-export const editedSubtitleIndexAtom = atom<number | undefined>(undefined);
+export const primarySubtitleIndexAtom = atom<number | undefined>(undefined);
+
+/** Whether the editor is following the Timeline's lower lane. */
+export const editingSecondarySubtitleAtom = atom(false);
 
 /**
  * The unapplied cue modifications, per subtitle-stream index. Streams
@@ -56,7 +57,8 @@ export const hasAnyCueEditsAtom = atom((get) => get(cueEditsAtom).size > 0);
 
 /** Resets the whole editing state — for the workspace's load/close actions. */
 export const resetSubtitleEditingAtom = atom(null, (_get, set) => {
-  set(editedSubtitleIndexAtom, undefined);
+  set(primarySubtitleIndexAtom, undefined);
+  set(editingSecondarySubtitleAtom, false);
   set(cueEditsAtom, new Map());
   set(selectedCueIndexAtom, undefined);
   set(cueSearchAtom, '');

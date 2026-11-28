@@ -42,16 +42,21 @@ export const WorkspaceTimeline: FC = () => {
   return (
     <Timeline
       cues={timeline.cues}
+      secondaryCues={timeline.secondaryCues}
+      onSelectSecondaryCue={timeline.selectSecondaryCue}
+      onChangeSecondaryCue={timeline.changeSecondaryCue}
       clock={timeline.clock}
       duration={timeline.duration}
       windowDuration={timeline.windowDuration}
       selectedIndex={timeline.selectedIndex}
+      secondarySelectedIndex={timeline.secondarySelectedIndex}
       layout={timelineLayout}
       audioStreams={audioStreams}
       selectedAudioIndex={selectedAudioIndex}
       waveform={timeline.waveform}
       onSelectAudio={selectAudio}
       onSelectCue={timeline.selectCue}
+      onClearCueSelection={timeline.clearCueSelection}
       onChangeCue={timeline.changeCue}
       onSeek={seek}
       onZoomIn={timeline.zoomIn}

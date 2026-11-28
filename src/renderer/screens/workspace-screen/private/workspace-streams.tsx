@@ -32,6 +32,7 @@ export const WorkspaceStreams: FC = () => {
       }
       filter={panel.filter}
       selectedIndex={panel.selectedIndex}
+      secondarySelectedIndex={panel.secondarySelectedIndex}
       onFilterChange={panel.setFilter}
       onSelectStream={panel.selectStream}
       onAddStream={

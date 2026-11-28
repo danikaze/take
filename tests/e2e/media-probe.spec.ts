@@ -107,6 +107,71 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(timeline.getByText('00:00:10.000')).toHaveCount(0);
   await expect(timeline.getByRole('button', { name: '−' })).toBeDisabled();
 
+  await streamRow(window, 4).click();
+  const firstCue = timeline.getByRole('button', { name: 'Where are we?' });
+  const secondCue = timeline.getByRole('button', { name: 'ここはどこだ？' });
+  await expect(firstCue).toHaveCount(0);
+  await expect(subtitles.getByText('ここはどこだ？')).toBeVisible();
+  await streamRow(window, 3).click();
+  await streamRow(window, 4).click({ modifiers: ['Control'] });
+  await expect(firstCue).toBeVisible();
+  await expect(secondCue).toBeVisible();
+  const firstBlock = (await firstCue.boundingBox())!;
+  const secondBlock = (await secondCue.boundingBox())!;
+  expect(secondBlock.y - (firstBlock.y + firstBlock.height)).toBe(4);
+  await expect(subtitles.getByText('ここはどこだ？')).toHaveCount(0);
+
+  await secondCue.click();
+  const cueText = subtitles.locator('textarea');
+  await expect(cueText).toHaveValue('ここはどこだ？');
+  await expect(subtitles.getByText('Where are we?')).toHaveCount(0);
+  await cueText.fill('Edited lower cue');
+  await expect(
+    timeline.getByRole('button', { name: 'Edited lower cue' })
+  ).toBeVisible();
+  await cueText.fill('ここはどこだ？');
+  await window.mouse.click(secondBlock.x, secondBlock.y - 2);
+  await expect(cueText).toHaveCount(0);
+  await expect(subtitles.getByText('ここはどこだ？')).toBeVisible();
+  await expect(secondCue).not.toHaveClass(/\bbg-accent(?:\s|$)/);
+  await firstCue.click();
+  await expect(cueText).toHaveValue('Where are we?');
+  await expect(secondCue).toBeVisible();
+
+  const dragSecondCue = async (part: 'body' | 'start' | 'end') => {
+    const target =
+      part === 'body'
+        ? secondCue
+        : secondCue.locator(`[data-drag-mode="${part}"]`);
+    const { x, y, width, height } = (await target.boundingBox())!;
+    await window.mouse.move(x + width / 2, y + height / 2);
+    await window.mouse.down();
+    await window.mouse.move(x + width / 2 + 24, y + height / 2);
+    await window.mouse.up();
+    return (await secondCue.boundingBox())!;
+  };
+
+  const moved = await dragSecondCue('body');
+  expect(moved.x).toBeGreaterThan(secondBlock.x);
+  expect(moved.width).toBeCloseTo(secondBlock.width, 0);
+  const trimmed = await dragSecondCue('start');
+  expect(trimmed.x).toBeGreaterThan(moved.x);
+  expect(trimmed.x + trimmed.width).toBeCloseTo(moved.x + moved.width, 0);
+  const extended = await dragSecondCue('end');
+  expect(extended.x).toBeCloseTo(trimmed.x, 0);
+  expect(extended.width).toBeGreaterThan(trimmed.width);
+  expect(await firstCue.boundingBox()).toEqual(firstBlock);
+  await expect(cueText).toHaveValue('ここはどこだ？');
+
+  await streamRow(window, 5).click({ modifiers: ['Control'] });
+  await expect(timeline.getByText('[sign: EXIT]', { exact: true })).toHaveCount(
+    0
+  );
+  await streamRow(window, 3).click({ modifiers: ['Control'] });
+  await expect(firstCue).toHaveCount(0);
+  await expect(subtitles.getByText('ここはどこだ？')).toBeVisible();
+  expect((await secondCue.boundingBox())!.width).toBeCloseTo(extended.width, 0);
+
   // The pre-selected audio track's waveform was decoded through ffmpeg
   // (`media.readWaveform`): the loading note is gone and the strip draws
   // bars from real peaks — the track is a 440 Hz beep 1 s on / 0.5 s off,
@@ -159,6 +224,7 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
     window.getByRole('heading', { name: 'Streams' }),
     'sample-h264.mp4'
   );
+  await window.getByRole('button', { name: 'Discard and open' }).click();
   await expect(panel.getByText('h264', { exact: true })).toBeVisible();
   await expect(panel.getByText('aac', { exact: true })).toHaveCount(1);
   await expect(panel.getByText('srt', { exact: true })).toHaveCount(0);

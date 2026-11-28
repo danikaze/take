@@ -18,6 +18,12 @@ import type { TimelineWaveformState } from './timeline-waveform';
 export type TimelineProps = {
   /** All cues of the edited subtitle; only those inside the window render. */
   cues: readonly SubtitleCue[];
+  /** Cues in the lower lane when two subtitle tracks are selected. */
+  secondaryCues?: readonly SubtitleCue[];
+  /** Selects a cue in the lower lane. */
+  onSelectSecondaryCue?: (index: number) => void;
+  /** Edits the times of a cue in the lower lane. */
+  onChangeSecondaryCue?: (index: number, cue: SubtitleCue) => void;
   /**
    * The playback clock anchor: the strip interpolates it per animation
    * frame, so the playhead (and the window following it) move smoothly
@@ -30,6 +36,8 @@ export type TimelineProps = {
   windowDuration: Milliseconds;
   /** Index (into `cues`) of the selected cue block, if any. */
   selectedIndex?: number;
+  /** Index of the selected cue in the lower lane, if any. */
+  secondarySelectedIndex?: number;
   /**
    * How the strip divides its height below the ruler (the "Timeline layout"
    * setting): waveform/cues 50/50, a taller cue lane, or cue blocks overlaid
@@ -54,6 +62,8 @@ export type TimelineProps = {
   onSelectAudio?: (index: number) => void;
   /** Called with the cue index when a block is clicked. */
   onSelectCue?: (index: number) => void;
+  /** Clears the selected cue on a background click. */
+  onClearCueSelection?: () => void;
   /**
    * Called with a cue's new times while its block is dragged: the body moves
    * the whole cue (duration preserved), the left/right edge edits start/end
@@ -97,16 +107,21 @@ function audioSourceLabel(stream: AudioStreamDescriptor): string {
  */
 export const Timeline: FC<TimelineProps> = ({
   cues,
+  secondaryCues,
+  onSelectSecondaryCue,
+  onChangeSecondaryCue,
   clock,
   duration,
   windowDuration,
   selectedIndex,
+  secondarySelectedIndex,
   layout = 'split',
   audioStreams = [],
   selectedAudioIndex,
   waveform,
   onSelectAudio,
   onSelectCue,
+  onClearCueSelection,
   onChangeCue,
   onSeek,
   onZoomIn,
@@ -203,16 +218,21 @@ export const Timeline: FC<TimelineProps> = ({
     >
       <TimelineBody
         cues={cues}
+        secondaryCues={secondaryCues}
+        onSelectSecondaryCue={onSelectSecondaryCue}
+        onChangeSecondaryCue={onChangeSecondaryCue}
         clock={clock}
         duration={duration}
         windowDuration={windowDuration}
         panCenter={panCenter}
         selectedIndex={selectedIndex}
+        secondarySelectedIndex={secondarySelectedIndex}
         waveform={waveform}
         layout={layout}
         onPan={pan}
         onZoomBy={onZoomBy}
         onSelectCue={onSelectCue}
+        onClearCueSelection={onClearCueSelection}
         onChangeCue={onChangeCue}
         onSeek={onSeek}
       />

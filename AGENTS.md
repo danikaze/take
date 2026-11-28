@@ -64,7 +64,18 @@ subtitle synchronization (global delay, per-line time/duration edits).
      on a full-height waveform (unselected blocks go translucent there) —
      cue text wrapping across lines (pre-line, so a cue's own line breaks
      render; owner-tuned to the same roomy size/padding in every mode), the
-     playhead spanning the full strip (pointer-transparent) — and its
+     playhead spanning the full strip (pointer-transparent). Plain-clicking
+     a text subtitle row selects it alone, and Ctrl-click toggles up to two
+     selections in click order, including staged tracks. With two selected,
+     the Timeline cue area has equal upper and lower lanes on the same time
+     axis with a 4px gap. Both embedded tracks support moving and resizing
+     cues from the Timeline. The Subtitles panel starts on the first track
+     and follows the selected Timeline cue to its track without reordering
+     the lanes. Clicking the Timeline background clears the cue selection
+     while keeping that track open. A selected cue appears above overlapping
+     cues in its lane. Ctrl-clicking the first stream row again
+     promotes the second.
+     The timeline's
      waveform strip draws REAL peaks since 5.6's third slice (2026-09-26;
      `--color-wave` token) — the demo's are synthesized fixtures
      (`MOCK_WAVEFORMS`) — and the Audio select it shares with the preview

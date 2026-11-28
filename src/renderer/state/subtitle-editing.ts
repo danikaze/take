@@ -19,7 +19,8 @@ import {
 import {
   cueEditsAtom,
   cueSearchAtom,
-  editedSubtitleIndexAtom,
+  editingSecondarySubtitleAtom,
+  primarySubtitleIndexAtom,
   selectedCueIndexAtom,
   timelineWindowDurationAtom,
 } from './private/subtitle-editing-atoms';
@@ -28,8 +29,9 @@ import {
   overlaySubtitleIndexAtom,
   playbackClockAtom,
   playbackDurationAtom,
+  primaryStagedSubtitleAtom,
+  secondarySubtitleAtom,
   seek,
-  selectedStagedSubtitleAtom,
   selectedWaveformAtom,
 } from './workspace';
 import type { SubtitleReadState, WaveformState } from './workspace';
@@ -91,9 +93,23 @@ const editedCuesFamily = atomFamily((streamIndex: number) =>
   })
 );
 
+/** The embedded stream the editor targets, if any. */
+const editedSubtitleIndexAtom = atom((get) => {
+  if (!get(editingSecondarySubtitleAtom)) return get(primarySubtitleIndexAtom);
+  const key = get(secondarySubtitleAtom)?.key;
+  return typeof key === 'number' ? key : undefined;
+});
+
+/** The external stream the editor targets, if any. */
+const editedStagedSubtitleAtom = atom((get) =>
+  get(editingSecondarySubtitleAtom)
+    ? get(secondarySubtitleAtom)?.staged
+    : get(primaryStagedSubtitleAtom)
+);
+
 /** The subtitle stream the editor targets, if any. */
 const editedStreamAtom = atom<SubtitleStreamDescriptor | undefined>((get) => {
-  const staged = get(selectedStagedSubtitleAtom);
+  const staged = get(editedStagedSubtitleAtom);
   if (staged) return staged.stream;
   const index = get(editedSubtitleIndexAtom);
   const stream = get(loadedMediaAtom)?.streams.find(
@@ -108,7 +124,7 @@ const editedStreamAtom = atom<SubtitleStreamDescriptor | undefined>((get) => {
  * cues are fixtures rather than read.
  */
 const editedReadStateAtom = atom<SubtitleReadState | undefined>((get) => {
-  const staged = get(selectedStagedSubtitleAtom);
+  const staged = get(editedStagedSubtitleAtom);
   if (staged) {
     if (!staged.result) {
       return { status: 'loading' };
@@ -123,17 +139,34 @@ const editedReadStateAtom = atom<SubtitleReadState | undefined>((get) => {
     : get(loadedMediaAtom)?.subtitleReads.get(index);
 });
 
-/** The edited stream's cues, as edited (empty with no target). */
-const editedCuesAtom = atom<readonly SubtitleCue[]>((get) => {
-  const staged = get(selectedStagedSubtitleAtom);
+/** The upper lane's cues in selection order. */
+const primaryCuesAtom = atom<readonly SubtitleCue[]>((get) => {
+  const staged = get(primaryStagedSubtitleAtom);
   if (staged) return staged.result?.ok ? staged.result.cues : NO_CUES;
-  const index = get(editedSubtitleIndexAtom);
+  const index = get(primarySubtitleIndexAtom);
   return index === undefined ? NO_CUES : get(editedCuesFamily(index));
 });
 
+const secondaryCuesAtom = atom((get) => {
+  const secondary = get(secondarySubtitleAtom);
+  if (!secondary) return undefined;
+  if (typeof secondary.key === 'number') {
+    return get(editedCuesFamily(secondary.key));
+  }
+  const result = secondary.staged?.result;
+  return result?.ok ? result.cues : NO_CUES;
+});
+
+/** The active lane's cues, including its unsaved edits. */
+const editedCuesAtom = atom((get) =>
+  get(editingSecondarySubtitleAtom)
+    ? (get(secondaryCuesAtom) ?? NO_CUES)
+    : get(primaryCuesAtom)
+);
+
 /** Staged subtitle files can be viewed before they become embedded streams. */
 const viewingExternalSubtitleAtom = atom(
-  (get) => get(selectedStagedSubtitleAtom) !== undefined
+  (get) => get(editedStagedSubtitleAtom) !== undefined
 );
 
 /** The cue selection, clamped: `undefined` when it outlived the cue list. */
@@ -189,6 +222,23 @@ export function selectCue(cueIndex: number): void {
   if (cue) seek(cue.start);
 }
 
+/** Clears the selected cue while leaving the editor on its current track. */
+function clearCueSelection(): void {
+  store.set(selectedCueIndexAtom, undefined);
+}
+
+/** Opens the upper lane's cue in the editor. */
+function selectPrimaryTimelineCue(cueIndex: number): void {
+  store.set(editingSecondarySubtitleAtom, false);
+  selectCue(cueIndex);
+}
+
+/** Opens the lower lane's cue in the editor. */
+function selectSecondaryTimelineCue(cueIndex: number): void {
+  store.set(editingSecondarySubtitleAtom, true);
+  selectCue(cueIndex);
+}
+
 /**
  * Edits one cue — text and/or times — as overrides in the overlay, never in
  * the pristine cues. Restoring a cue's original text (or times) removes that
@@ -200,6 +250,15 @@ export function selectCue(cueIndex: number): void {
 export function changeCue(cueIndex: number, cue: SubtitleCue): void {
   const streamIndex = store.get(editedSubtitleIndexAtom);
   if (streamIndex === undefined) return;
+  changeStreamCue(streamIndex, cueIndex, cue);
+}
+
+/** Applies a cue override to its owning embedded stream. */
+function changeStreamCue(
+  streamIndex: number,
+  cueIndex: number,
+  cue: SubtitleCue
+): void {
   const original = store.get(loadedMediaAtom)?.cuesByStream.get(streamIndex)?.[
     cueIndex
   ];
@@ -368,6 +427,13 @@ export function useSubtitleEditing(): SubtitleEditing {
 export type TimelineView = {
   /** The edited stream's cues, as edited. */
   cues: readonly SubtitleCue[];
+  /** The second selected stream's cues, when a second lane is needed. */
+  secondaryCues: readonly SubtitleCue[] | undefined;
+  /** Opens a cue from the second lane in the editor. */
+  selectSecondaryCue: ((cueIndex: number) => void) | undefined;
+  /** Edits the second embedded stream's cues by their index. */
+  changeSecondaryCue:
+    ((cueIndex: number, cue: SubtitleCue) => void) | undefined;
   /**
    * The playback clock anchor: the timeline interpolates it per animation
    * frame for a smooth playhead (and window follow) — see
@@ -386,8 +452,12 @@ export type TimelineView = {
    * or `undefined` with no audio track selected (see `WaveformState`).
    */
   waveform: WaveformState | undefined;
-  /** Index of the selected cue, if any (shared with the cue table). */
+  /** Index of the selected cue in the upper lane, if any. */
   selectedIndex: number | undefined;
+  /** Index of the selected cue in the lower lane, if any. */
+  secondarySelectedIndex: number | undefined;
+  /** Clears the cue selection shared by the Timeline and the cue table. */
+  clearCueSelection: () => void;
   /** Selects a cue block (see {@link selectCue}). */
   selectCue: (cueIndex: number) => void;
   /** Edits a cue's times — the timeline's block drags (see {@link changeCue}). */
@@ -411,17 +481,31 @@ export type TimelineView = {
  * @returns The current {@link TimelineView}.
  */
 export function useTimeline(): TimelineView {
+  const secondaryCues = useAtomValue(secondaryCuesAtom);
+  const secondaryKey = useAtomValue(secondarySubtitleAtom)?.key;
+  const primaryIndex = useAtomValue(primarySubtitleIndexAtom);
+  const editingSecondary = useAtomValue(editingSecondarySubtitleAtom);
+  const selectedIndex = useAtomValue(clampedSelectedCueAtom);
   return {
-    cues: useAtomValue(editedCuesAtom),
+    cues: useAtomValue(primaryCuesAtom),
+    secondaryCues,
+    selectSecondaryCue: secondaryCues ? selectSecondaryTimelineCue : undefined,
+    changeSecondaryCue:
+      typeof secondaryKey === 'number'
+        ? (index, cue) => changeStreamCue(secondaryKey, index, cue)
+        : undefined,
     clock: useAtomValue(playbackClockAtom),
     duration: useAtomValue(playbackDurationAtom),
     windowDuration: useAtomValue(effectiveTimelineWindowAtom),
     waveform: useAtomValue(selectedWaveformAtom),
-    selectedIndex: useAtomValue(clampedSelectedCueAtom),
-    selectCue,
-    changeCue: useAtomValue(viewingExternalSubtitleAtom)
-      ? undefined
-      : changeCue,
+    selectedIndex: editingSecondary ? undefined : selectedIndex,
+    secondarySelectedIndex: editingSecondary ? selectedIndex : undefined,
+    clearCueSelection,
+    selectCue: selectPrimaryTimelineCue,
+    changeCue:
+      primaryIndex === undefined
+        ? undefined
+        : (index, cue) => changeStreamCue(primaryIndex, index, cue),
     zoomIn,
     zoomOut,
     zoomBy,
