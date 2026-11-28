@@ -102,7 +102,7 @@ export const LanguageFlag: FC<LanguageFlagProps> = ({
       <Flag
         width={width}
         height={height}
-        className={className}
+        className={`outline outline-line ${className ?? ''}`}
         title={title}
         role={role}
         aria-hidden={ariaHidden}
@@ -118,7 +118,7 @@ export const LanguageFlag: FC<LanguageFlagProps> = ({
   const LowerRightFlag = flags[lowerRight];
   return (
     <span
-      className={`relative inline-block shrink-0 ${className ?? ''}`}
+      className={`relative inline-block shrink-0 outline outline-line ${className ?? ''}`}
       style={{ width, height }}
       role={role}
       aria-label={title}

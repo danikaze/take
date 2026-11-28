@@ -71,6 +71,10 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   // "App identity & build info").
   await expect(window.getByText('Take', { exact: true })).toBeVisible();
   await expect(window.getByText(DROP_ZONE_TEXT)).toBeVisible();
+  const workspace = (await window
+    .getByRole('button', { name: /Drop a video here/ })
+    .boundingBox())!;
+  const workspaceRight = workspace.x + workspace.width;
 
   // Nav rail: switch to Jobs, then Settings. Scoped to the rail by its
   // accessible name — other shell buttons may mention the screen names too
@@ -83,9 +87,34 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   // A fresh launch has no jobs: the guidance empty state (the real flows —
   // run, done, failed, retry — are `jobs-run.spec.ts`'s).
   await expect(window.getByText('Nothing here yet')).toBeVisible();
+  const jobs = (await window
+    .getByText('Nothing here yet')
+    .locator('..')
+    .boundingBox())!;
+  expect(jobs.x).toBe(workspace.x);
+  expect(jobs.x + jobs.width).toBe(workspaceRight);
 
   await navRail.getByRole('button', { name: 'Settings' }).click();
   await expect(window.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  const settingsIndex = (await window
+    .getByRole('navigation', { name: 'Settings sections' })
+    .locator('xpath=ancestor::section[1]')
+    .boundingBox())!;
+  const appearanceCard = window
+    .getByRole('heading', { name: 'Appearance' })
+    .locator('xpath=ancestor::section[1]');
+  const appearance = (await appearanceCard.boundingBox())!;
+  const settingsBody = await appearanceCard
+    .locator('../..')
+    .evaluate((body) => ({
+      right: body.getBoundingClientRect().right,
+      scrollbarWidth: body.getBoundingClientRect().width - body.clientWidth,
+    }));
+  expect(settingsIndex.x).toBe(workspace.x);
+  expect(settingsBody.right).toBe(workspaceRight);
+  expect(appearance.x + appearance.width + settingsBody.scrollbarWidth).toBe(
+    workspaceRight
+  );
 
   // The theme setting is live: Dark toggles the `dark` class on the document
   // root (swapping the design tokens), Light removes it again, and System
@@ -159,11 +188,9 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
     0
   );
 
-  // Buttons carry no native `title` — hints are `ui/tooltip` bubbles. The
-  // disabled "Actions ▾" button must still pop its bubble on hover (the
-  // tooltip listens on a wrapping span, not the inert button itself).
-  await window.getByRole('button', { name: 'Actions' }).hover();
-  await expect(window.getByRole('tooltip')).toBeVisible();
+  await expect(
+    window.getByRole('button', { name: 'Actions', exact: true })
+  ).toHaveCount(0);
 
   // Staging: "+ Add" enqueues a pending add-stream job that doubles as the
   // panel's staged row — an unsaved change, so closing the file asks first;

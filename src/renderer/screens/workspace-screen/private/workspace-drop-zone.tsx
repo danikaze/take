@@ -43,7 +43,7 @@ export const WorkspaceDropZone: FC<WorkspaceDropZoneProps> = ({
       onClick={onClick}
       {...dropHandlers}
       className={clsx(
-        'group m-2 flex flex-1 cursor-pointer items-center justify-center',
+        'group flex flex-1 cursor-pointer items-center justify-center',
         'rounded-xl border-2 border-dashed',
         'hover:border-accent hover:bg-accent/5',
         isDragOver ? 'border-accent bg-accent/5' : 'border-line'

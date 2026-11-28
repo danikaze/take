@@ -221,6 +221,7 @@ export const StreamListItem: FC<StreamListItemProps> = ({
                 code={stream.language}
                 streamTitle={stream.title}
                 size={15}
+                className="translate-y-px"
               />
               <span>{stream.language}</span>
             </span>

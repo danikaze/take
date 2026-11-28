@@ -90,7 +90,7 @@ const BinaryStatusRow: FC<BinaryStatusRowProps> = ({ name, status }) => {
         <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
           {status.version !== undefined ? (
             <>
-              <span className="text-ink">{status.version}</span>
+              <span className="text-ink select-text">{status.version}</span>
               <Tag>{SOURCE_LABELS[status.source]}</Tag>
             </>
           ) : status.error ? (
@@ -101,7 +101,7 @@ const BinaryStatusRow: FC<BinaryStatusRowProps> = ({ name, status }) => {
             <span className="text-warn">{SOURCE_LABELS.none}</span>
           )}
           {status.path !== undefined && (
-            <Code className="truncate">{status.path}</Code>
+            <Code className="truncate select-text">{status.path}</Code>
           )}
         </span>
       )}

@@ -11,6 +11,8 @@ export type CardProps = {
   actions?: ReactNode;
   /** Lets header controls wrap when the heading and subtitle need more room. */
   wrapHeader?: boolean;
+  /** Layout classes for the header controls. Defaults to their intrinsic width. */
+  actionsClassName?: string;
   /** Remove body padding (for lists/tables that manage their own). */
   flush?: boolean;
   /** Extra classes for the outer container. */
@@ -40,6 +42,7 @@ export const Card: FC<CardProps> = ({
   subtitle,
   actions,
   wrapHeader,
+  actionsClassName = 'flex-none',
   flush,
   className,
   children,
@@ -72,7 +75,12 @@ export const Card: FC<CardProps> = ({
             </span>
           )}
           {actions !== undefined && (
-            <div className="ml-auto flex flex-none items-center gap-1.5">
+            <div
+              className={clsx(
+                'ml-auto flex items-center gap-1.5',
+                actionsClassName
+              )}
+            >
               {actions}
             </div>
           )}

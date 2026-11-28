@@ -180,13 +180,16 @@ export const PanelVideo: FC<PanelVideoProps> = ({
     <Card
       title="Preview"
       className="@container"
+      wrapHeader
+      actionsClassName="min-w-0 flex-[1_1_12rem] justify-end"
       flush
       actions={
         <>
-          <label className="flex items-center gap-1.5 text-[11px] text-ink-soft">
+          <label className="flex min-w-0 items-center gap-1.5 text-[11px] text-ink-soft">
             Audio
             <Select
               size="sm"
+              className="min-w-0"
               options={audioOptions}
               value={
                 selectedAudioIndex !== undefined
@@ -196,10 +199,11 @@ export const PanelVideo: FC<PanelVideoProps> = ({
               onChange={(value) => onSelectAudio?.(Number(value))}
             />
           </label>
-          <label className="flex items-center gap-1.5 text-[11px] text-ink-soft">
+          <label className="flex min-w-0 items-center gap-1.5 text-[11px] text-ink-soft">
             Subtitle
             <Select
               size="sm"
+              className="min-w-0"
               options={subtitleOptions}
               value={
                 selectedSubtitleIndex !== undefined

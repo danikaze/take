@@ -1,5 +1,7 @@
 import type { FC, ReactNode } from 'react';
 
+import { Card } from '@renderer/components/ui/card';
+
 /** Props for {@link SettingsRow}. */
 export type SettingsRowProps = {
   /**
@@ -63,11 +65,15 @@ export type SettingsGroupProps = {
  */
 export const SettingsGroup: FC<SettingsGroupProps> = ({ title, children }) => {
   return (
-    <section className="flex flex-col gap-1.5 border-b border-line-soft pb-4">
-      <h3 className="mb-1 text-xs font-semibold tracking-wider text-ink uppercase">
-        {title}
-      </h3>
-      {children}
-    </section>
+    <Card>
+      <div className="flex flex-col gap-1.5">
+        <h3 className="mb-1 text-xs font-semibold tracking-wider text-ink uppercase">
+          <span className="inline-block border-b-2 border-transparent group-data-active/settings-section:border-accent">
+            {title}
+          </span>
+        </h3>
+        {children}
+      </div>
+    </Card>
   );
 };

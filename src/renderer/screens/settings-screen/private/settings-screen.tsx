@@ -1,7 +1,7 @@
-import { clsx } from 'clsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FC } from 'react';
 
+import { Card } from '@renderer/components/ui/card';
 import { EmptyState } from '@renderer/components/ui/empty-state';
 import { Input } from '@renderer/components/ui/input';
 import { useNavigation } from '@renderer/state/navigation';
@@ -75,16 +75,6 @@ export const SettingsScreen: FC = () => {
     sectionRefs.current[id] = element;
   };
 
-  /**
-   * The section wrapper's classes: an accent bar mirroring the index's
-   * highlight marks the section currently in view (see {@link useScrollSpy}).
-   */
-  const sectionClass = (id: SectionId): string =>
-    clsx(
-      'border-l-2 pl-3',
-      id === activeSection ? 'border-accent' : 'border-transparent'
-    );
-
   /** Scrolls the picked section into view (the scroll spy tracks it from there). */
   const scrollToSection = (id: SectionId): void => {
     sectionRefs.current[id]?.scrollIntoView({
@@ -105,26 +95,28 @@ export const SettingsScreen: FC = () => {
   }, [requestedSection]);
 
   return (
-    <section className="flex h-full min-h-0 flex-col p-4">
-      <h1 className="mb-3.5 text-lg font-semibold text-ink">Settings</h1>
-      <div className="flex min-h-0 max-w-3xl grow gap-4">
-        <div className="flex w-42 flex-none flex-col gap-3">
-          <SettingsNav
-            sections={visibleSections}
-            activeId={activeSection}
-            onSelect={scrollToSection}
-          />
-          <Input
-            type="search"
-            size="sm"
-            placeholder="Filter settings…"
-            value={query}
-            onChange={setQuery}
-          />
-        </div>
+    <section className="screen-body flex h-full flex-col">
+      <h1 className="text-lg font-semibold text-ink">Settings</h1>
+      <div className="flex min-h-0 grow gap-2">
+        <Card className="w-42 flex-none self-start">
+          <div className="flex flex-col gap-3">
+            <SettingsNav
+              sections={visibleSections}
+              activeId={activeSection}
+              onSelect={scrollToSection}
+            />
+            <Input
+              type="search"
+              size="sm"
+              placeholder="Filter settings…"
+              value={query}
+              onChange={setQuery}
+            />
+          </div>
+        </Card>
         <div
           ref={bodyRef}
-          className="flex min-w-0 grow flex-col gap-4 overflow-y-auto pr-1"
+          className="flex min-w-0 grow flex-col gap-2 overflow-y-auto"
         >
           {visibleSections.length === 0 ? (
             <EmptyState
@@ -133,7 +125,12 @@ export const SettingsScreen: FC = () => {
             />
           ) : (
             visibleSections.map(({ id, View }) => (
-              <div key={id} ref={sectionRef(id)} className={sectionClass(id)}>
+              <div
+                key={id}
+                ref={sectionRef(id)}
+                data-active={id === activeSection || undefined}
+                className="group/settings-section shrink-0"
+              >
                 <View query={query} />
               </div>
             ))

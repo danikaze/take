@@ -253,7 +253,17 @@ describe('createJobManager', () => {
         jobIds: [remove.id, add.id, extract.id],
       });
       expect(sample?.command).toBe(
-        'ffmpeg -n -i /media/sample.mkv -i /media/sample.forced.eng.srt -map 0 -map -0:d -map -0:1 -map 1:0 -c copy /media/sample.edited.mkv -map 0:4 -c:s srt /media/sample.eng.srt'
+        [
+          'ffmpeg -n',
+          '  -i /media/sample.mkv',
+          '  -i /media/sample.forced.eng.srt',
+          '  -map 0 -map -0:d -map -0:1 -map 1:0',
+          '  -c copy',
+          '  /media/sample.edited.mkv',
+          '  -map 0:4',
+          '  -c:s srt',
+          '  /media/sample.eng.srt',
+        ].join(' \\\n')
       );
       expect(otherRun).toMatchObject({
         jobIds: [other.id],
@@ -663,7 +673,13 @@ describe('createJobManager', () => {
         overwrite: false,
       });
       expect(manager.runs()[0]?.command).toBe(
-        'ffmpeg -n -i /media/sample.mkv -map 0:4 -c:s srt /media/sample.eng.srt'
+        [
+          'ffmpeg -n',
+          '  -i /media/sample.mkv',
+          '  -map 0:4',
+          '  -c:s srt',
+          '  /media/sample.eng.srt',
+        ].join(' \\\n')
       );
 
       run.options.onProgress?.({ percent: 40, outTime: 2400 });

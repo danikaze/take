@@ -30,7 +30,7 @@ export const ExecutionLog: FC<ExecutionLogProps> = ({
       <summary className="cursor-pointer text-ink-soft select-none hover:text-ink">
         {label}
       </summary>
-      <pre className="mt-1.5 max-h-48 overflow-auto rounded-md border border-line-soft bg-app p-2 font-mono text-[11px] text-ink">
+      <pre className="mt-1.5 max-h-48 overflow-auto rounded-md border border-line-soft bg-app p-2 font-mono text-[11px] text-ink select-text">
         {children}
       </pre>
     </details>

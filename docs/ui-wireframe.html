@@ -119,6 +119,8 @@
   }
   .layout-btn.on { border-color: var(--accent); color: var(--ink); background: var(--accent-soft); }
   .layout-btn .mini { display: inline-grid; gap: 1px; width: 18px; height: 12px; }
+  .layout-btn .mini.with-timeline { grid-template-rows: 1fr 3px; }
+  .layout-btn .mini .timeline-bar { grid-column: 1 / -1; }
   .layout-btn .mini i { background: currentColor; opacity: .55; border-radius: 1px; }
 
   /* ============ workspace: empty (the WHOLE area is the drop target) ============ */
@@ -355,18 +357,15 @@
     <div class="ws-toolbar">
       <span class="muted" style="font-size:11px">Layout</span>
       <button class="layout-btn" data-l="all" onclick="setLayout('all')" title="Video + Streams + Subtitles + Timeline">
-        <span class="mini" style="grid-template-columns:2fr 1fr 1.5fr"><i></i><i></i><i></i></span> All
+        <span class="mini with-timeline" style="grid-template-columns:2fr 1fr 1.5fr"><i></i><i></i><i></i><i class="timeline-bar"></i></span> All
       </button>
       <button class="layout-btn" data-l="subs" onclick="setLayout('subs')" title="Video + Subtitle editor + Timeline">
-        <span class="mini" style="grid-template-columns:1fr 1fr"><i></i><i></i></span> Video + Subs
+        <span class="mini with-timeline" style="grid-template-columns:1fr 1fr"><i></i><i></i><i class="timeline-bar"></i></span> Video + Subs
       </button>
       <button class="layout-btn on" data-l="streams" onclick="setLayout('streams')" title="Video + Streams only">
         <span class="mini" style="grid-template-columns:1.4fr 1fr"><i></i><i></i></span> Video + Streams
       </button>
       <span class="note-dot" title="Layout presets: quick switches between panel arrangements instead of free-form docking. Selecting a subtitle stream auto-switches to a layout that shows the editor. More presets can be added later without redesign.">2</span>
-      <span style="flex:1"></span>
-      <button class="btn sm" title="Home of future multi-input actions (Merge subtitles, Sync against another track, …). The menu lists actions whose input requirements match the current selection.">Actions ▾</button>
-      <span class="note-dot" title="'Actions ▾' is the extensibility slot: each registered action declares what inputs it needs (e.g. 'two subtitle sources'); the menu enables/disables entries based on the current selection. Merge/Sync land here later without touching the layout.">3</span>
     </div>
 
     <!-- empty state: the ENTIRE area accepts the drop, not just the icon zone -->

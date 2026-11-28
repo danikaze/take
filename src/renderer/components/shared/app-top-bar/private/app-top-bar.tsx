@@ -54,7 +54,7 @@ export const AppTopBar: FC<AppTopBarProps> = ({
       </span>
       {file && (
         <span className="inline-flex items-center gap-2 rounded-md border border-dashed border-line px-2.5 py-0.5 text-xs">
-          <FileInfo file={file} />
+          <FileInfo file={file} align="center" />
           <Tooltip content="Close file" side="bottom">
             <Button
               variant="ghost"
@@ -68,8 +68,8 @@ export const AppTopBar: FC<AppTopBarProps> = ({
         </span>
       )}
       <span className="grow" />
-      <Button onClick={onOpenMedia}>
-        <OpenMediaIcon size={15} />
+      <Button size="sm" onClick={onOpenMedia}>
+        <OpenMediaIcon size={13} />
         Open media…
       </Button>
     </header>

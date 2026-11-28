@@ -41,10 +41,12 @@ synchronization (global delay, per-line time and duration edits).
    - 3.3 ✅ `components/shared` complete: app-shell bars (`app-top-bar`,
      `app-nav-bar`, `app-status-bar`), the streams panel (`stream-list-item` +
      `panel-streams`, with a compact type-filter dropdown that shows All or
-     the active type icon when closed and full labels when open, and a 48px
+     the active type icon when closed and full labels when open, equal-height
+     header controls so selection actions can appear without shifting the
+     list, and a 48px
      minimum row height that fits the action buttons and both text lines as
      selection changes and details load). The Streams row shows a rectangular
-     `country-flag-icons` flag next to the language tag when the tag resolves
+     `country-flag-icons` flag with a light outline when the language tag resolves
      to a country. `LanguageFlag` uses a single flag for explicit locale
      regions or configured bare-language defaults. Bare Arabic, English,
      Spanish, Portuguese, French, German, Dutch, and Chinese use diagonal
@@ -54,7 +56,9 @@ synchronization (global delay, per-line time and duration edits).
      names in a `+`-separated stream title display their usual flags in
      title order. The Subtitles header uses the same flags before the
      selected stream number. Both Preview track selectors and the Timeline's
-     waveform track label and options show the same flags. The preview (`panel-video`: track selects, overlay,
+     waveform track label and options show the same flags. The Preview
+     selectors shorten closed track labels with an ellipsis when space
+     is tight. The preview (`panel-video`: track selects, overlay,
      transport), the subtitle editing set (`cue-table` — rows carry full-list
      indices so filtered views keep numbering — `timeline`, `panel-subtitle`;
      the details strip `subtitle-details` edits the selected cue's text AND
@@ -131,7 +135,8 @@ synchronization (global delay, per-line time and duration edits).
    - 3.5 ✅ App shell + placeholder screens: `src/renderer/screens/`
      scaffolded (workspace, jobs, settings, about — placeholder content only) and
      `app.tsx` replaced the hello-world screen with the shell — top bar
-     (file chip, `Open media…` → demo load), nav rail (navigation atom +
+     (file chip with the filename, details, and close button vertically centered,
+     `Open media…` → demo load), nav rail (navigation atom +
      jobs badge), status bar (file summary + jobs status via the new
      `formatJobsStatus` formatter) around the active screen. The e2e test
      now smoke-tests the shell + navigation and drives the IPC round-trip
@@ -146,10 +151,12 @@ synchronization (global delay, per-line time and duration edits).
      way: the API gained **namespaces** (`app.getInfo`) and `src/main/api/`
      its one-file-per-namespace layout (see "IPC / application API pattern").
    - 3.7 ✅ Settings screen: section index on the left (scroll-to shortcuts,
-     NOT tabs — a scroll spy highlights the section in view with an accent
-     bar, mirrored on the section itself to link the two; no highlight while
+     NOT tabs — a scroll spy marks the active index entry with an accent left border
+     and the matching card title with a text-width accent bottom border; no highlight while
      everything fits on screen) with a text filter below it, the IMPLEMENTED
-     settings on the right — one screen-private component per section
+     settings on the right. Each section uses a separate panel-colored card
+     without an internal heading divider. The index and filter share a
+     narrow card on the left. One screen-private component per section
      (`private/settings-<section>.tsx`), each exporting its manifest (id +
      nav label + DISPLAYED row texts + hidden `alsoMatches` topic synonyms +
      View, contract in `settings-section.ts`) that the screen's `SECTIONS`
@@ -204,14 +211,14 @@ synchronization (global delay, per-line time and duration edits).
      state accepts drops too; the wireframe's "Recent files"
      list stays out until that feature exists), the loaded state as a CSS
      grid switched by the toolbar's layout presets
-     (`useLayoutPreset`; auto-placement + a spanning timeline row, no named
+     (`useLayoutPreset`; the All and Video + Subs icons show the Timeline
+     as a full-width lower bar; auto-placement + a spanning timeline row, no named
      areas — the preset a file OPENS in comes from the "Default layout"
      setting, see 3.17), and one screen-private wiring component per panel
      (`workspace-preview/-streams/-subtitles/-timeline`) so each subscribes
      only to its own state slice — playback ticks re-render the preview and
-     timeline, never the grid. The `Actions ▾` slot is reserved as a
-     disabled button (tooltip explains) until the first multi-input action
-     lands (step 6). `StreamListItem`/`PanelStreams` now gate row actions on
+     timeline, never the grid. Actions live alongside their inputs in the
+     relevant panels. `StreamListItem`/`PanelStreams` gate row actions on
      their callback props (the JobCard policy) — "Edit metadata" stays
      hidden until metadata editing exists — and `state/workspace.ts`'s
      `StreamFilter` was corrected to a TRUE mirror of `panel-streams`'
@@ -956,7 +963,10 @@ readPaths, writePaths, probe?, detect? })` → `current()` (awaits the
        exists, the hook for rule (3)) groups the pending jobs, each group
        becomes a `planned` run with a preview `command`
        (`formatCommand(buildRunArgs(planRun(jobs)))`, absent when the plan
-       throws) and KEEPS the id of the previous planned run it overlaps
+       throws). The preview uses POSIX line continuations, with each input
+       and output on its own line, consecutive maps kept together, and
+       other options wrapped without splitting a flag from its value. The planner KEEPS
+       the id of the previous planned run it overlaps
        most (a group only grows or shrinks in place; new groups get new
        ids; emptied planned runs emit `runRemoved`); runs are emitted only
        when the snapshot differs (`samePlannedRun`). The run-centric API:
@@ -1898,7 +1908,9 @@ found` rows) and drives `setPaths` with paths that are missing/not
      a text input (case-insensitive "contains" over the message) and one
      `ui/checkbox` per level — its `LogLevelIcon`, `LOG_LEVEL_LABELS`
      (`@shared/constants`) name and count (`ui/checkbox`'s `label` became a
-     `ReactNode` for this); `shared/log-list` below — oldest first, rows
+     `ReactNode` for this); `shared/log-list` below — a rounded clipping card
+     around a separately scrolling list with theme-colored scrollbars.
+     Oldest first, rows
      memoized, errors/warnings tinted, FOLLOWS new entries while scrolled to
      the bottom and stays put once scrolled up; empty states "Nothing logged
      yet" / "No log entries match". Icons `LogsIcon`, `LogErrorIcon`,
@@ -2448,6 +2460,15 @@ itself once the extension's service worker registers.
   implemented.
 
 ## UI architecture (renderer)
+
+Workspace, Jobs, Settings, and Logs use the full available width and share
+the Workspace inset and gap through `screen-body`. Use `Card` for panel
+borders, radius, and theme surfaces. About keeps its centered card.
+
+Static UI text is nonselectable by default. Inputs and editable text keep
+native selection. The cue table opts in only for its subtitle text cells.
+Copyable diagnostics opt in explicitly: binary versions and paths, job
+commands and errors, log entries and FFmpeg output, and About build details.
 
 ### Component layers — strict dependency direction `screens → shared → ui`
 

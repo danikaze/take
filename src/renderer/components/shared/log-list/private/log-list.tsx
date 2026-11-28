@@ -3,6 +3,7 @@ import { memo, useLayoutEffect, useRef } from 'react';
 import type { FC, ReactNode } from 'react';
 
 import { LogLevelIcon } from '@renderer/components/shared/log-level-icon';
+import { Card } from '@renderer/components/ui/card';
 import type { LogEntry, LogLevel } from '@shared/logs';
 import type { Pixels } from '@shared/types';
 import { formatLogTime } from '@shared/utils/format';
@@ -38,7 +39,7 @@ const LogRowView: FC<LogRowProps> = ({ entry }) => {
   return (
     <li
       className={clsx(
-        'flex items-start gap-2 border-b border-line-soft px-2 py-1 last:border-b-0',
+        'flex items-start gap-2 border-b border-line-soft px-2 py-1 last:border-b-0 select-text',
         ROW_TINTS[entry.level]
       )}
     >
@@ -69,7 +70,7 @@ export type LogListProps = {
   entries: readonly LogEntry[];
   /** Shown INSTEAD of the list while `entries` is empty (an empty state). */
   empty?: ReactNode;
-  /** Extra classes for the scrolling container (give it a height, e.g. `grow`). */
+  /** Extra classes for the outer card (give it a height, e.g. `grow`). */
   className?: string;
 };
 
@@ -107,19 +108,21 @@ export const LogList: FC<LogListProps> = ({ entries, empty, className }) => {
   }
 
   return (
-    <div
-      ref={scrollerRef}
-      onScroll={updateFollowing}
-      className={clsx(
-        'overflow-auto rounded-md border border-line bg-panel',
-        className
-      )}
-    >
-      <ol aria-label="Log entries" className="font-mono text-[11px] leading-4">
-        {entries.map((entry) => (
-          <LogRow key={entry.index} entry={entry} />
-        ))}
-      </ol>
-    </div>
+    <Card flush className={className}>
+      <div
+        ref={scrollerRef}
+        onScroll={updateFollowing}
+        className="min-h-0 flex-1 overflow-auto [scrollbar-color:var(--color-ink-soft)_var(--color-panel)]"
+      >
+        <ol
+          aria-label="Log entries"
+          className="font-mono text-[11px] leading-4"
+        >
+          {entries.map((entry) => (
+            <LogRow key={entry.index} entry={entry} />
+          ))}
+        </ol>
+      </div>
+    </Card>
   );
 };

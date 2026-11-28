@@ -84,7 +84,7 @@ export const WorkspaceScreen: FC = () => {
 
   if (!media) {
     return (
-      <section className="flex h-full flex-col">
+      <section className="screen-body flex h-full flex-col">
         <WorkspaceDropZone
           onClick={() => void pickAndOpenMedia()}
           dropHandlers={dropHandlers}
@@ -105,7 +105,7 @@ export const WorkspaceScreen: FC = () => {
       <div
         style={{ gridTemplateColumns: LAYOUT_GRID_COLUMNS[preset] }}
         className={clsx(
-          'grid min-h-0 flex-1 gap-2 overflow-x-auto p-2',
+          'screen-body grid flex-1 overflow-x-auto',
           preset !== 'streams' && 'grid-rows-[1fr_168px]'
         )}
       >

@@ -58,7 +58,7 @@ export const AboutScreen: FC = () => {
           <div
             className={clsx(
               'mt-3.5 flex flex-wrap items-center justify-center gap-2',
-              'font-mono text-xs'
+              'font-mono text-xs select-text'
             )}
           >
             <span className="font-bold text-ink">v{constants.appVersion}</span>

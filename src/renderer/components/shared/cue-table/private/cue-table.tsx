@@ -81,7 +81,17 @@ export const CueTable: FC<CueTableProps> = ({
             return (
               <tr
                 key={index}
-                onClick={() => onSelectCue?.(index)}
+                onClick={(event) => {
+                  const selection =
+                    event.currentTarget.ownerDocument.getSelection();
+                  if (
+                    selection &&
+                    !selection.isCollapsed &&
+                    selection.containsNode(event.currentTarget, true)
+                  )
+                    return;
+                  onSelectCue?.(index);
+                }}
                 className={clsx(
                   'cursor-pointer align-top',
                   index === selectedIndex
@@ -105,7 +115,7 @@ export const CueTable: FC<CueTableProps> = ({
                 </td>
                 <td
                   lang={language}
-                  className="border-b border-line-soft px-2 py-1 text-ink"
+                  className="cursor-text border-b border-line-soft px-2 py-1 text-ink select-text"
                 >
                   <SubtitleText text={cue.text} />
                 </td>

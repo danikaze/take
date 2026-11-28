@@ -178,8 +178,13 @@ test('previews the merged run, runs an extraction alone and a removal for real, 
   const planned = runCard(window, EXTRACT_TITLE);
   await expect(planned.getByText('pending', { exact: true })).toBeVisible();
   await expect(jobRow(planned, REMOVE_TITLE)).toBeVisible();
-  await expect(planned).toContainText('-map -0:2 -c copy');
-  await expect(planned).toContainText('-map 0:3 -c:s srt');
+  await expect(planned).toContainText('-map -0:2');
+  await expect(planned).toContainText('-c copy');
+  await expect(planned).toContainText('-map 0:3');
+  await expect(planned).toContainText('-c:s srt');
+  await expect(
+    planned.locator('pre').filter({ hasText: '-map 0:3' })
+  ).toHaveCSS('user-select', 'text');
   await expect(
     planned.getByRole('button', { name: 'Run only this' })
   ).toHaveCount(2);
@@ -196,7 +201,8 @@ test('previews the merged run, runs an extraction alone and a removal for real, 
   const extractCard = runCard(window, EXTRACT_TITLE);
   await expect(extractCard.getByText('done', { exact: true })).toBeVisible();
   await expect(extractCard).toContainText('finished in');
-  await expect(extractCard).toContainText('-map 0:3 -c:s srt');
+  await expect(extractCard).toContainText('-map 0:3');
+  await expect(extractCard).toContainText('-c:s srt');
   await expect(extractCard).not.toContainText('-map -0:2');
   await expect(extractCard).not.toContainText('-progress');
   await extractCard.getByText('ffmpeg log').click();
@@ -216,7 +222,8 @@ test('previews the merged run, runs an extraction alone and a removal for real, 
   // stream but the removed one (and data streams), copied — next to it.
   await window.getByRole('button', { name: 'Run all' }).click();
   await expect(removeCard.getByText('done', { exact: true })).toBeVisible();
-  await expect(removeCard).toContainText('-map 0 -map -0:d -map -0:2 -c copy');
+  await expect(removeCard).toContainText('-map 0 -map -0:d -map -0:2');
+  await expect(removeCard).toContainText('-c copy');
   const edited = path.join(outputs, 'sample-multitrack.edited.mkv');
   expect((await stat(edited)).size).toBeGreaterThan(10_000);
   await expect(window.getByText('no background jobs')).toBeVisible();
@@ -498,12 +505,23 @@ test('loads selected subtitles before remaining tracks and then enables Merge', 
       await copyAsset('sample-multitrack.mkv')
     );
     await streamRow(window, 3).click();
+    const rowTop = (await streamRow(window, 3).boundingBox())?.y;
     await streamRow(window, 5).click({ modifiers: ['Control'] });
     const merge = window.getByRole('button', {
       name: 'Merge selected subtitles',
     });
     await expect(merge).toBeVisible();
     await expect(merge).toBeDisabled();
+    const add = window.getByRole('button', { name: 'Add', exact: true });
+    const height = (await add.boundingBox())?.height;
+    const filter = window.getByRole('button', { name: /^Filter streams:/ });
+    const extract = window.getByRole('button', {
+      name: 'Extract selected streams',
+    });
+    for (const control of [filter, extract, merge]) {
+      expect((await control.boundingBox())?.height).toBe(height);
+    }
+    expect((await streamRow(window, 3).boundingBox())?.y).toBe(rowTop);
 
     await app.evaluate(({ ipcMain }) => {
       ipcMain.emit('test:release-subtitle-read:3');

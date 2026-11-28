@@ -1,9 +1,6 @@
 import { clsx } from 'clsx';
 import type { FC } from 'react';
 
-import { Button } from '@renderer/components/ui/button';
-import { ChevronDownIcon } from '@renderer/components/ui/icons';
-import { Tooltip } from '@renderer/components/ui/tooltip';
 import type { LayoutPreset } from '@renderer/state/workspace';
 import { LAYOUT_PRESET_LABELS } from '@shared/constants';
 
@@ -57,10 +54,7 @@ export type WorkspaceToolbarProps = {
 
 /**
  * The workspace toolbar (visible while a file is loaded): the layout-preset
- * switches — quick panel arrangements instead of free-form docking — and the
- * `Actions ▾` extensibility slot, reserved (disabled) until the first
- * multi-input action (Merge subtitles, Sync tracks — roadmap step 6) lands;
- * the menu will list actions whose declared inputs match the selection.
+ * switches for quick panel arrangements.
  *
  * @param props - {@link WorkspaceToolbarProps}.
  * @returns The rendered toolbar.
@@ -94,32 +88,21 @@ export const WorkspaceToolbar: FC<WorkspaceToolbarProps> = ({
           <span
             aria-hidden
             style={{ gridTemplateColumns: miniColumns }}
-            className="inline-grid h-3 w-4.5 gap-px"
+            className={clsx(
+              'inline-grid h-3 w-4.5 gap-px',
+              option !== 'streams' && 'grid-rows-[minmax(0,1fr)_3px]'
+            )}
           >
             {miniColumns.split(' ').map((_, bar) => (
               <span key={bar} className="rounded-[1px] bg-current opacity-55" />
             ))}
+            {option !== 'streams' && (
+              <span className="col-span-full rounded-[1px] bg-current opacity-55" />
+            )}
           </span>
           {label}
         </button>
       ))}
-      <span className="grow" />
-      <Tooltip
-        side="bottom"
-        align="end"
-        content={
-          <span className="block w-72 whitespace-normal">
-            Home of future multi-input actions (Merge subtitles, Sync against
-            another track, …) — entries enable per the current selection once
-            those actions land.
-          </span>
-        }
-      >
-        <Button size="sm" disabled>
-          Actions
-          <ChevronDownIcon size={13} />
-        </Button>
-      </Tooltip>
     </div>
   );
 };

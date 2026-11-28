@@ -110,16 +110,16 @@ export const Select = <T extends string = string>({
         )}
       >
         {selected?.icon ? (
-          <span className="flex min-h-[1lh] items-center gap-1.5">
-            {selected.icon}
-            <span className={compact ? 'sr-only' : undefined}>
+          <span className="flex min-h-[1lh] min-w-0 items-center gap-1.5">
+            <span className="shrink-0">{selected.icon}</span>
+            <span className={compact ? 'sr-only' : 'min-w-0 truncate'}>
               {selected.label}
             </span>
           </span>
         ) : selected ? (
-          selected.label
+          <span className="block truncate">{selected.label}</span>
         ) : (
-          <span className="text-ink-soft">{placeholder}</span>
+          <span className="block truncate text-ink-soft">{placeholder}</span>
         )}
         <ChevronDownIcon
           size={12}

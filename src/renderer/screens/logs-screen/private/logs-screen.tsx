@@ -37,8 +37,8 @@ export const LogsScreen: FC = () => {
   const { showLogsFolder } = useLogsActions();
 
   return (
-    <section className="flex h-full min-h-0 flex-col p-4">
-      <header className="mb-3 flex items-center gap-2">
+    <section className="screen-body flex h-full flex-col">
+      <header className="flex items-center gap-2">
         <h1 className="text-lg font-semibold text-ink">Logs</h1>
         <span className="grow" />
         <Button size="sm" onClick={showLogsFolder}>
@@ -46,7 +46,7 @@ export const LogsScreen: FC = () => {
           Show logs folder
         </Button>
       </header>
-      <div className="mb-2.5 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Input
           type="search"
           size="sm"
@@ -74,7 +74,7 @@ export const LogsScreen: FC = () => {
       </div>
       <LogList
         entries={entries}
-        className="min-h-0 grow"
+        className="grow"
         empty={
           <EmptyState
             icon={<LogsIcon size={26} />}

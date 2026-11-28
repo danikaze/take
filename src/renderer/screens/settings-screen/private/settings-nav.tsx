@@ -34,8 +34,7 @@ export type SettingsNavProps<T extends string> = {
 /**
  * The Settings screen's section index (the wireframe's fixed left column):
  * one shortcut button per settings group. The entry whose section is in view
- * carries an accent bar — the same mark the section itself gets, visually
- * linking the two. The parent owns the section refs, the scrolling, and the
+ * carries an accent bar matching the accent border on its section heading. The parent owns the section refs, the scrolling, and the
  * scroll-spy that drives `activeId`.
  *
  * @param props - {@link SettingsNavProps}.

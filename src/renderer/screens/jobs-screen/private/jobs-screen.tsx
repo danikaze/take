@@ -29,8 +29,8 @@ export const JobsScreen: FC = () => {
   const { runAllJobs, dismissDoneRuns } = useJobActions();
 
   return (
-    <section className="p-4">
-      <header className="mb-1 flex max-w-205 items-center gap-2">
+    <section className="screen-body flex h-full flex-col overflow-y-auto">
+      <header className="flex shrink-0 items-center gap-2">
         <h1 className="text-lg font-semibold text-ink">Jobs</h1>
         <span className="grow" />
         {hasDoneRuns && (
@@ -56,15 +56,15 @@ export const JobsScreen: FC = () => {
               (extract, apply changes, …) will show up here as background jobs.
             </>
           }
-          className="max-w-205"
+          className="grow"
         />
       ) : (
         <>
-          <p className="mb-3.5 text-xs text-ink-soft">
+          <p className="text-xs text-ink-soft">
             Background ffmpeg operations, grouped into the runs that execute
             them together. Jobs keep running while you continue working.
           </p>
-          <ul className="flex max-w-205 flex-col gap-2.5">
+          <ul className="flex flex-col gap-2">
             {runIds.map((id) => (
               <li key={id}>
                 <RunListItem id={id} />

@@ -113,7 +113,11 @@ export const RunCard: FC<RunCardProps> = ({
           )}
         </header>
         <ul className="divide-y divide-line-soft">{children}</ul>
-        {run.command && <Code block>{run.command}</Code>}
+        {run.command && (
+          <Code block className="select-text">
+            {run.command}
+          </Code>
+        )}
         {run.status === 'running' && (
           <ProgressBar
             value={run.progress?.percent}
@@ -121,7 +125,7 @@ export const RunCard: FC<RunCardProps> = ({
           />
         )}
         {run.status === 'failed' && run.error && (
-          <p className="font-mono text-[11px] text-danger">
+          <p className="font-mono text-[11px] text-danger select-text">
             {run.error.excerpt}
           </p>
         )}

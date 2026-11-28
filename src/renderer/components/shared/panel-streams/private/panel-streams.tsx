@@ -244,6 +244,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
               <Button
                 size="sm"
                 square
+                className="size-[22px]"
                 disabled={!canExtractSelectedStreams}
                 ariaLabel="Extract selected streams"
                 onClick={(event) => onExtractSelectedStreams(event.ctrlKey)}
@@ -272,6 +273,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
               <Button
                 size="sm"
                 square
+                className="size-[22px]"
                 disabled={!canMergeSelectedSubtitles}
                 ariaLabel="Merge selected subtitles"
                 onClick={(event) => onMergeSelectedSubtitles(event.ctrlKey)}

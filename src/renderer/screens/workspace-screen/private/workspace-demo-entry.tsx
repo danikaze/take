@@ -23,7 +23,7 @@ export const WorkspaceDemoEntry: FC = () => {
   if (info?.isPackaged !== false) return null;
 
   return (
-    <div className="flex justify-center pb-2">
+    <div className="flex justify-center">
       <Tooltip
         side="top"
         content={

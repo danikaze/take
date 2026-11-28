@@ -63,7 +63,12 @@
 }
 
 body {
-  @apply bg-app text-ink;
+  @apply bg-app text-ink select-none;
+}
+
+/* Shared insets and gaps for the full-width screens. */
+@utility screen-body {
+  @apply min-h-0 min-w-0 gap-2 p-2;
 }
 
 /*
@@ -75,6 +80,12 @@ body {
  * with `cursor-pointer` themselves.
  */
 @layer base {
+  input,
+  textarea,
+  [contenteditable]:not([contenteditable='false']) {
+    user-select: text;
+  }
+
   button:not(:disabled),
   [role='button']:not(:disabled) {
     cursor: pointer;

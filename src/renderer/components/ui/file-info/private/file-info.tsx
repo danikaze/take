@@ -9,6 +9,8 @@ import type { FileDescriptor } from '@shared/media';
 export type FileInfoProps = {
   /** The file to display ({@link FileDescriptor}). */
   file: FileDescriptor;
+  /** Vertical alignment of the filename and its details. */
+  align?: 'baseline' | 'center';
   /**
    * Extra classes merged after the built-in ones (e.g. `font-mono` in the
    * status bar). Font size and family are inherited from the container.
@@ -31,9 +33,19 @@ export type FileInfoProps = {
  * // → sample.mkv  mkv · 356 MB
  * ```
  */
-export const FileInfo: FC<FileInfoProps> = ({ file, className }) => {
+export const FileInfo: FC<FileInfoProps> = ({
+  file,
+  align = 'baseline',
+  className,
+}) => {
   return (
-    <span className={clsx('inline-flex items-baseline gap-2', className)}>
+    <span
+      className={clsx(
+        'inline-flex gap-2',
+        align === 'center' ? 'items-center' : 'items-baseline',
+        className
+      )}
+    >
       <Code>{file.name}</Code>
       <DetailLine
         details={{

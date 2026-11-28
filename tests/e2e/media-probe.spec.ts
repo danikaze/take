@@ -133,9 +133,20 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
 
   // The file chip gained the container and duration ffprobe reported (the
   // details line joins them: `mkv · 0:06 · 80 KB`).
-  await expect(
-    window.getByRole('banner').getByText(/^mkv · 0:06 · /)
-  ).toBeVisible();
+  const topBar = window.getByRole('banner');
+  const fileDetails = topBar.getByText(/^mkv · 0:06 · /);
+  await expect(fileDetails).toBeVisible();
+  const detailsBox = (await fileDetails.boundingBox())!;
+  for (const item of [
+    topBar.getByText('sample-multitrack.mkv', { exact: true }),
+    topBar.getByRole('button', { name: 'Close file' }),
+  ]) {
+    const box = (await item.boundingBox())!;
+    expect(box.y + box.height / 2).toBeCloseTo(
+      detailsBox.y + detailsBox.height / 2,
+      1
+    );
+  }
 
   // The cue reads followed the probe: the English track shows its count,
   // and selecting it targets the editor at its cues — displayed formatted
@@ -153,6 +164,15 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(subtitles.getByText('<i>Run!</i>')).toHaveCount(0);
   await subtitles.getByRole('cell', { name: 'Run!' }).click();
   await expect(subtitles.locator('textarea')).toHaveValue('<i>Run!</i>');
+  await expect(subtitles.getByRole('columnheader', { name: 'Text' })).toHaveCSS(
+    'user-select',
+    'none'
+  );
+  await expect(subtitles.getByRole('cell', { name: 'Run!' })).toHaveCSS(
+    'user-select',
+    'text'
+  );
+  await expect(subtitles.locator('textarea')).toHaveCSS('user-select', 'text');
 
   // The timeline spans the FILE (6 s), not a fixed 60-second window: the
   // ruler ends at 0:06, and Zoom out has nothing wider to show.
@@ -303,6 +323,30 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(japaneseAudio.locator('svg[data-country="JP"]')).toBeVisible();
   await japaneseAudio.click();
   await expect(audioSelect).toHaveText(/#2 aac/);
+  await subtitleSelect.click();
+  await window.getByRole('option', { name: /#4 .*jpn/ }).click();
+  const previewHeader = window
+    .getByRole('heading', { name: 'Preview' })
+    .locator('..');
+  await previewHeader.evaluate((header) =>
+    header.setAttribute('style', 'width: 240px')
+  );
+  for (const label of [
+    audioSelect.getByText(/#2 aac/),
+    subtitleSelect.getByText(/#4 .*jpn/),
+  ]) {
+    await expect(label).toHaveCSS('text-overflow', 'ellipsis');
+    expect(
+      await label.evaluate((node) => node.scrollWidth > node.clientWidth)
+    ).toBe(true);
+  }
+  const headerBox = (await previewHeader.boundingBox())!;
+  const subtitleBox = (await subtitleSelect.boundingBox())!;
+  expect(subtitleBox.x + subtitleBox.width).toBeLessThanOrEqual(
+    headerBox.x + headerBox.width
+  );
+  await previewHeader.evaluate((header) => header.removeAttribute('style'));
+
   const waveformSelect = timeline.getByRole('button', { name: /waveform:/i });
   await expect(waveformSelect.locator('svg[data-country="JP"]')).toBeVisible();
   await expect.poll(readTracks).toEqual(['eng:false', 'jpn:true']);
@@ -361,6 +405,9 @@ test('offers the way to Settings when no ffprobe is available', async () => {
   await expect(
     window.getByRole('heading', { name: 'Advanced' })
   ).toBeInViewport();
+  await expect(
+    window.getByText('/nonexistent/take-e2e/ffmpeg', { exact: true })
+  ).toHaveCSS('user-select', 'text');
   await expect(window.getByText('file not found', { exact: true })).toHaveCount(
     2
   );
