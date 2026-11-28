@@ -23,6 +23,8 @@ export type PanelSubtitleProps = {
   stream?: SubtitleStreamDescriptor;
   /** The stream's cues, in file order (text raw — the table renders it formatted). */
   cues: readonly SubtitleCue[];
+  /** Playback duration used to limit forward offsets, when known. */
+  duration?: Milliseconds;
   /** Shows cues without editing or exporting the stream. */
   readOnly?: boolean;
   /** The stream's cues are still being read: the body shows a loading state instead of the table. */
@@ -43,6 +45,9 @@ export type PanelSubtitleProps = {
   onCueChange?: (index: number, cue: SubtitleCue) => void;
   /** Called with ±{@link OFFSET_STEP} by the header's − / + offset buttons. */
   onOffset?: (delta: Milliseconds) => void;
+  /** Whether the current stream can be exported or its edits saved. */
+  canExport?: boolean;
+  canSave?: boolean;
   /** Called by the "Export…" button. */
   onExport?: () => void;
   /** Called by the "Save" button (stages the edits as a pending job). */
@@ -74,6 +79,7 @@ const READ_FAILURE_COPY: Record<MediaQueryErrorKind, string> = {
 export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   stream,
   cues,
+  duration,
   readOnly,
   loading,
   readError,
@@ -84,6 +90,8 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   onSelectCue,
   onCueChange,
   onOffset,
+  canExport = true,
+  canSave = true,
   onExport,
   onSaveAsStream,
 }) => {
@@ -97,6 +105,14 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
 
   const selectedCue =
     selectedIndex !== undefined ? cues[selectedIndex] : undefined;
+  const canOffset = !!onOffset && !loading && !readError && cues.length > 0;
+  const canOffsetEarlier =
+    canOffset && cues.every((cue) => cue.start >= OFFSET_STEP);
+  const canOffsetLater =
+    canOffset &&
+    (duration === undefined ||
+      duration <= 0 ||
+      cues.every((cue) => cue.end < duration));
 
   return (
     <Card
@@ -121,24 +137,41 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
           {!readOnly && (
             <>
               <span className="text-[11px] text-ink-soft">offset</span>
-              <Tooltip content="-100ms to all cues (or selection)">
-                <Button size="sm" onClick={() => onOffset?.(-OFFSET_STEP)}>
+              <Tooltip content={`Move all cues ${OFFSET_STEP} ms earlier`}>
+                <Button
+                  size="sm"
+                  disabled={!canOffsetEarlier}
+                  onClick={() => onOffset?.(-OFFSET_STEP)}
+                >
                   −
                 </Button>
               </Tooltip>
-              <Tooltip content="+100ms to all cues (or selection)">
-                <Button size="sm" onClick={() => onOffset?.(OFFSET_STEP)}>
+              <Tooltip content={`Move all cues ${OFFSET_STEP} ms later`}>
+                <Button
+                  size="sm"
+                  disabled={!canOffsetLater}
+                  onClick={() => onOffset?.(OFFSET_STEP)}
+                >
                   +
                 </Button>
               </Tooltip>
-              <Button size="sm" onClick={onExport}>
+              <Button
+                size="sm"
+                disabled={!canExport || !onExport}
+                onClick={onExport}
+              >
                 Export…
               </Button>
               <Tooltip
                 align="end"
                 content="Saves the edited subtitle (staged as a pending job)"
               >
-                <Button variant="primary" size="sm" onClick={onSaveAsStream}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={!canSave || !onSaveAsStream}
+                  onClick={onSaveAsStream}
+                >
                   Save
                 </Button>
               </Tooltip>

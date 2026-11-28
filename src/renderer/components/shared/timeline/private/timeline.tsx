@@ -72,6 +72,9 @@ export type TimelineProps = {
   onChangeCue?: (index: number, cue: SubtitleCue) => void;
   /** Called with the timestamp under the pointer while clicking or dragging the ruler (seek/scrub). */
   onSeek?: (position: Milliseconds) => void;
+  /** Whether the window can be narrowed or widened. */
+  canZoomIn?: boolean;
+  canZoomOut?: boolean;
   /** Called by the header's zoom-in (narrower window) button. */
   onZoomIn?: () => void;
   /** Called by the header's zoom-out (wider window) button. */
@@ -124,6 +127,8 @@ export const Timeline: FC<TimelineProps> = ({
   onClearCueSelection,
   onChangeCue,
   onSeek,
+  canZoomIn = true,
+  canZoomOut = duration <= 0 || windowDuration < duration,
   onZoomIn,
   onZoomOut,
   onZoomBy,
@@ -137,9 +142,6 @@ export const Timeline: FC<TimelineProps> = ({
    */
   const [panCenter, setPanCenter] = useState<Milliseconds>();
   const { cmdOrControlKeySymbol } = useAppConstants();
-  /** The window already spans the whole media: nothing wider to show. */
-  const zoomedOut = duration > 0 && windowDuration >= duration;
-
   /** Pans the window to a new center, kept inside the media's range. */
   const pan = (center: Milliseconds): void => {
     const half = windowDuration / 2;
@@ -178,19 +180,23 @@ export const Timeline: FC<TimelineProps> = ({
           <span className="text-[11px] text-ink-soft">zoom</span>
           <Tooltip
             content={
-              zoomedOut
-                ? 'The window already spans the whole media'
+              !canZoomOut
+                ? 'Minimum zoom reached'
                 : `Zoom out (wider window) — or scroll the strip holding ${cmdOrControlKeySymbol}`
             }
           >
-            <Button size="sm" disabled={zoomedOut} onClick={onZoomOut}>
+            <Button size="sm" disabled={!canZoomOut} onClick={onZoomOut}>
               −
             </Button>
           </Tooltip>
           <Tooltip
-            content={`Zoom in (narrower window) — or scroll the strip holding ${cmdOrControlKeySymbol}`}
+            content={
+              !canZoomIn
+                ? 'Maximum zoom reached'
+                : `Zoom in (narrower window) — or scroll the strip holding ${cmdOrControlKeySymbol}`
+            }
           >
-            <Button size="sm" onClick={onZoomIn}>
+            <Button size="sm" disabled={!canZoomIn} onClick={onZoomIn}>
               +
             </Button>
           </Tooltip>

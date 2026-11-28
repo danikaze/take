@@ -149,6 +149,8 @@ export const PanelVideo: FC<PanelVideoProps> = ({
     })),
   ];
   const playing = clock.startedAt !== undefined;
+  const atStart = !playing && clock.position <= 0;
+  const atEnd = duration > 0 && clock.position >= duration;
 
   return (
     <Card
@@ -220,12 +222,12 @@ export const PanelVideo: FC<PanelVideoProps> = ({
           >
             <span className="flex items-center gap-1.5">
               <Tooltip content="Jump back (configurable)" align="start">
-                <Button size="sm" onClick={onJumpBack}>
+                <Button size="sm" disabled={atStart} onClick={onJumpBack}>
                   <JumpBackIcon size={13} title="Jump back" />
                 </Button>
               </Tooltip>
               <Tooltip content="Previous frame">
-                <Button size="sm" onClick={onPreviousFrame}>
+                <Button size="sm" disabled={atStart} onClick={onPreviousFrame}>
                   <PreviousFrameIcon size={13} title="Previous frame" />
                 </Button>
               </Tooltip>
@@ -239,12 +241,16 @@ export const PanelVideo: FC<PanelVideoProps> = ({
                 </Button>
               </Tooltip>
               <Tooltip content="Next frame">
-                <Button size="sm" onClick={onNextFrame}>
+                <Button
+                  size="sm"
+                  disabled={!playing && atEnd}
+                  onClick={onNextFrame}
+                >
                   <NextFrameIcon size={13} title="Next frame" />
                 </Button>
               </Tooltip>
               <Tooltip content="Jump forward (configurable)">
-                <Button size="sm" onClick={onJumpForward}>
+                <Button size="sm" disabled={atEnd} onClick={onJumpForward}>
                   <JumpForwardIcon size={13} title="Jump forward" />
                 </Button>
               </Tooltip>

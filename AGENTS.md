@@ -1300,8 +1300,9 @@ pipe:1` — ffmpeg converts whatever TEXT codec the track has (`subrip`,
      `3 cues` on the row, the italic cue rendered as `<em>` in the table
      and the raw `<i>Run!</i>` in the textarea. **The timeline spans the FILE** (fixed the same day): the visible window
      is the zoom level CAPPED at the playback duration
-     (`effectiveTimelineWindowAtom`, `zoomBy`'s bounds capped too, Zoom out
-     disabled at the cap) — before, a fixed 60-second default left a
+     (`effectiveTimelineWindowAtom`, with `zoomBy`'s bounds capped too).
+     Both zoom buttons disable at their respective window bounds. Before,
+     a fixed 60-second default left a
      6-second file with 54 seconds of dead strip after its end, which the
      24-minute demo had hidden; and the strip's extent now reads the same
      `playbackDurationAtom` as the seek bar, per the two-source duration
@@ -2537,11 +2538,18 @@ folder, Open in editor).
   and per-cue time shifts (kept RELATIVE to pristine ⊕ offset, so a later
   offset nudge still moves time-edited cues with the rest of the stream);
   the edited cue list derives as pristine ⊕ overlay, so the diff IS the
-  state. The Subtitles panel's "Save" converts the overlay into a pending
+  state. The Subtitles panel offsets all cues in 100 ms steps. The earlier
+  button disables when a step would move any cue start before zero, and
+  the later button disables once any cue ends at or past the known media
+  duration. Save requires loaded cues with unapplied edits. Export follows
+  the Streams panel's text subtitle extraction rule. The panel's "Save"
+  converts the overlay into a pending
   add-stream job (work-in-progress becomes a declared intent owned by the
   jobs domain; the decided END state is updating the edited stream through
   one reusable job — see "Known TODOs").
 - **Playback position is a clock anchor, not a ticking number (decided).**
+  Preview jumps disable at their playback boundary. Frame-step buttons
+  disable at their boundary while paused, since stepping also pauses playback.
   `state/workspace.ts` anchors a `PlaybackClock`
   (`src/renderer/shared/playback`): a position plus a `performance.now()`
   stamp while playing, replaced only on play/pause/seek — nothing ticks or

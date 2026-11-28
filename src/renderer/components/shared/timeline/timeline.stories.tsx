@@ -53,6 +53,8 @@ const SAMPLE_AUDIO_STREAMS: readonly AudioStreamDescriptor[] = [
 ];
 
 const DURATION = 1_452_400;
+const MIN_WINDOW = 10_000;
+const MAX_WINDOW = 120_000;
 
 /**
  * The full panel wired up: click a block to select, drag its body to move
@@ -83,13 +85,17 @@ const InteractiveTimeline: FC = () => {
             current.map((entry, position) => (position === index ? cue : entry))
           )
         }
+        canZoomIn={windowDuration > MIN_WINDOW}
+        canZoomOut={windowDuration < MAX_WINDOW}
         onZoomIn={() =>
-          setWindowDuration((span) => Math.max(10_000, span - 10_000))
+          setWindowDuration((span) => Math.max(MIN_WINDOW, span - 10_000))
         }
-        onZoomOut={() => setWindowDuration((span) => span + 10_000)}
+        onZoomOut={() =>
+          setWindowDuration((span) => Math.min(MAX_WINDOW, span + 10_000))
+        }
         onZoomBy={(factor) =>
           setWindowDuration((span) =>
-            Math.min(120_000, Math.max(10_000, span * factor))
+            Math.min(MAX_WINDOW, Math.max(MIN_WINDOW, span * factor))
           )
         }
       />

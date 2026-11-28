@@ -2,6 +2,7 @@ import { atom, getDefaultStore, useAtom, useAtomValue } from 'jotai';
 import { atomFamily } from 'jotai-family';
 
 import type { PlaybackClock } from '@renderer/shared/playback';
+import { subtitleCodecKind } from '@shared/media';
 import type { SubtitleCue, SubtitleStreamDescriptor } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 import { fileStem, siblingFilePath } from '@shared/utils/file-path';
@@ -68,8 +69,10 @@ const effectiveTimelineWindowAtom = atom<Milliseconds>((get) => {
 });
 
 /** The zoom range for the loaded media: the fixed bounds, capped by its length. */
-function timelineWindowBounds(): { min: Milliseconds; max: Milliseconds } {
-  const duration = store.get(playbackDurationAtom);
+function timelineWindowBounds(duration: Milliseconds): {
+  min: Milliseconds;
+  max: Milliseconds;
+} {
   const max =
     duration > 0
       ? Math.min(MAX_TIMELINE_WINDOW, duration)
@@ -182,6 +185,25 @@ const hasUnsavedCueEditsAtom = atom((get) => {
   const index = get(editedSubtitleIndexAtom);
   const edits = index === undefined ? undefined : get(cueEditsAtom).get(index);
   return edits !== undefined && !isEmptyCueEdits(edits);
+});
+
+const canSaveCuesAtom = atom((get) => {
+  const status = get(editedReadStateAtom)?.status;
+  return (
+    get(hasUnsavedCueEditsAtom) &&
+    get(editedCuesAtom).length > 0 &&
+    status !== 'loading' &&
+    status !== 'failed'
+  );
+});
+
+const exportableSubtitleAtom = atom((get) => {
+  const stream = get(editedStreamAtom);
+  return stream &&
+    !get(viewingExternalSubtitleAtom) &&
+    subtitleCodecKind(stream.codec) === 'text'
+    ? stream
+    : undefined;
 });
 
 /**
@@ -297,6 +319,7 @@ export function offsetCues(delta: Milliseconds): void {
  * reusable job — see AGENTS.md "Known TODOs".
  */
 export function saveCuesAsStream(): void {
+  if (!store.get(canSaveCuesAtom)) return;
   const media = store.get(loadedMediaAtom);
   const stream = store.get(editedStreamAtom);
   if (!media || !stream || store.get(viewingExternalSubtitleAtom)) return;
@@ -322,8 +345,8 @@ export function saveCuesAsStream(): void {
 /** Stages exporting the edited stream to its own file (pending job). */
 export function exportCues(): void {
   const media = store.get(loadedMediaAtom);
-  const stream = store.get(editedStreamAtom);
-  if (!media || !stream || store.get(viewingExternalSubtitleAtom)) return;
+  const stream = store.get(exportableSubtitleAtom);
+  if (!media || !stream) return;
   stageJob('extract-stream', { source: media.file, stream }).catch(
     (error: unknown) => {
       log.error(
@@ -344,7 +367,7 @@ export function exportCues(): void {
  *   `> 1` widens (zooms out).
  */
 export function zoomBy(factor: number): void {
-  const { min, max } = timelineWindowBounds();
+  const { min, max } = timelineWindowBounds(store.get(playbackDurationAtom));
   store.set(
     timelineWindowDurationAtom,
     Math.min(
@@ -372,6 +395,8 @@ export type SubtitleEditing = {
   stream: SubtitleStreamDescriptor | undefined;
   /** Its cues, as edited (overlay applied), in file order. */
   cues: readonly SubtitleCue[];
+  /** Playback duration, or zero while it is unknown. */
+  duration: Milliseconds;
   /**
    * Where the stream's cue read stands — `loading` while ffmpeg still
    * reads it, `failed` with the reason; `undefined` when nothing is being
@@ -394,8 +419,8 @@ export type SubtitleEditing = {
   saveAsStream: () => void;
   /** Stages an export of the edited stream (see {@link exportCues}). */
   exportCues: () => void;
-  /** Whether unapplied cue edits exist (gates close/load confirms). */
-  hasUnsavedEdits: boolean;
+  canSave: boolean;
+  canExport: boolean;
 };
 
 /**
@@ -410,6 +435,7 @@ export function useSubtitleEditing(): SubtitleEditing {
     readOnly: useAtomValue(viewingExternalSubtitleAtom),
     stream: useAtomValue(editedStreamAtom),
     cues: useAtomValue(editedCuesAtom),
+    duration: useAtomValue(playbackDurationAtom),
     readState: useAtomValue(editedReadStateAtom),
     search,
     setSearch,
@@ -419,7 +445,8 @@ export function useSubtitleEditing(): SubtitleEditing {
     offsetCues,
     saveAsStream: saveCuesAsStream,
     exportCues,
-    hasUnsavedEdits: useAtomValue(hasUnsavedCueEditsAtom),
+    canSave: useAtomValue(canSaveCuesAtom),
+    canExport: useAtomValue(exportableSubtitleAtom) !== undefined,
   };
 }
 
@@ -462,6 +489,9 @@ export type TimelineView = {
   selectCue: (cueIndex: number) => void;
   /** Edits a cue's times — the timeline's block drags (see {@link changeCue}). */
   changeCue: ((cueIndex: number, cue: SubtitleCue) => void) | undefined;
+  /** Whether the window can be narrowed or widened. */
+  canZoomIn: boolean;
+  canZoomOut: boolean;
   /** Zooms in (narrower window). */
   zoomIn: () => void;
   /** Zooms out (wider window). */
@@ -486,6 +516,9 @@ export function useTimeline(): TimelineView {
   const primaryIndex = useAtomValue(primarySubtitleIndexAtom);
   const editingSecondary = useAtomValue(editingSecondarySubtitleAtom);
   const selectedIndex = useAtomValue(clampedSelectedCueAtom);
+  const duration = useAtomValue(playbackDurationAtom);
+  const windowDuration = useAtomValue(effectiveTimelineWindowAtom);
+  const { min, max } = timelineWindowBounds(duration);
   return {
     cues: useAtomValue(primaryCuesAtom),
     secondaryCues,
@@ -495,8 +528,8 @@ export function useTimeline(): TimelineView {
         ? (index, cue) => changeStreamCue(secondaryKey, index, cue)
         : undefined,
     clock: useAtomValue(playbackClockAtom),
-    duration: useAtomValue(playbackDurationAtom),
-    windowDuration: useAtomValue(effectiveTimelineWindowAtom),
+    duration,
+    windowDuration,
     waveform: useAtomValue(selectedWaveformAtom),
     selectedIndex: editingSecondary ? undefined : selectedIndex,
     secondarySelectedIndex: editingSecondary ? selectedIndex : undefined,
@@ -506,6 +539,8 @@ export function useTimeline(): TimelineView {
       primaryIndex === undefined
         ? undefined
         : (index, cue) => changeStreamCue(primaryIndex, index, cue),
+    canZoomIn: windowDuration > min,
+    canZoomOut: windowDuration < max,
     zoomIn,
     zoomOut,
     zoomBy,

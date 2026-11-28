@@ -59,6 +59,8 @@ export const WorkspaceTimeline: FC = () => {
       onClearCueSelection={timeline.clearCueSelection}
       onChangeCue={timeline.changeCue}
       onSeek={seek}
+      canZoomIn={timeline.canZoomIn}
+      canZoomOut={timeline.canZoomOut}
       onZoomIn={timeline.zoomIn}
       onZoomOut={timeline.zoomOut}
       onZoomBy={timeline.zoomBy}

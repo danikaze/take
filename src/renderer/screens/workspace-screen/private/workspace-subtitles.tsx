@@ -20,6 +20,7 @@ export const WorkspaceSubtitles: FC = () => {
     <PanelSubtitle
       stream={editing.stream}
       cues={editing.cues}
+      duration={editing.duration}
       readOnly={editing.readOnly}
       loading={editing.readState?.status === 'loading'}
       readError={
@@ -34,6 +35,8 @@ export const WorkspaceSubtitles: FC = () => {
       onSelectCue={editing.selectCue}
       onCueChange={editing.changeCue}
       onOffset={editing.offsetCues}
+      canExport={editing.canExport}
+      canSave={editing.canSave}
       onExport={editing.exportCues}
       onSaveAsStream={editing.saveAsStream}
     />
