@@ -42,7 +42,9 @@ subtitle synchronization (global delay, per-line time/duration edits).
    - 3.3 ✅ `components/shared` complete: app-shell bars (`app-top-bar`,
      `app-nav-bar`, `app-status-bar`), the streams panel (`stream-list-item` +
      `panel-streams`, with a compact type-filter dropdown that shows All or
-     the active type icon when closed and full labels when open), the
+     the active type icon when closed and full labels when open, and a 48px
+     minimum row height that fits the action buttons and both text lines as
+     selection changes and details load), the
      preview (`panel-video`: track selects, overlay,
      transport), the subtitle editing set (`cue-table` — rows carry full-list
      indices so filtered views keep numbering — `timeline`, `panel-subtitle`;

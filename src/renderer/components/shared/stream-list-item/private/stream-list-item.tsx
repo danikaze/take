@@ -143,7 +143,7 @@ export const StreamListItem: FC<StreamListItemProps> = ({
     <div
       onClick={interactive ? onSelect : undefined}
       className={clsx(
-        'group flex items-center gap-2 border-b border-l-3 border-b-line-soft px-2.5 py-1.5',
+        'group flex min-h-12 items-center gap-2 border-b border-l-3 border-b-line-soft px-2.5 py-1.5',
         selected
           ? 'border-l-accent'
           : staged === 'added'
