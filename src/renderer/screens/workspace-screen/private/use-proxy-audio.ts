@@ -25,9 +25,10 @@ const PROXY_DRIFT_SECONDS = 0.15;
  * @param audioRef - The `<audio>` element playing the proxy.
  * @param url - The proxy's URL; `undefined` while there is none (nothing to sync).
  * @param volume - The volume percentage, 0–100.
+ * @param muted - Whether the preview is muted.
  * @example
  * ```tsx
- * useProxyAudio(videoRef, audioRef, proxyUrl, playback.volume);
+ * useProxyAudio(videoRef, audioRef, proxyUrl, playback.volume, playback.muted);
  * return proxyUrl && <audio ref={audioRef} src={proxyUrl} preload="auto" />;
  * ```
  */
@@ -35,7 +36,8 @@ export function useProxyAudio(
   videoRef: RefObject<HTMLVideoElement | null>,
   audioRef: RefObject<HTMLAudioElement | null>,
   url: string | undefined,
-  volume: number
+  volume: number,
+  muted: boolean
 ): void {
   // Volume is 0-100 in state, 0-1 on the element; re-applied when a new
   // proxy element mounts.
@@ -43,7 +45,8 @@ export function useProxyAudio(
     const audio = audioRef.current;
     if (!audio) return;
     audio.volume = volume / 100;
-  }, [audioRef, url, volume]);
+    audio.muted = muted;
+  }, [audioRef, url, volume, muted]);
 
   useEffect(() => {
     const video = videoRef.current;

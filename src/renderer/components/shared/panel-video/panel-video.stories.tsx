@@ -56,6 +56,7 @@ const FRAME_DURATION = 1000 / 23.976;
 const InteractivePanel: FC = () => {
   const [clock, setClock] = useState<PlaybackClock>({ position: CURRENT });
   const [volume, setVolume] = useState(60);
+  const [muted, setMuted] = useState(false);
   const [audio, setAudio] = useState<number | undefined>(1);
   const [subtitle, setSubtitle] = useState<number | undefined>(4);
 
@@ -96,6 +97,7 @@ const InteractivePanel: FC = () => {
         clock={clock}
         duration={DURATION}
         volume={volume}
+        muted={muted}
         onSelectAudio={setAudio}
         onSelectSubtitle={setSubtitle}
         onTogglePlay={togglePlay}
@@ -104,7 +106,11 @@ const InteractivePanel: FC = () => {
         onJumpForward={() => seekTo(livePosition() + 5000)}
         onPreviousFrame={() => seekTo(livePosition() - FRAME_DURATION)}
         onNextFrame={() => seekTo(livePosition() + FRAME_DURATION)}
-        onVolumeChange={setVolume}
+        onToggleMute={() => setMuted((current) => !current)}
+        onVolumeChange={(value) => {
+          setVolume(value);
+          setMuted(false);
+        }}
       />
     </div>
   );
@@ -249,6 +255,7 @@ const RealVideoPanel: FC = () => {
   const [clock, setClock] = useState<PlaybackClock>({ position: 0 });
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(60);
+  const [muted, setMuted] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -323,6 +330,7 @@ const RealVideoPanel: FC = () => {
           clock={clock}
           duration={duration}
           volume={volume}
+          muted={muted}
           onTogglePlay={togglePlay}
           onSeek={seekTo}
           onJumpBack={() => seekTo(livePosition() - 5000)}
@@ -331,11 +339,16 @@ const RealVideoPanel: FC = () => {
             seekTo(livePosition() - REAL_FRAME_DURATION_MS)
           }
           onNextFrame={() => seekTo(livePosition() + REAL_FRAME_DURATION_MS)}
-          onVolumeChange={setVolume}
+          onToggleMute={() => setMuted((current) => !current)}
+          onVolumeChange={(value) => {
+            setVolume(value);
+            setMuted(false);
+          }}
         >
           <video
             ref={videoRef}
             src={src}
+            muted={muted}
             className="h-full w-full object-contain"
             onLoadedMetadata={(event) =>
               setDuration(event.currentTarget.duration * 1000)

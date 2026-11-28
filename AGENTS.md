@@ -2548,6 +2548,9 @@ folder, Open in editor).
   jobs domain; the decided END state is updating the edited stream through
   one reusable job — see "Known TODOs").
 - **Playback position is a clock anchor, not a ticking number (decided).**
+  Preview transport starts with Go to beginning and ends with Go to end.
+  The speaker button mutes both native and proxy playback while preserving
+  the slider level. The slider is hollow while muted, and using it unmutes.
   Preview jumps disable at their playback boundary. Frame-step buttons
   disable at their boundary while paused, since stepping also pauses playback.
   `state/workspace.ts` anchors a `PlaybackClock`
@@ -2629,12 +2632,14 @@ folder, Open in editor).
 
 ### Minimum sizes (content-driven)
 
-- Every Workspace panel's minimum width is its card header's CONTENT: the
+- Workspace panel minimum widths must fit each card header's content: the
   title plus the action buttons, which must never clip or hide — everything
   below a header may shrink or truncate instead (e.g. a stream row's title
   ellipsizes). The measured values live in `PANEL_MIN_WIDTHS`
   (`src/shared/constants.ts`, docs there say how to re-measure) and are the
-  workspace grid's `minmax()` column minimums. When a preset's minimums
+  workspace grid's `minmax()` column minimums. Preview has a 437px minimum
+  to fit its transport, which switches to two rows below a 610px panel width.
+  When a preset's minimums
   exceed the window (e.g. `all` in a narrow window), the grid scrolls
   horizontally rather than hiding anything.
 - The app window's `minWidth` (`WINDOW_MIN_WIDTH`, same file, asserted by

@@ -259,7 +259,7 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
           audioProxy.external ? undefined : media.file.duration
         );
 
-  useProxyAudio(videoRef, audioRef, proxyUrl, playback.volume);
+  useProxyAudio(videoRef, audioRef, proxyUrl, playback.volume, playback.muted);
 
   // Turning the conversion on converts the selected track if it needs it
   // (turning it off is main's to follow: it cancels the conversion).
@@ -273,8 +273,8 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    video.muted = !playsInElement;
-  }, [playsInElement, videoUrl]);
+    video.muted = playback.muted || !playsInElement;
+  }, [playback.muted, playsInElement, videoUrl]);
 
   // The selected audio stream is the one the element PLAYS, not just the
   // waveform's source: enable its entry of `audioTracks` and disable the
@@ -355,6 +355,7 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
         clock={playback.clock}
         duration={playback.duration}
         volume={playback.volume}
+        muted={playback.muted}
         onSelectAudio={playback.selectAudio}
         onSelectSubtitle={playback.selectSubtitle}
         onTogglePlay={playback.togglePlay}
@@ -364,6 +365,7 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
         onPreviousFrame={playback.previousFrame}
         onNextFrame={playback.nextFrame}
         onVolumeChange={playback.setVolume}
+        onToggleMute={playback.toggleMute}
       >
         {videoUrl && (
           <>

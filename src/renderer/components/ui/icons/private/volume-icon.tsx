@@ -9,11 +9,21 @@ import { IconBase, type IconProps } from './icon-base';
  *   default 18), `className`, and an accessible `title`.
  * @returns The rendered SVG icon.
  */
-export const VolumeIcon: FC<IconProps> = (props) => {
+export const VolumeIcon: FC<IconProps & { muted?: boolean }> = ({
+  muted,
+  ...props
+}) => {
   return (
     <IconBase {...props}>
       <path d="M11 5 6.5 9H3.5v6h3L11 19V5z" />
-      <path d="M15 9a4.2 4.2 0 0 1 0 6" />
+      {muted ? (
+        <path className="text-danger" d="m15 9.5 5 5m0-5-5 5" />
+      ) : (
+        <>
+          <path d="M14 9a4.2 4.2 0 0 1 0 6" />
+          <path d="M17 6a8.5 8.5 0 0 1 0 12" />
+        </>
+      )}
     </IconBase>
   );
 };

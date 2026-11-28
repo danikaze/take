@@ -12,12 +12,8 @@ import { IconBase, type IconProps } from './icon-base';
 export const PreviousFrameIcon: FC<IconProps> = (props) => {
   return (
     <IconBase {...props}>
-      <path d="M7 5.5v13" />
-      <path
-        d="M17 6.5 10.5 12l6.5 5.5v-11z"
-        fill="currentColor"
-        stroke="none"
-      />
+      <path d="M19 5.5v13" />
+      <path d="M4 12 14.5 5.5v13z" fill="currentColor" stroke="none" />
     </IconBase>
   );
 };

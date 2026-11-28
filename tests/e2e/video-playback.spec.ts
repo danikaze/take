@@ -42,6 +42,7 @@ type VideoElementLike = {
   currentTime: number;
   paused: boolean;
   volume: number;
+  muted: boolean;
   videoWidth: number;
 };
 
@@ -165,10 +166,20 @@ test.describe('real <video> playback (no ffmpeg/ffprobe involved)', () => {
     const volumeBar = window.getByLabel('Volume');
     const volumeBox = await volumeBar.boundingBox();
     if (!volumeBox) throw new Error('volume bar has no layout box');
+    const readMuted = () =>
+      video.evaluate(
+        (element) => (element as unknown as VideoElementLike).muted
+      );
+    const initialVolume = await volumeBar.inputValue();
+    await window.getByRole('button', { name: 'Mute', exact: true }).click();
+    await expect.poll(readMuted).toBe(true);
+    await expect(volumeBar).toHaveValue(initialVolume);
+
     await window.mouse.click(
       volumeBox.x + volumeBox.width * 0.2,
       volumeBox.y + volumeBox.height / 2
     );
+    await expect.poll(readMuted).toBe(false);
     await expect
       .poll(() =>
         video.evaluate(

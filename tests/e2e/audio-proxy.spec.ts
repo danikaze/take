@@ -149,6 +149,11 @@ test('plays an AC-3 track through an audio proxy, an AAC one in the element', as
   await expect
     .poll(() => mediaProperty(window, 'audio', 'duration'))
     .toBeGreaterThan(5.5);
+  await window.getByRole('button', { name: 'Mute', exact: true }).click();
+  await expect.poll(() => mediaProperty(window, 'audio', 'muted')).toBe(true);
+  await window.getByRole('button', { name: 'Unmute', exact: true }).click();
+  await expect.poll(() => mediaProperty(window, 'audio', 'muted')).toBe(false);
+  expect(await mediaProperty(window, 'video', 'muted')).toBe(true);
   // Chromium lists only the track it can decode.
   const readTracks = () =>
     window.locator('video').evaluate((node) => {

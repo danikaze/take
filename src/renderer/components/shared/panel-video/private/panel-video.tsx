@@ -4,12 +4,15 @@ import type { FC, ReactNode } from 'react';
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
 import {
+  GoToBeginningIcon,
+  GoToEndIcon,
   JumpBackIcon,
   JumpForwardIcon,
   NextFrameIcon,
   PauseIcon,
   PlayIcon,
   PreviousFrameIcon,
+  VolumeIcon,
 } from '@renderer/components/ui/icons';
 import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { Tooltip } from '@renderer/components/ui/tooltip';
@@ -69,6 +72,8 @@ export type PanelVideoProps = {
   duration: Milliseconds;
   /** Volume percentage, 0–100. */
   volume: number;
+  /** Silences playback while preserving the volume level. */
+  muted?: boolean;
   /** Called with the stream index of the chosen audio track. */
   onSelectAudio?: (index: number) => void;
   /** Called with the chosen subtitle stream index, `undefined` for off. */
@@ -87,6 +92,8 @@ export type PanelVideoProps = {
   onNextFrame?: () => void;
   /** Called with the new volume percentage while sliding. */
   onVolumeChange?: (volume: number) => void;
+  /** Toggles mute without moving the volume slider. */
+  onToggleMute?: () => void;
 };
 
 /** The Audio-track select label for one stream (`#1 aac · jpn 5.1`). */
@@ -127,6 +134,7 @@ export const PanelVideo: FC<PanelVideoProps> = ({
   clock,
   duration,
   volume,
+  muted,
   onSelectAudio,
   onSelectSubtitle,
   onTogglePlay,
@@ -136,6 +144,7 @@ export const PanelVideo: FC<PanelVideoProps> = ({
   onPreviousFrame,
   onNextFrame,
   onVolumeChange,
+  onToggleMute,
 }) => {
   const audioOptions: SelectOption[] = audioStreams.map((stream) => ({
     value: String(stream.index),
@@ -155,6 +164,7 @@ export const PanelVideo: FC<PanelVideoProps> = ({
   return (
     <Card
       title="Preview"
+      className="@container"
       flush
       actions={
         <>
@@ -205,23 +215,31 @@ export const PanelVideo: FC<PanelVideoProps> = ({
             <AudioNote note={audioNote} onOpenSettings={onOpenAudioSettings} />
           )}
         </div>
-        <div className="@container flex flex-none flex-col gap-2 p-2.5">
+        <div className="flex flex-none flex-col gap-2 p-2.5">
           <TransportSeekBar clock={clock} duration={duration} onSeek={onSeek} />
-          {/* Responsive transport (container query on the wrapper above),
-              a grid so the two modes share one DOM. Narrow: row 1 is
-              buttons · 1fr gutter · volume bar, row 2 repeats the shape
-              underneath — timecode centered in the BUTTONS column (exactly
-              as wide as them), "vol" centered under the bar. Wide
-              (threshold measured from the single-line content): everything
-              joins one line — buttons · timecode · gutter · vol · bar. */}
+          {/* The Card's 608px content box is 610px including its borders.
+              Both transport layouts share one grid. Narrow: row 1 is
+              buttons · 1fr gutter · volume controls, with the timecode
+              centered under the buttons. Wide: buttons · timecode ·
+              gutter · volume controls on one line. */}
           <div
             className={clsx(
               'grid items-center gap-x-1.5 gap-y-1',
-              'grid-cols-[auto_1fr_auto] @min-[520px]:grid-cols-[auto_auto_1fr_auto_auto]'
+              'grid-cols-[auto_1fr_auto] @min-[608px]:grid-cols-[auto_auto_1fr_auto]'
             )}
           >
-            <span className="flex items-center gap-1.5">
-              <Tooltip content="Jump back (configurable)" align="start">
+            <span className="flex flex-wrap items-center gap-1.5">
+              <Tooltip content="Go to beginning" align="start">
+                <Button
+                  size="sm"
+                  disabled={atStart || !onSeek}
+                  ariaLabel="Go to beginning"
+                  onClick={() => onSeek?.(0)}
+                >
+                  <GoToBeginningIcon size={13} />
+                </Button>
+              </Tooltip>
+              <Tooltip content="Jump back (configurable)">
                 <Button size="sm" disabled={atStart} onClick={onJumpBack}>
                   <JumpBackIcon size={13} title="Jump back" />
                 </Button>
@@ -254,6 +272,16 @@ export const PanelVideo: FC<PanelVideoProps> = ({
                   <JumpForwardIcon size={13} title="Jump forward" />
                 </Button>
               </Tooltip>
+              <Tooltip content="Go to end" align="end">
+                <Button
+                  size="sm"
+                  disabled={atEnd || duration <= 0 || !onSeek}
+                  ariaLabel="Go to end"
+                  onClick={() => onSeek?.(duration)}
+                >
+                  <GoToEndIcon size={13} />
+                </Button>
+              </Tooltip>
             </span>
             <TransportTimecode
               clock={clock}
@@ -261,25 +289,29 @@ export const PanelVideo: FC<PanelVideoProps> = ({
               className={clsx(
                 'col-start-1 row-start-2 text-center',
                 'font-mono text-[11px] text-ink-soft',
-                '@min-[520px]:col-start-2 @min-[520px]:row-start-1 @min-[520px]:text-left'
+                '@min-[608px]:col-start-2 @min-[608px]:row-start-1 @min-[608px]:text-left'
               )}
             />
-            <span
-              className={clsx(
-                'col-start-3 row-start-2 text-center',
-                'text-[11px] text-ink-soft',
-                '@min-[520px]:col-start-4 @min-[520px]:row-start-1 @min-[520px]:text-left'
-              )}
-            >
-              {/* The full word fits nicely on its own line; terse inline. */}
-              <span className="@min-[520px]:hidden">volume</span>
-              <span className="hidden @min-[520px]:inline">vol</span>
+            <span className="col-start-3 row-start-1 flex items-center gap-1.5 @min-[608px]:col-start-4">
+              <Tooltip content={muted ? 'Unmute' : 'Mute'} align="end">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  square
+                  ariaLabel={muted ? 'Unmute' : 'Mute'}
+                  disabled={!onToggleMute}
+                  onClick={onToggleMute}
+                >
+                  <VolumeIcon size={16} muted={muted} />
+                </Button>
+              </Tooltip>
+              <VolumeBar
+                value={volume}
+                muted={muted}
+                onChange={(value) => onVolumeChange?.(value)}
+                className="w-18"
+              />
             </span>
-            <VolumeBar
-              value={volume}
-              onChange={(value) => onVolumeChange?.(value)}
-              className="col-start-3 row-start-1 w-18 @min-[520px]:col-start-5"
-            />
           </div>
         </div>
       </div>

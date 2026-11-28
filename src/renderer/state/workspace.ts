@@ -384,7 +384,7 @@ const playingAtom = atom(
 );
 
 /** Volume percentage, 0–100. */
-const volumeAtom = atom(DEFAULT_VOLUME);
+const volumeAtom = atom({ volume: DEFAULT_VOLUME, muted: false });
 
 /**
  * Stream index of the audio track "playing" — and the waveform's source.
@@ -1963,7 +1963,15 @@ export function nextFrame(): void {
  * @param volume - The volume percentage.
  */
 export function setVolume(volume: number): void {
-  store.set(volumeAtom, Math.min(Math.max(0, volume), 100));
+  store.set(volumeAtom, {
+    volume: Math.min(Math.max(0, volume), 100),
+    muted: false,
+  });
+}
+
+/** Toggles preview mute while retaining the slider value. */
+function toggleMute(): void {
+  store.set(volumeAtom, (current) => ({ ...current, muted: !current.muted }));
 }
 
 /**
@@ -2191,6 +2199,7 @@ export type PlaybackState = {
   duration: Milliseconds;
   /** Volume percentage, 0–100. */
   volume: number;
+  muted: boolean;
   /** Stream index of the audio track playing, if any. */
   selectedAudioIndex: number | undefined;
   /** Stream index of the overlaid subtitle track; `undefined` = off. */
@@ -2209,6 +2218,7 @@ export type PlaybackState = {
   nextFrame: () => void;
   /** Sets the volume (0–100). */
   setVolume: (volume: number) => void;
+  toggleMute: () => void;
   /** Selects the audio track — the waveform's source too (see {@link selectAudio}). */
   selectAudio: (index: number) => void;
   /**
@@ -2248,7 +2258,7 @@ export function usePlayback(): PlaybackState {
   return {
     clock: useAtomValue(playbackClockAtom),
     duration: useAtomValue(playbackDurationAtom),
-    volume: useAtomValue(volumeAtom),
+    ...useAtomValue(volumeAtom),
     selectedAudioIndex: useAtomValue(selectedAudioIndexAtom),
     selectedSubtitleIndex: useAtomValue(overlaySubtitleIndexAtom),
     togglePlay,
@@ -2258,6 +2268,7 @@ export function usePlayback(): PlaybackState {
     previousFrame,
     nextFrame,
     setVolume,
+    toggleMute,
     selectAudio,
     ensureWaveform,
     selectSubtitle,

@@ -12,8 +12,8 @@ import { IconBase, type IconProps } from './icon-base';
 export const NextFrameIcon: FC<IconProps> = (props) => {
   return (
     <IconBase {...props}>
-      <path d="M17 5.5v13" />
-      <path d="M7 6.5 13.5 12 7 17.5v-11z" fill="currentColor" stroke="none" />
+      <path d="M5 5.5v13" />
+      <path d="M20 12 9.5 5.5v13z" fill="currentColor" stroke="none" />
     </IconBase>
   );
 };

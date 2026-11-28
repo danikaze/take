@@ -40,7 +40,8 @@ export const ABOUT_LINKS: readonly AboutLink[] = [
 
 /**
  * Content-driven minimum widths (px) of the Workspace panels: each is the
- * measured width of the panel header's title + action buttons — which must
+ * measured width required by its header controls or Preview transport. The
+ * panel header's title and action buttons must
  * never clip or hide (everything below a header may shrink or truncate
  * instead) — rounded up a few px for cross-platform font variance. The
  * workspace grid uses them as its column minimums, and
@@ -49,8 +50,8 @@ export const ABOUT_LINKS: readonly AboutLink[] = [
  * header's gap, padding, and borders).
  */
 export const PANEL_MIN_WIDTHS = {
-  /** Preview: title + the audio/subtitle track selects. */
-  preview: 368,
+  /** Preview: header controls and the two-line transport. */
+  preview: 437,
   /** Streams: title + the filter chips + "+ Add". */
   streams: 328,
   /** Subtitles: title + search + offset − / + + Export + Save. */
