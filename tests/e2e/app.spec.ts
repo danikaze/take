@@ -26,6 +26,14 @@ const DROP_ZONE_TEXT = 'Drop a video here to start working';
 /** The dev-only demo entry under the drop zone (see `WorkspaceDemoEntry`). */
 const DEMO_BUTTON_LABEL = 'Load demo file';
 
+const ADD_SUBTITLE_FIXTURE = join(
+  process.cwd(),
+  'tests',
+  'fixtures',
+  'srt',
+  'sample-multitrack.mkv.3.srt'
+);
+
 /**
  * Launches the built app (run `npm run build` first) and verifies:
  * - the window boots and renders the app shell (top bar, nav rail, screen)
@@ -161,7 +169,9 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   // panel's staged row — an unsaved change, so closing the file asks first;
   // confirming discards it again (no orphan jobs) and returns to the drop
   // zone. (The confirmation flow itself has its own test below.)
+  await stubOpenDialog(app, ADD_SUBTITLE_FIXTURE);
   await window.getByRole('button', { name: 'Add' }).click();
+  await expect(window.getByText('sample-multitrack.mkv.3.srt')).toBeVisible();
   await expect(window.getByText('staged', { exact: true })).toBeVisible();
   await expect(window.getByText('1 job pending')).toBeVisible();
   await window.getByRole('button', { name: 'Close file' }).click();
@@ -290,9 +300,10 @@ test('persists settings across restarts and applies the default workspace layout
  * - Close file → confirm → Cancel keeps the file and its staged change
  * - a drop onto the LOADED workspace (the panels stay rendered): an
  *   unsupported file is rejected by the extension gate BEFORE any
- *   discard question; a supported one shows the "Drop to open" hint while
- *   dragging, then asks, naming both files — confirming discards the staged
- *   job and loads it
+ *   discard question (the copy naming the subtitle/audio files a loaded
+ *   video also accepts); a supported one shows the "Drop to open" hint
+ *   while dragging, then asks, naming both files — confirming discards the
+ *   staged job and loads it
  * - `Open media…` shows the OS picker (stubbed in main — Playwright can't
  *   drive a native dialog) BEFORE the question, which then names the pick;
  *   a cancelled pick changes nothing; with nothing unsaved the pick replaces
@@ -311,6 +322,7 @@ test('confirms before discarding unsaved changes on open, drop, and close', asyn
 
   // The demo file with a staged change ("+ Add") — unsaved work.
   await window.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
+  await stubOpenDialog(app, ADD_SUBTITLE_FIXTURE);
   await window.getByRole('button', { name: 'Add' }).click();
   await expect(staged).toBeVisible();
 
@@ -345,6 +357,8 @@ test('confirms before discarding unsaved changes on open, drop, and close', asyn
   await expect(
     window.getByRole('heading', { name: 'Unsupported file' })
   ).toBeVisible();
+  // With a video loaded the copy names what else a drop accepts.
+  await expect(dialog).toContainText('to add it as a stream');
   await window.getByRole('button', { name: 'OK' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(staged).toBeVisible();
@@ -358,6 +372,9 @@ test('confirms before discarding unsaved changes on open, drop, and close', asyn
   );
   await preview.dispatchEvent('dragenter', { dataTransfer });
   await expect(window.getByText('Drop to open')).toBeVisible();
+  await expect(
+    window.getByText('Subtitle and audio files are added as streams')
+  ).toBeVisible();
   await preview.dispatchEvent('dragleave', { dataTransfer });
   await expect(window.getByText('Drop to open')).toHaveCount(0);
   await dropAsset(preview, 'sample-h264.mp4');
@@ -401,6 +418,7 @@ test('confirms before discarding unsaved changes on open, drop, and close', asyn
 
   // Close with unsaved work: confirm → the empty workspace, job discarded.
   await window.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
+  await stubOpenDialog(app, ADD_SUBTITLE_FIXTURE);
   await window.getByRole('button', { name: 'Add' }).click();
   await expect(staged).toBeVisible();
   await window.getByRole('button', { name: 'Close file' }).click();

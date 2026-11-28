@@ -63,18 +63,24 @@ const LAYOUT_GRID_COLUMNS: Record<LayoutPreset, string> = {
  * top bar; the dev-only demo entry, `WorkspaceDemoEntry`, sits under it),
  * the loaded state keeps its panels rendered and accepts the
  * drop over the whole screen, showing a "Drop to open" overlay while a file
- * drag hovers it. One `useFileDrop` instance gates both; every accepted file
- * goes to `openDroppedFile` (its OS path resolved by the preload, then
+ * drag hovers it. One `useFileDrop` instance gates both; every accepted
+ * video goes to `openDroppedFile` (its OS path resolved by the preload, then
  * `openMedia`), which asks before discarding unsaved changes (the app shell
- * renders that dialog — see `state/workspace.ts`).
+ * renders that dialog — see `state/workspace.ts`). While a file is loaded, a
+ * dropped subtitle or audio file is added to it as a new stream instead
+ * (`addDroppedStream` — a staged change, nothing to confirm); with nothing
+ * loaded it is rejected like any other non-video file.
  *
  * @returns The rendered Workspace screen.
  */
 export const WorkspaceScreen: FC = () => {
-  const { media, pickAndOpenMedia, openDroppedFile } = useLoadedMedia();
+  const { media, pickAndOpenMedia, openDroppedFile, addDroppedStream } =
+    useLoadedMedia();
   const [preset, setPreset] = useLayoutPreset();
-  const { dropHandlers, isDragOver, UnsupportedFileDialog } =
-    useFileDrop(openDroppedFile);
+  const { dropHandlers, isDragOver, UnsupportedFileDialog } = useFileDrop({
+    onOpen: openDroppedFile,
+    onAddStream: media ? addDroppedStream : undefined,
+  });
 
   if (!media) {
     return (
@@ -122,7 +128,7 @@ export const WorkspaceScreen: FC = () => {
                 preset === 'all' ? 'col-span-3' : 'col-span-2'
               )}
             >
-              <WorkspaceTimeline media={media} />
+              <WorkspaceTimeline />
             </div>
           </>
         )}
@@ -137,12 +143,14 @@ export const WorkspaceScreen: FC = () => {
         >
           <span
             className={clsx(
-              'rounded-md px-3 py-1.5',
-              'text-sm font-semibold text-ink',
+              'flex flex-col items-center gap-0.5 rounded-md px-3 py-1.5',
               'border border-line bg-panel shadow-lg'
             )}
           >
-            Drop to open
+            <span className="text-sm font-semibold text-ink">Drop to open</span>
+            <span className="text-xs text-ink-soft">
+              Subtitle and audio files are added as streams
+            </span>
           </span>
         </div>
       )}

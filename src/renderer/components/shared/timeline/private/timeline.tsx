@@ -76,7 +76,8 @@ export type TimelineProps = {
 
 /** The waveform-source label for one audio stream (`audio #1 (jpn)`). */
 function audioSourceLabel(stream: AudioStreamDescriptor): string {
-  return `audio #${stream.index}${stream.language ? ` (${stream.language})` : ''}`;
+  const label = stream.title || stream.language;
+  return `audio #${stream.index}${label ? ` (${label})` : ''}`;
 }
 
 /**

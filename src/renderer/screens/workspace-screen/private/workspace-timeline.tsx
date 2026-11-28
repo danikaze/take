@@ -4,15 +4,10 @@ import type { FC } from 'react';
 import { Timeline } from '@renderer/components/shared/timeline';
 import { useSetting } from '@renderer/state/settings';
 import { useTimeline } from '@renderer/state/subtitle-editing';
-import { usePlayback } from '@renderer/state/workspace';
-import type { LoadedMedia } from '@renderer/state/workspace';
-import type { AudioStreamDescriptor } from '@shared/media';
-
-/** Props for {@link WorkspaceTimeline}. */
-export type WorkspaceTimelineProps = {
-  /** The loaded media (source of the waveform's audio streams). */
-  media: LoadedMedia;
-};
+import {
+  usePlayback,
+  useWorkspaceAudioStreams,
+} from '@renderer/state/workspace';
 
 /**
  * The Timeline panel, wired: `Timeline` fed by the timeline view (edited
@@ -26,10 +21,9 @@ export type WorkspaceTimelineProps = {
  * `renderer/shared/playback`), so this component re-renders only on
  * play/pause/seek, zoom, and cue changes.
  *
- * @param props - {@link WorkspaceTimelineProps}.
  * @returns The wired Timeline panel.
  */
-export const WorkspaceTimeline: FC<WorkspaceTimelineProps> = ({ media }) => {
+export const WorkspaceTimeline: FC = () => {
   const timeline = useTimeline();
   const { selectedAudioIndex, selectAudio, ensureWaveform, seek } =
     usePlayback();
@@ -41,11 +35,9 @@ export const WorkspaceTimeline: FC<WorkspaceTimelineProps> = ({ media }) => {
   // count doesn't count as read — see `ensureWaveform`).
   useEffect(() => {
     ensureWaveform();
-  }, [ensureWaveform, waveformChannels]);
+  }, [ensureWaveform, waveformChannels, selectedAudioIndex]);
 
-  const audioStreams = media.streams.filter(
-    (stream): stream is AudioStreamDescriptor => stream.type === 'audio'
-  );
+  const audioStreams = useWorkspaceAudioStreams();
 
   return (
     <Timeline

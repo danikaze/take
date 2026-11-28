@@ -11,3 +11,6 @@ import { bridge } from './bridge';
 
 export const showOpenMediaDialog: AppApi['dialogs']['openMedia'] = () =>
   bridge().dialogs.openMedia();
+
+export const showAddStreamDialog: AppApi['dialogs']['chooseInputFile'] = () =>
+  bridge().dialogs.chooseInputFile();

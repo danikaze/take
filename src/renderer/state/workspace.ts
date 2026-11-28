@@ -7,9 +7,13 @@ import {
   onApiEvent,
   openMediaFile,
   prepareMediaAudioProxy,
+  prepareStagedAudioProxy,
   probeMediaFile,
   readMediaSubtitles,
   readMediaWaveform,
+  readStagedWaveform,
+  readStagedSubtitles,
+  showAddStreamDialog,
   showOpenMediaDialog,
 } from '@renderer/api';
 import { playbackPositionAt } from '@renderer/shared/playback';
@@ -35,19 +39,20 @@ import type {
   StreamDescriptor,
   StreamStagedState,
   SubtitleCue,
+  SubtitleStreamDescriptor,
   VideoStreamDescriptor,
   Waveform,
   WaveformChannels,
 } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
-import { fileBaseName } from '@shared/utils/file-path';
+import { fileBaseName, fileExtension } from '@shared/utils/file-path';
+import { addedStreamType } from '@shared/utils/stream-file';
 
 import { readAppInfo } from './app-info';
 import { discardJob, jobsAtom, stageJob } from './jobs';
 import { log } from './logs';
 import {
   MOCK_CUES_BY_STREAM,
-  MOCK_EXTERNAL_SUBTITLE,
   MOCK_FILE,
   MOCK_STREAMS,
   MOCK_WAVEFORMS,
@@ -57,6 +62,7 @@ import {
   editedSubtitleIndexAtom,
   hasAnyCueEditsAtom,
   resetSubtitleEditingAtom,
+  selectedCueIndexAtom,
 } from './private/subtitle-editing-atoms';
 import { readSetting, writeSetting } from './settings';
 
@@ -210,7 +216,7 @@ export type LoadedMedia = {
    * once stays until the file is replaced or closed, when this whole object
    * goes with it. The demo's entries are synthesized fixtures.
    */
-  waveforms: ReadonlyMap<number, WaveformState>;
+  waveforms: ReadonlyMap<AudioTrackKey, WaveformState>;
   /**
    * Per audio stream index, its audio proxy (see {@link AudioProxyState})
    * — only for a SELECTED track the Preview can't decode
@@ -219,7 +225,7 @@ export type LoadedMedia = {
    * when the file closes, the moment this whole object goes. Always empty
    * for the demo.
    */
-  audioProxies: ReadonlyMap<number, AudioProxyState>;
+  audioProxies: ReadonlyMap<AudioTrackKey, AudioProxyState>;
   /**
    * The duration PLAYBACK runs on — the `<video>` element's own, once its
    * `loadedmetadata` reported it ({@link reportVideoMetadata}). Playback
@@ -369,7 +375,11 @@ const volumeAtom = atom(DEFAULT_VOLUME);
  * State-layer internal (`subtitle-editing.ts`'s timeline view reads it);
  * components use {@link usePlayback}.
  */
-export const selectedAudioIndexAtom = atom<number | undefined>(undefined);
+const selectedEmbeddedAudioIndexAtom = atom<number | undefined>(undefined);
+const selectedStagedAudioJobAtom = atom<string | undefined>(undefined);
+
+/** Embedded tracks use their stream index. External tracks use their job ID. */
+type AudioTrackKey = number | string;
 
 /**
  * How far the audio proxy being converted got (`media.audioProxyProgress`)
@@ -378,7 +388,7 @@ export const selectedAudioIndexAtom = atom<number | undefined>(undefined);
  * only the Preview's note shows it. Components use {@link useAudioProxy}.
  */
 const audioProxyProgressAtom = atom<
-  { streamIndex: number; outTime: Milliseconds } | undefined
+  { key: AudioTrackKey; outTime: Milliseconds } | undefined
 >(undefined);
 
 /**
@@ -463,25 +473,93 @@ const activeRemoveJobsAtom = selectAtom(
 type StagedAddition = {
   /** Id of the add-stream job behind the staged row. */
   jobId: string;
+  /** Path of the external file behind this row. */
+  path: string;
   /** The synthesized stream shown as the staged "added" row. */
   stream: StreamDescriptor;
 };
+
+const loadedPathAtom = atom((get) => get(loadedMediaAtom)?.file.path);
+const embeddedStreamsAtom = atom((get) => get(loadedMediaAtom)?.streams);
 
 /**
  * The staged additions for the loaded file, oldest first, with container
  * indexes continuing after the real streams.
  */
 const stagedAdditionsAtom = atom<readonly StagedAddition[]>((get) => {
-  const media = get(loadedMediaAtom);
-  if (!media) return [];
-  const nextIndex = (media.streams.at(-1)?.index ?? -1) + 1;
+  const path = get(loadedPathAtom);
+  if (!path) return [];
+  const nextIndex = (get(embeddedStreamsAtom)?.at(-1)?.index ?? -1) + 1;
   return get(activeAddJobsAtom)
-    .filter((add) => add.sourcePath === media.file.path)
+    .filter((add) => add.sourcePath === path)
     .toReversed()
     .map((add, position) => ({
       jobId: add.jobId,
+      path: add.file.path,
       stream: stagedStreamFromFile(add.file, nextIndex + position),
     }));
+});
+
+const workspaceAudioStreamsAtom = atom((get) =>
+  [
+    ...(get(embeddedStreamsAtom) ?? []),
+    ...get(stagedAdditionsAtom).map(({ stream }) => stream),
+  ].filter((stream): stream is AudioStreamDescriptor => stream.type === 'audio')
+);
+
+const selectedStagedAudioAtom = atom((get) => {
+  const jobId = get(selectedStagedAudioJobAtom);
+  if (!jobId) return undefined;
+  return get(stagedAdditionsAtom).find(
+    (entry) => entry.jobId === jobId && entry.stream.type === 'audio'
+  );
+});
+
+const selectedAudioIndexAtom = atom(
+  (get) =>
+    get(selectedStagedAudioAtom)?.stream.index ??
+    get(selectedEmbeddedAudioIndexAtom)
+);
+
+const selectedAudioKeyAtom = atom(
+  (get) =>
+    get(selectedStagedAudioAtom)?.jobId ?? get(selectedEmbeddedAudioIndexAtom)
+);
+
+/** The waveform of the selected embedded or staged audio track. */
+export const selectedWaveformAtom = atom((get) => {
+  const key = get(selectedAudioKeyAtom);
+  return key === undefined
+    ? undefined
+    : get(loadedMediaAtom)?.waveforms.get(key);
+});
+
+/** Embedded and staged audio tracks offered by both workspace selectors. */
+export function useWorkspaceAudioStreams(): readonly AudioStreamDescriptor[] {
+  return useAtomValue(workspaceAudioStreamsAtom);
+}
+
+/** The current external cue read, keyed by job because staged indexes can move. */
+const stagedSubtitleReadAtom = atom<
+  | {
+      jobId: string;
+      result?: MediaSubtitlesResult;
+    }
+  | undefined
+>(undefined);
+
+/** The selected external subtitle and its read, while its job is still active. */
+export const selectedStagedSubtitleAtom = atom((get) => {
+  const read = get(stagedSubtitleReadAtom);
+  if (!read) return undefined;
+  const stream = get(stagedAdditionsAtom).find(
+    ({ jobId }) => jobId === read.jobId
+  )?.stream;
+  if (stream?.type !== 'subtitle') return undefined;
+  const subtitle: SubtitleStreamDescriptor = read.result?.ok
+    ? { ...stream, cueCount: read.result.cues.length }
+    : stream;
+  return { stream: subtitle, result: read.result };
 });
 
 /** Staged removals for the loaded file: stream index → job id. */
@@ -741,9 +819,14 @@ function resetWorkspace(
   store.set(layoutPresetAtom, defaultLayoutPreset());
   store.set(selectedStreamIndexAtom, undefined);
   store.set(playbackClockAtom, { position: 0 });
-  store.set(selectedAudioIndexAtom, defaultAudioIndex(media?.streams ?? []));
+  store.set(selectedStagedAudioJobAtom, undefined);
+  store.set(
+    selectedEmbeddedAudioIndexAtom,
+    defaultAudioIndex(media?.streams ?? [])
+  );
   store.set(audioProxyProgressAtom, undefined);
   store.set(overlaySubtitleIndexAtom, undefined);
+  store.set(stagedSubtitleReadAtom, undefined);
   store.set(resetSubtitleEditingAtom);
 }
 
@@ -896,11 +979,11 @@ function wantedWaveformChannels(
 }
 
 /** Records one track's waveform state on the loaded media. */
-function setWaveformState(streamIndex: number, state: WaveformState): void {
+function setWaveformState(key: AudioTrackKey, state: WaveformState): void {
   const media = store.get(loadedMediaAtom);
   if (!media) return;
   const waveforms = new Map(media.waveforms);
-  waveforms.set(streamIndex, state);
+  waveforms.set(key, state);
   store.set(loadedMediaAtom, { ...media, waveforms });
 }
 
@@ -918,31 +1001,42 @@ function setWaveformState(streamIndex: number, state: WaveformState): void {
 export function ensureWaveform(): void {
   const generation = loadGeneration;
   enqueueMediaRead(async () => {
-    if (generation !== loadGeneration || store.get(isDemoVideoAtom)) return;
+    if (generation !== loadGeneration) return;
     const media = store.get(loadedMediaAtom);
     const index = store.get(selectedAudioIndexAtom);
-    if (!media || media.probe.status !== 'ready' || index === undefined) {
+    const staged = store.get(selectedStagedAudioAtom);
+    const key = store.get(selectedAudioKeyAtom);
+    if (
+      !media ||
+      media.probe.status !== 'ready' ||
+      index === undefined ||
+      key === undefined ||
+      (!staged && store.get(isDemoVideoAtom))
+    ) {
       return;
     }
-    const stream = media.streams.find((entry) => entry.index === index);
+    const stream =
+      staged?.stream ?? media.streams.find((entry) => entry.index === index);
     if (!stream || stream.type !== 'audio') return;
     const channels = wantedWaveformChannels(stream);
-    const cached = media.waveforms.get(index);
+    const cached = media.waveforms.get(key);
     if (
       cached?.status === 'loading' ||
       (cached?.status === 'ready' && cached.waveform.channels === channels)
     ) {
       return;
     }
-    setWaveformState(index, { status: 'loading' });
-    const result = await readMediaWaveform(media.file.path, index, channels);
+    setWaveformState(key, { status: 'loading' });
+    const result = staged
+      ? await readStagedWaveform(staged.jobId, channels)
+      : await readMediaWaveform(media.file.path, index, channels);
     if (generation !== loadGeneration) return;
     if (!result.ok) {
       if (result.error.kind === 'cancelled') return;
-      setWaveformState(index, { status: 'failed', error: result.error });
+      setWaveformState(key, { status: 'failed', error: result.error });
       return;
     }
-    setWaveformState(index, { status: 'ready', waveform: result.waveform });
+    setWaveformState(key, { status: 'ready', waveform: result.waveform });
   });
 }
 
@@ -951,16 +1045,16 @@ export function ensureWaveform(): void {
  * it (`undefined`), so the next {@link ensureAudioProxy} starts over.
  */
 function setAudioProxyState(
-  streamIndex: number,
+  key: AudioTrackKey,
   state: AudioProxyState | undefined
 ): void {
   const media = store.get(loadedMediaAtom);
   if (!media) return;
   const audioProxies = new Map(media.audioProxies);
   if (state === undefined) {
-    audioProxies.delete(streamIndex);
+    audioProxies.delete(key);
   } else {
-    audioProxies.set(streamIndex, state);
+    audioProxies.set(key, state);
   }
   store.set(loadedMediaAtom, { ...media, audioProxies });
 }
@@ -982,58 +1076,69 @@ function setAudioProxyState(
 export function ensureAudioProxy(): void {
   const media = store.get(loadedMediaAtom);
   const index = store.get(selectedAudioIndexAtom);
+  const staged = store.get(selectedStagedAudioAtom);
+  const key = store.get(selectedAudioKeyAtom);
   if (
     !media ||
-    store.get(isDemoVideoAtom) ||
+    (!staged && store.get(isDemoVideoAtom)) ||
     media.probe.status !== 'ready' ||
     index === undefined ||
+    key === undefined ||
     !readSetting('convertPreviewAudio')
   ) {
     return;
   }
-  const stream = media.streams.find((entry) => entry.index === index);
-  if (stream?.type !== 'audio' || isPreviewPlayableAudio(stream.codec)) return;
-  const current = media.audioProxies.get(index);
+  const stream =
+    staged?.stream ?? media.streams.find((entry) => entry.index === index);
+  if (
+    stream?.type !== 'audio' ||
+    (!staged && isPreviewPlayableAudio(stream.codec))
+  )
+    return;
+  const current = media.audioProxies.get(key);
   if (current && current.status !== 'failed') return;
-  setAudioProxyState(index, { status: 'queued' });
+  setAudioProxyState(key, { status: 'queued' });
   const generation = loadGeneration;
-  const { path } = media.file;
+  const path = staged?.path ?? media.file.path;
+  const inputIndex = staged ? 0 : index;
   enqueueMediaRead(async () => {
     if (generation !== loadGeneration) return;
     if (
-      store.get(selectedAudioIndexAtom) !== index ||
+      store.get(selectedAudioKeyAtom) !== key ||
       !readSetting('convertPreviewAudio')
     ) {
-      setAudioProxyState(index, undefined);
+      setAudioProxyState(key, undefined);
       return;
     }
-    setAudioProxyState(index, { status: 'converting' });
+    setAudioProxyState(key, { status: 'converting' });
     const stopProgress = onApiEvent('media.audioProxyProgress', (progress) => {
       if (
         generation !== loadGeneration ||
         progress.path !== path ||
-        progress.streamIndex !== index
+        progress.streamIndex !== inputIndex
       ) {
         return;
       }
       store.set(audioProxyProgressAtom, {
-        streamIndex: index,
+        key,
         outTime: progress.outTime,
       });
     });
     try {
-      const result = await prepareMediaAudioProxy(path, index);
+      const result = staged
+        ? await prepareStagedAudioProxy(staged.jobId)
+        : await prepareMediaAudioProxy(path, index);
       if (generation !== loadGeneration) return;
       if (!result.ok) {
         setAudioProxyState(
-          index,
+          key,
           result.error.kind === 'cancelled'
             ? undefined
             : { status: 'failed', error: result.error }
         );
         return;
       }
-      setAudioProxyState(index, { status: 'ready', url: result.url });
+      setAudioProxyState(key, { status: 'ready', url: result.url });
     } finally {
       stopProgress();
       if (generation === loadGeneration) {
@@ -1075,7 +1180,7 @@ function applyProbe(result: MediaProbeResult): void {
         .map((stream) => [stream.index, { status: 'loading' as const }])
     ),
   });
-  store.set(selectedAudioIndexAtom, defaultAudioIndex(streams));
+  store.set(selectedEmbeddedAudioIndexAtom, defaultAudioIndex(streams));
 }
 
 /**
@@ -1255,8 +1360,8 @@ export function openMedia(path: string): void {
   requestMedia({ type: 'open', path });
 }
 
-/** Whether an OS open dialog is up (see {@link pickAndOpenMedia}). */
-let pickingMedia = false;
+/** Whether a workspace file picker is open. */
+let pickingFile = false;
 
 /**
  * Shows the OS open-file dialog (`dialogs.openMedia`, filtered to the
@@ -1269,8 +1374,8 @@ let pickingMedia = false;
  * wouldn't).
  */
 export async function pickAndOpenMedia(): Promise<void> {
-  if (pickingMedia) return;
-  pickingMedia = true;
+  if (pickingFile) return;
+  pickingFile = true;
   try {
     const path = await showOpenMediaDialog();
     if (path === undefined) return;
@@ -1278,7 +1383,7 @@ export async function pickAndOpenMedia(): Promise<void> {
   } catch (error) {
     log.error('The open-media dialog failed:', error);
   } finally {
-    pickingMedia = false;
+    pickingFile = false;
   }
 }
 
@@ -1293,32 +1398,66 @@ export function openDemoMedia(): void {
 }
 
 /**
- * Opens a dropped `File` — the browser hands the page a `File` with no OS
- * path (Electron 32 removed `File.path`), so the preload resolves it
- * (`getPathForFile`) and the open continues by path through
- * {@link openMedia}, confirmation included. A `File` with no file on disk
- * behind it (one built in memory by script) can't be opened at all: that
- * surfaces as a `no-path` failure ({@link mediaOpenFailureAtom}) — there is
- * nothing to confirm.
+ * The OS path of a dropped `File` — the browser hands the page a `File`
+ * with no path (Electron 32 removed `File.path`), so the preload resolves
+ * it (`getPathForFile`). A `File` with no file on disk behind it (one built
+ * in memory by script) has none: that surfaces as a `no-path` failure
+ * ({@link mediaOpenFailureAtom}) and the caller stops.
+ *
+ * @param file - The dropped file.
+ * @returns Its absolute OS path, or `undefined` when it has none.
+ */
+function droppedFilePath(file: File): string | undefined {
+  const path = getPathForFile(file);
+  if (path !== '') return path;
+  log.warn(
+    `Could not open the dropped ${file.name}: no file on disk behind it`
+  );
+  store.set(mediaOpenFailureAtom, {
+    fileName: file.name,
+    error: {
+      kind: 'no-path',
+      message: `${file.name} has no file on disk behind it`,
+    },
+  });
+  return undefined;
+}
+
+/**
+ * Opens a dropped `File` by its OS path (see {@link droppedFilePath})
+ * through {@link openMedia}, confirmation included. A `File` with no file
+ * on disk behind it can't be opened at all — there is nothing to confirm.
  *
  * @param file - The dropped file (see `useFileDrop` in the workspace screen).
  */
 export function openDroppedFile(file: File): void {
-  const path = getPathForFile(file);
-  if (path === '') {
-    log.warn(
-      `Could not open the dropped ${file.name}: no file on disk behind it`
-    );
-    store.set(mediaOpenFailureAtom, {
-      fileName: file.name,
-      error: {
-        kind: 'no-path',
-        message: `${file.name} has no file on disk behind it`,
-      },
-    });
-    return;
-  }
+  const path = droppedFilePath(file);
+  if (path === undefined) return;
   openMedia(path);
+}
+
+/**
+ * Stages a dropped subtitle or audio `File` as a new stream of the loaded
+ * file — a pending add-stream job for the file at its OS path (see
+ * {@link droppedFilePath}), shown as a staged "added" row like every other
+ * staged change. Nothing is opened or replaced, so nothing asks for
+ * confirmation; main's dedup makes a second drop of the same file a no-op.
+ * The workspace screen only routes files `addedStreamType` recognizes here,
+ * and only while a file is loaded (with none, they're rejected like any
+ * other non-video file); a no-op with nothing loaded.
+ *
+ * @param file - The dropped file (see `useFileDrop` in the workspace screen).
+ */
+export function addDroppedStream(file: File): void {
+  if (!store.get(loadedMediaAtom)) return;
+  const path = droppedFilePath(file);
+  if (path === undefined) return;
+  void stageAddition({
+    path,
+    name: file.name,
+    container: fileExtension(file.name).toLowerCase(),
+    size: file.size,
+  });
 }
 
 /**
@@ -1372,14 +1511,55 @@ export function dismissMediaOpenFailure(): void {
  */
 export function selectStream(index: number): void {
   store.set(selectedStreamIndexAtom, index);
+  const addition = store
+    .get(stagedAdditionsAtom)
+    .find(({ stream }) => stream.index === index);
+  if (addition?.stream.type === 'subtitle') {
+    selectStagedSubtitle(addition.jobId);
+    return;
+  }
+  if (addition?.stream.type === 'audio') {
+    selectAudio(index);
+    if (store.get(layoutPresetAtom) === 'streams') {
+      setLayoutPreset('all');
+    }
+    return;
+  }
   const media = store.get(loadedMediaAtom);
   const stream = media?.streams.find((entry) => entry.index === index);
   if (!media || !stream || !isEditableSubtitle(stream)) return;
+  store.set(stagedSubtitleReadAtom, undefined);
   store.set(editedSubtitleIndexAtom, index);
   store.set(overlaySubtitleIndexAtom, index);
   if (store.get(layoutPresetAtom) === 'streams') {
     setLayoutPreset('all');
   }
+}
+
+/** Opens an external subtitle in the cue viewer and ignores superseded reads. */
+function selectStagedSubtitle(jobId: string): void {
+  const previous = store.get(stagedSubtitleReadAtom);
+  if (previous?.jobId === jobId && previous.result?.ok !== false) return;
+  const read = { jobId };
+  store.set(editedSubtitleIndexAtom, undefined);
+  store.set(selectedCueIndexAtom, undefined);
+  store.set(stagedSubtitleReadAtom, read);
+  if (store.get(layoutPresetAtom) === 'streams') {
+    setLayoutPreset('all');
+  }
+  void readStagedSubtitles(jobId)
+    .catch((error: unknown): MediaSubtitlesResult => {
+      log.error(`Could not read staged subtitle job ${jobId}:`, error);
+      return {
+        ok: false,
+        error: { kind: 'unreadable', message: String(error) },
+      };
+    })
+    .then((result) => {
+      if (store.get(stagedSubtitleReadAtom) === read) {
+        store.set(stagedSubtitleReadAtom, { jobId, result });
+      }
+    });
 }
 
 /**
@@ -1423,31 +1603,89 @@ export function stageRemoveStream(index: number): void {
 }
 
 /**
- * Stages adding an external file as a new stream (pending add-stream job).
- * Mock: always adds the fixture subtitle file — the real picker dialog
- * arrives with the screens/step-4 work.
- *
- * A no-op for a real, PACKAGED install (same `isPackaged` gate as
- * `loadDemoMedia` and main's mock seed jobs — see AGENTS.md roadmap
- * 3.13/3.15): unlike those, this is reachable from a REAL loaded file too
- * (the "+ Add" button doesn't depend on any streams existing), so a real
- * user could otherwise fabricate a job for a file that was never theirs.
- * `WorkspaceStreams` also hides the button itself for the same reason —
- * this guard is defense in depth, not the only one.
+ * Picks an external subtitle or audio file and stages it on the workspace
+ * that opened the picker. Canceling or replacing that workspace leaves no job.
  */
 export async function stageAddStream(): Promise<void> {
-  const info = await readAppInfo();
-  if (info.isPackaged) return;
   const media = store.get(loadedMediaAtom);
-  if (!media) return;
+  if (pickingFile || !media || media.probe.status === 'failed') return;
+  const generation = loadGeneration;
+  pickingFile = true;
   try {
-    const job = await stageJob('add-stream', {
-      source: media.file,
-      file: MOCK_EXTERNAL_SUBTITLE,
+    const path = await showAddStreamDialog();
+    if (path === undefined || generation !== loadGeneration) return;
+    if (!addedStreamType(path)) {
+      log.warn(`Unsupported stream file picked: ${path}`);
+      return;
+    }
+    void stageAddition({
+      path,
+      name: fileBaseName(path),
+      container: fileExtension(path).toLowerCase(),
     });
+  } catch (error) {
+    log.error('The add-stream dialog failed:', error);
+  } finally {
+    pickingFile = false;
+  }
+}
+
+/**
+ * The loaded media once its probe has settled — at once unless the probe
+ * is still running, else when it answers. `undefined` when nothing is
+ * loaded, or when the file is closed or replaced meanwhile (the
+ * {@link loadGeneration} moved on — a different load's answer must never
+ * be taken for this one's).
+ *
+ * @returns The loaded media with a `ready` or `failed` probe, or `undefined`.
+ */
+function settledMedia(): Promise<LoadedMedia | undefined> {
+  const media = store.get(loadedMediaAtom);
+  if (media?.probe.status !== 'loading') return Promise.resolve(media);
+  const generation = loadGeneration;
+  return new Promise((resolve) => {
+    const unsubscribe = store.sub(loadedMediaAtom, () => {
+      const current = store.get(loadedMediaAtom);
+      if (
+        generation === loadGeneration &&
+        current?.probe.status === 'loading'
+      ) {
+        return;
+      }
+      unsubscribe();
+      resolve(generation === loadGeneration ? current : undefined);
+    });
+  });
+}
+
+/**
+ * Stages adding `file` to the loaded file as a new stream (pending
+ * add-stream job) — shared by "+ Add" ({@link stageAddStream}) and drops
+ * ({@link addDroppedStream}). Waits for a running probe first (see
+ * {@link settledMedia}): the edited copy places the added stream after the
+ * source's own, so the job needs the PROBED source (its `streamCount`) — and
+ * after a failed probe those are unknown, so nothing is staged. A no-op with
+ * nothing loaded.
+ *
+ * @param file - The external file being added.
+ */
+async function stageAddition(file: FileDescriptor): Promise<void> {
+  const media = await settledMedia();
+  if (!media) return;
+  if (media.probe.status === 'failed') {
+    log.warn(
+      `Could not add ${file.name} to ${media.file.path}: its streams are unknown (the probe failed)`
+    );
+    return;
+  }
+  try {
+    const job = await stageJob('add-stream', { source: media.file, file });
     discardIfOrphaned(job, media.file.path);
   } catch (error) {
-    log.error(`Could not stage adding a stream to ${media.file.path}:`, error);
+    log.error(
+      `Could not stage adding ${file.name} to ${media.file.path}:`,
+      error
+    );
   }
 }
 
@@ -1553,9 +1791,15 @@ export function setVolume(volume: number): void {
  * @param index - The audio stream's container index.
  */
 export function selectAudio(index: number): void {
-  store.set(selectedAudioIndexAtom, index);
-  ensureAudioProxy();
+  const staged = store
+    .get(stagedAdditionsAtom)
+    .find(({ stream }) => stream.index === index && stream.type === 'audio');
+  store.set(selectedStagedAudioJobAtom, staged?.jobId);
+  if (!staged) {
+    store.set(selectedEmbeddedAudioIndexAtom, index);
+  }
   ensureWaveform();
+  ensureAudioProxy();
 }
 
 /**
@@ -1581,6 +1825,11 @@ export type LoadedMediaState = {
    * {@link openDroppedFile}); then as {@link openMedia}.
    */
   openDroppedFile: (file: File) => void;
+  /**
+   * Stages a dropped subtitle or audio `File` as a new stream of the loaded
+   * file (see {@link addDroppedStream}).
+   */
+  addDroppedStream: (file: File) => void;
   /** Opens the built-in demo file (dev-only, see {@link openDemoMedia}). */
   openDemoMedia: () => void;
   /**
@@ -1613,6 +1862,7 @@ export function useLoadedMedia(): LoadedMediaState {
     media: useAtomValue(loadedMediaAtom),
     pickAndOpenMedia,
     openDroppedFile,
+    addDroppedStream,
     openDemoMedia,
     videoUrl: useAtomValue(videoUrlAtom),
     isDemoVideo: useAtomValue(isDemoVideoAtom),
@@ -1830,6 +2080,8 @@ export function usePlayback(): PlaybackState {
 
 /** What {@link useAudioProxy} returns. */
 export type AudioProxyView = {
+  /** Whether the selected source is a staged external audio file. */
+  external: boolean;
   /**
    * The SELECTED track's audio proxy, if it has (or is getting) one — see
    * {@link AudioProxyState}. `undefined` for a track the Preview plays
@@ -1848,19 +2100,23 @@ export type AudioProxyView = {
 
 /** The selected track's entry of {@link LoadedMedia.audioProxies}. */
 const selectedAudioProxyAtom = atom((get) => {
-  const index = get(selectedAudioIndexAtom);
-  return index === undefined
+  const key = get(selectedAudioKeyAtom);
+  return key === undefined
     ? undefined
-    : get(loadedMediaAtom)?.audioProxies.get(index);
+    : get(loadedMediaAtom)?.audioProxies.get(key);
 });
 
 /** The selected track's conversion progress (see {@link audioProxyProgressAtom}). */
 const selectedAudioProxyProgressAtom = atom((get) => {
   const progress = get(audioProxyProgressAtom);
-  return progress?.streamIndex === get(selectedAudioIndexAtom)
+  return progress?.key === get(selectedAudioKeyAtom)
     ? progress?.outTime
     : undefined;
 });
+
+const stagedAudioSelectedAtom = atom(
+  (get) => get(selectedStagedAudioAtom) !== undefined
+);
 
 /**
  * The selected audio track's audio proxy, for the Preview: whether it
@@ -1872,6 +2128,7 @@ const selectedAudioProxyProgressAtom = atom((get) => {
  */
 export function useAudioProxy(): AudioProxyView {
   return {
+    external: useAtomValue(stagedAudioSelectedAtom),
     state: useAtomValue(selectedAudioProxyAtom),
     convertedUpTo: useAtomValue(selectedAudioProxyProgressAtom),
     ensureAudioProxy,

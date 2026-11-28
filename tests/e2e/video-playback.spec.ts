@@ -256,7 +256,14 @@ test.describe('rejecting non-video drops', () => {
     await app.close();
   });
 
-  for (const name of ['archive.zip', 'document.pdf']) {
+  // Subtitle and audio files too: they're added as a stream only onto a
+  // LOADED video (`jobs-run.spec.ts`) — with none, there's nothing to add to.
+  for (const name of [
+    'archive.zip',
+    'document.pdf',
+    'subtitles.srt',
+    'soundtrack.mp3',
+  ]) {
     test(`rejects ${name}`, async () => {
       const app = await electron.launch({
         args: launchArgs(await createUserDataDir()),

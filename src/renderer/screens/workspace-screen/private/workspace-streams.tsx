@@ -1,7 +1,6 @@
 import type { FC } from 'react';
 
 import { PanelStreams } from '@renderer/components/shared/panel-streams';
-import { useAppInfo } from '@renderer/state/app-info';
 import { useNavigation } from '@renderer/state/navigation';
 import { useStreamsPanel } from '@renderer/state/workspace';
 
@@ -12,21 +11,13 @@ import { useStreamsPanel } from '@renderer/state/workspace';
  * couldn't — with "Set up ffmpeg" leading to Settings → Advanced when no
  * ffprobe resolves, roadmap 4.6) and the staging actions. `onEditStream`
  * is deliberately not wired: metadata editing arrives with its action
- * (roadmap step 6), and an omitted callback hides the row action —
- * `onAddStream` follows the SAME hidden-until-ready pattern for a different
- * reason: it stages a FABRICATED external file (`stageAddStream` has no
- * real file picker until step 5, and — unlike the per-row remove/extract
- * actions — isn't naturally blocked by an empty stream list), so it's
- * hidden for a packaged install exactly like `loadDemoMedia`/the Jobs
- * screen's mock seed (AGENTS.md roadmap 3.13/3.14/3.15) — shown only once
- * `useAppInfo()` CONFIRMS `isPackaged === false` (defaults to hidden while
- * that's still resolving, not shown).
+ * (roadmap step 6). The Add picker is available when the probe can supply
+ * the stream list needed to stage a job.
  *
  * @returns The wired Streams panel.
  */
 export const WorkspaceStreams: FC = () => {
   const panel = useStreamsPanel();
-  const info = useAppInfo();
   const { navigate } = useNavigation();
 
   return (
@@ -44,7 +35,7 @@ export const WorkspaceStreams: FC = () => {
       onFilterChange={panel.setFilter}
       onSelectStream={panel.selectStream}
       onAddStream={
-        info?.isPackaged === false ? panel.stageAddStream : undefined
+        panel.probe.status === 'failed' ? undefined : panel.stageAddStream
       }
       onExtractStream={panel.extractStream}
       onRemoveStream={panel.stageRemoveStream}

@@ -13,6 +13,7 @@ import {
   useAudioProxy,
   useLoadedMedia,
   usePlayback,
+  useWorkspaceAudioStreams,
 } from '@renderer/state/workspace';
 import type { AudioProxyView, LoadedMedia } from '@renderer/state/workspace';
 import { isPreviewPlayableAudio } from '@shared/media';
@@ -76,7 +77,9 @@ function audioNoteFor(
   const { state, convertedUpTo } = proxy;
   if (state === undefined) {
     // No entry while on: the conversion is about to be queued.
-    return { status: converts ? 'queued' : 'off', codec };
+    return converts
+      ? { status: 'queued', codec }
+      : { status: 'off', codec, external: proxy.external };
   }
   switch (state.status) {
     case 'queued':
@@ -213,21 +216,25 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
     video.volume = playback.volume / 100;
   }, [playback.volume]);
 
-  const audioStreams = useMemo(
+  const embeddedAudioStreams = useMemo(
     () =>
       media.streams.filter(
         (stream): stream is AudioStreamDescriptor => stream.type === 'audio'
       ),
     [media.streams]
   );
+  const audioStreams = useWorkspaceAudioStreams();
   const subtitleStreams = media.streams.filter(
     (stream): stream is SubtitleStreamDescriptor => stream.type === 'subtitle'
   );
   // The streams the element itself can play — exactly the ones Chromium
   // lists in `audioTracks`.
   const decodableAudioStreams = useMemo(
-    () => audioStreams.filter((stream) => isPreviewPlayableAudio(stream.codec)),
-    [audioStreams]
+    () =>
+      embeddedAudioStreams.filter((stream) =>
+        isPreviewPlayableAudio(stream.codec)
+      ),
+    [embeddedAudioStreams]
   );
   const selectedAudio = audioStreams.find(
     (stream) => stream.index === playback.selectedAudioIndex
@@ -235,21 +242,21 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
   // The element plays the selected track itself — or there's nothing to
   // play another way (no track, the demo's fixture).
   const playsInElement =
-    isDemoVideo ||
     selectedAudio === undefined ||
-    isPreviewPlayableAudio(selectedAudio.codec);
+    (!audioProxy.external &&
+      (isDemoVideo || isPreviewPlayableAudio(selectedAudio.codec)));
   const proxyUrl =
     !playsInElement && audioProxy.state?.status === 'ready'
       ? audioProxy.state.url
       : undefined;
   const audioNote =
-    playsInElement || proxyUrl !== undefined
+    !selectedAudio || playsInElement || proxyUrl !== undefined
       ? undefined
       : audioNoteFor(
           selectedAudio.codec,
           audioProxy,
           convertPreviewAudio,
-          media.file.duration
+          audioProxy.external ? undefined : media.file.duration
         );
 
   useProxyAudio(videoRef, audioRef, proxyUrl, playback.volume);
@@ -258,7 +265,7 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
   // (turning it off is main's to follow: it cancels the conversion).
   useEffect(() => {
     ensureAudioProxy();
-  }, [ensureAudioProxy, convertPreviewAudio]);
+  }, [ensureAudioProxy, convertPreviewAudio, playback.selectedAudioIndex]);
 
   // A track the element can't play is silent there anyway, but muting
   // keeps Chromium from playing ANOTHER (decodable) track under a selection
@@ -393,7 +400,12 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
             {proxyUrl !== undefined && (
               // The audio proxy of a track the element can't decode, kept in
               // step with it by `useProxyAudio`; renders nothing (no controls).
-              <audio ref={audioRef} src={proxyUrl} preload="auto" />
+              <audio
+                key={proxyUrl}
+                ref={audioRef}
+                src={proxyUrl}
+                preload="auto"
+              />
             )}
           </>
         )}

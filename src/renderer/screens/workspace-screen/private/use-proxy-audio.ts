@@ -52,12 +52,19 @@ export function useProxyAudio(
 
     /** Moves the proxy to the video's position, unless within `tolerance`. */
     const align = (tolerance: number): void => {
-      if (Math.abs(audio.currentTime - video.currentTime) <= tolerance) return;
-      audio.currentTime = video.currentTime;
+      const position = Number.isFinite(audio.duration)
+        ? Math.min(video.currentTime, audio.duration)
+        : video.currentTime;
+      if (Math.abs(audio.currentTime - position) <= tolerance) return;
+      audio.currentTime = position;
     };
     /** Starts the proxy where the video is. */
     const play = (): void => {
       align(0);
+      if (video.currentTime >= audio.duration) {
+        audio.pause();
+        return;
+      }
       audio.play().catch((error: unknown) => {
         // A pause or seek interrupting the start is routine.
         if (error instanceof DOMException && error.name === 'AbortError') {

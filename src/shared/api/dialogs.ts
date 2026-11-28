@@ -3,9 +3,7 @@
  * on the renderer's behalf (roadmap 5.9). Each resolves to what the user
  * picked as a PATH — main needs a path for everything — or `undefined` when
  * the dialog was cancelled, never a rejection. Implementations live in
- * `src/main/api/dialogs.ts`. Today only `openMedia`; `chooseOutputPath`
- * (5.5) and `chooseInputFile` (the real `+ Add`) arrive with the features
- * that call them.
+ * `src/main/api/dialogs.ts`.
  */
 
 /** Methods of the `dialogs` namespace: native OS dialogs, resolving to paths. */
@@ -17,6 +15,8 @@ export type DialogsApiNamespace = {
    * `undefined` on cancel.
    */
   openMedia(): Promise<string | undefined>;
+  /** Picks one supported subtitle or audio file to add to the loaded video. */
+  chooseInputFile(): Promise<string | undefined>;
 };
 
 /**
@@ -26,4 +26,5 @@ export type DialogsApiNamespace = {
  */
 export const DIALOGS_METHOD_NAMES = [
   'openMedia',
+  'chooseInputFile',
 ] as const satisfies readonly (keyof DialogsApiNamespace & string)[];

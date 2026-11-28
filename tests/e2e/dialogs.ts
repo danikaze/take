@@ -3,7 +3,7 @@ import type { ElectronApplication } from '@playwright/test';
 /**
  * Replaces main's `dialog.showOpenDialog` with a stub resolving to `picked`
  * — or to a cancel, for `undefined`. Playwright can't drive a native OS
- * dialog; the app's `dialogs.openMedia` handler (`src/main/api/dialogs.ts`)
+ * dialog; the app's picker handlers (`src/main/api/dialogs.ts`)
  * looks the function up on the `dialog` module at call time, so patching the
  * module object in the main process is enough. Each call replaces the
  * previous stub.

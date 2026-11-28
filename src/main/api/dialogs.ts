@@ -3,6 +3,10 @@ import type { OpenDialogOptions } from 'electron';
 
 import { log } from '@main/logs';
 import type { AppApi } from '@shared/api';
+import {
+  AUDIO_FILE_EXTENSIONS,
+  SUBTITLE_FILE_EXTENSIONS,
+} from '@shared/utils/stream-file';
 import { VIDEO_FILE_EXTENSIONS } from '@shared/utils/video-file';
 
 /**
@@ -14,6 +18,23 @@ function parentWindow(): BrowserWindow | undefined {
   return BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
 }
 
+/** Shows a single-file picker and returns the selected path, if any. */
+async function pickFile(
+  options: OpenDialogOptions
+): Promise<string | undefined> {
+  const parent = parentWindow();
+  const result = parent
+    ? await dialog.showOpenDialog(parent, options)
+    : await dialog.showOpenDialog(options);
+  const [picked] = result.canceled ? [] : result.filePaths;
+  log.debug(
+    picked === undefined
+      ? `${options.title} dialog cancelled`
+      : `${options.title} dialog picked ${picked}`
+  );
+  return picked;
+}
+
 /**
  * Implementations of the `dialogs` API namespace (contract in
  * `src/shared/api/dialogs.ts`): native OS dialogs, resolving to paths. The
@@ -23,24 +44,25 @@ function parentWindow(): BrowserWindow | undefined {
  * `AppApi['dialogs']` keeps it in sync with the contract.
  */
 export const dialogsHandlers: AppApi['dialogs'] = {
-  async openMedia() {
-    const options: OpenDialogOptions = {
+  openMedia() {
+    return pickFile({
       title: 'Open media',
       properties: ['openFile'],
       filters: [
         { name: 'Video files', extensions: [...VIDEO_FILE_EXTENSIONS] },
       ],
-    };
-    const parent = parentWindow();
-    const result = parent
-      ? await dialog.showOpenDialog(parent, options)
-      : await dialog.showOpenDialog(options);
-    const [picked] = result.canceled ? [] : result.filePaths;
-    log.debug(
-      picked === undefined
-        ? 'Open media dialog cancelled'
-        : `Open media dialog picked ${picked}`
-    );
-    return picked;
+    });
+  },
+  chooseInputFile() {
+    return pickFile({
+      title: 'Add a subtitle or audio stream',
+      properties: ['openFile'],
+      filters: [
+        {
+          name: 'Subtitle and audio files',
+          extensions: [...SUBTITLE_FILE_EXTENSIONS, ...AUDIO_FILE_EXTENSIONS],
+        },
+      ],
+    });
   },
 };

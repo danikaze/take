@@ -91,9 +91,10 @@ export type PanelVideoProps = {
 
 /** The Audio-track select label for one stream (`#1 aac · jpn 5.1`). */
 function audioTrackLabel(stream: AudioStreamDescriptor): string {
-  const detail = [stream.language, stream.channelLayout]
-    .filter((part) => part !== undefined)
+  const languageAndLayout = [stream.language, stream.channelLayout]
+    .filter(Boolean)
     .join(' ');
+  const detail = [stream.title, languageAndLayout].filter(Boolean).join(' · ');
   return `#${stream.index} ${formatCodec(stream.codec)}${detail ? ` · ${detail}` : ''}`;
 }
 

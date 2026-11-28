@@ -11,8 +11,7 @@ import { useLoadedMedia } from '@renderer/state/workspace';
  * `state/workspace.ts`) is how the panels get data until the real probe
  * lands, and since the drop zone's click opens the OS picker (roadmap 5.9)
  * the demo needs its own way in. Shown only once `useAppInfo()` CONFIRMS
- * `isPackaged === false` (hidden while that resolves), exactly like the
- * Streams panel's "+ Add" — a real user never sees it, and `loadDemoMedia`
+ * `isPackaged === false` (hidden while that resolves), and `loadDemoMedia`
  * itself is a no-op for a packaged install as defense in depth. A SIBLING of
  * the drop zone, not a child: the zone is itself a `<button>`.
  *

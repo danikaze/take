@@ -6,7 +6,7 @@ import { createJobManager } from '@main/jobs';
 import type { JobManager, RunBinaries } from '@main/jobs';
 import { log } from '@main/logs';
 import type { AppApi } from '@shared/api';
-import { isJobSpec, isJobType } from '@shared/jobs';
+import { ACTIVE_JOB_STATUSES, isJobSpec, isJobType } from '@shared/jobs';
 import type { JobSpecs, JobType } from '@shared/jobs';
 
 import { emitApiEvent } from './events';
@@ -52,6 +52,18 @@ function assertId(id: unknown): asserts id is string {
   if (typeof id !== 'string' || id === '') {
     throw new Error(`Invalid id: ${JSON.stringify(id)}`);
   }
+}
+
+/** Finds the input of a staged stream addition for a media query. */
+export function findStagedAddStream(
+  id: unknown
+): JobSpecs['add-stream'] | undefined {
+  assertId(id);
+  const job = manager?.list().find((entry) => entry.id === id);
+  if (job?.type !== 'add-stream' || !ACTIVE_JOB_STATUSES.includes(job.status)) {
+    return undefined;
+  }
+  return job.input;
 }
 
 /**

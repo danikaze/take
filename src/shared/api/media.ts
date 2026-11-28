@@ -199,6 +199,8 @@ export type MediaApiNamespace = {
     path: string,
     streamIndex: number
   ): Promise<MediaSubtitlesResult>;
+  /** Reads cues from the external subtitle file of an active add-stream job. */
+  readStagedSubtitles(jobId: string): Promise<MediaSubtitlesResult>;
   /**
    * Reads one audio stream of the OPEN file as waveform peaks: ffmpeg
    * decodes it to low-rate PCM (`-ac <channels> -ar 8000 -f s16le`), main
@@ -212,6 +214,11 @@ export type MediaApiNamespace = {
   readWaveform(
     path: string,
     streamIndex: number,
+    channels: WaveformChannels
+  ): Promise<MediaWaveformResult>;
+  /** Reads the waveform of the external audio file of an active add-stream job. */
+  readStagedWaveform(
+    jobId: string,
     channels: WaveformChannels
   ): Promise<MediaWaveformResult>;
   /**
@@ -232,6 +239,8 @@ export type MediaApiNamespace = {
     path: string,
     streamIndex: number
   ): Promise<MediaAudioProxyResult>;
+  /** Creates a playable proxy for the external audio file of an active add-stream job. */
+  prepareStagedAudioProxy(jobId: string): Promise<MediaAudioProxyResult>;
 };
 
 /**
@@ -244,8 +253,11 @@ export const MEDIA_METHOD_NAMES = [
   'close',
   'probe',
   'readSubtitles',
+  'readStagedSubtitles',
   'readWaveform',
+  'readStagedWaveform',
   'prepareAudioProxy',
+  'prepareStagedAudioProxy',
 ] as const satisfies readonly (keyof MediaApiNamespace & string)[];
 
 /** Push events of the `media` namespace, keyed by name, with their payloads. */

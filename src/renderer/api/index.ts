@@ -15,7 +15,7 @@
  * `window.appFiles` helpers (no IPC behind them).
  */
 export { getAppInfo, ping } from './private/app';
-export { showOpenMediaDialog } from './private/dialogs';
+export { showAddStreamDialog, showOpenMediaDialog } from './private/dialogs';
 export { onApiEvent } from './private/events';
 export {
   detectSystemBinaries,
@@ -40,8 +40,11 @@ export {
   closeMediaFile,
   openMediaFile,
   prepareMediaAudioProxy,
+  prepareStagedAudioProxy,
   probeMediaFile,
   readMediaSubtitles,
+  readStagedSubtitles,
   readMediaWaveform,
+  readStagedWaveform,
 } from './private/media';
 export { getAllSettings, setSetting } from './private/settings';

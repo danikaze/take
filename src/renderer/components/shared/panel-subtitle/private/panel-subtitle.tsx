@@ -23,6 +23,8 @@ export type PanelSubtitleProps = {
   stream?: SubtitleStreamDescriptor;
   /** The stream's cues, in file order (text raw — the table renders it formatted). */
   cues: readonly SubtitleCue[];
+  /** Shows cues without editing or exporting the stream. */
+  readOnly?: boolean;
   /** The stream's cues are still being read: the body shows a loading state instead of the table. */
   loading?: boolean;
   /** The cue read failed: the body shows the reason instead of the table. */
@@ -72,6 +74,7 @@ const READ_FAILURE_COPY: Record<MediaQueryErrorKind, string> = {
 export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   stream,
   cues,
+  readOnly,
   loading,
   readError,
   selectedIndex,
@@ -115,28 +118,32 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
             type="search"
             className="w-28"
           />
-          <span className="text-[11px] text-ink-soft">offset</span>
-          <Tooltip content="-100ms to all cues (or selection)">
-            <Button size="sm" onClick={() => onOffset?.(-OFFSET_STEP)}>
-              −
-            </Button>
-          </Tooltip>
-          <Tooltip content="+100ms to all cues (or selection)">
-            <Button size="sm" onClick={() => onOffset?.(OFFSET_STEP)}>
-              +
-            </Button>
-          </Tooltip>
-          <Button size="sm" onClick={onExport}>
-            Export…
-          </Button>
-          <Tooltip
-            align="end"
-            content="Saves the edited subtitle (staged as a pending job)"
-          >
-            <Button variant="primary" size="sm" onClick={onSaveAsStream}>
-              Save
-            </Button>
-          </Tooltip>
+          {!readOnly && (
+            <>
+              <span className="text-[11px] text-ink-soft">offset</span>
+              <Tooltip content="-100ms to all cues (or selection)">
+                <Button size="sm" onClick={() => onOffset?.(-OFFSET_STEP)}>
+                  −
+                </Button>
+              </Tooltip>
+              <Tooltip content="+100ms to all cues (or selection)">
+                <Button size="sm" onClick={() => onOffset?.(OFFSET_STEP)}>
+                  +
+                </Button>
+              </Tooltip>
+              <Button size="sm" onClick={onExport}>
+                Export…
+              </Button>
+              <Tooltip
+                align="end"
+                content="Saves the edited subtitle (staged as a pending job)"
+              >
+                <Button variant="primary" size="sm" onClick={onSaveAsStream}>
+                  Save
+                </Button>
+              </Tooltip>
+            </>
+          )}
         </>
       }
     >
@@ -157,14 +164,16 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
           onSelectCue={(index) => onSelectCue?.(index)}
         />
       )}
-      <SubtitleDetails
-        key={selectedIndex}
-        cue={selectedCue}
-        onChange={(cue) => {
-          if (selectedIndex === undefined) return;
-          onCueChange?.(selectedIndex, cue);
-        }}
-      />
+      {!readOnly && (
+        <SubtitleDetails
+          key={selectedIndex}
+          cue={selectedCue}
+          onChange={(cue) => {
+            if (selectedIndex === undefined) return;
+            onCueChange?.(selectedIndex, cue);
+          }}
+        />
+      )}
     </Card>
   );
 };

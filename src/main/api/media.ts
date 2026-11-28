@@ -40,10 +40,12 @@ import type { WaveformChannels } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 import { parseByteRange } from '@shared/utils/byte-range';
 import { fileBaseName } from '@shared/utils/file-path';
+import { addedStreamType } from '@shared/utils/stream-file';
 import { videoMimeType } from '@shared/utils/video-file';
 
 import { emitApiEvent } from './events';
 import { getBinaryResolver } from './ffmpeg';
+import { findStagedAddStream } from './jobs';
 
 /**
  * Path of THE open media file — what `media.open` accepted last, forgotten
@@ -258,31 +260,22 @@ export const mediaHandlers: AppApi['media'] = {
     assertStreamIndex(streamIndex);
     const query = openQuery(path);
     if (!query) return cancelledQuery(path);
-    const ffmpeg = await resolvedBinary('ffmpeg');
-    if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
-    const startedAt = Date.now();
-    try {
-      const result = await readSubtitleStream(
-        { ffmpeg },
-        path,
-        streamIndex,
-        query
-      );
-      if (result.ok) {
-        log.debug(
-          `Read ${result.value.length} cue(s) of stream #${streamIndex} of ${path} in ${Date.now() - startedAt} ms`
-        );
-        return { ok: true, cues: result.value };
-      }
-      const error = await classifyQueryFailure(path, result.error);
-      logQueryFailure('Reading the subtitles of', path, error);
-      return { ok: false, error };
-    } catch (error) {
-      if (isFfmpegError(error) && error.kind === 'cancelled') {
-        return cancelledQuery(path);
-      }
-      throw error;
+    return querySubtitles(path, streamIndex, query.signal);
+  },
+
+  async readStagedSubtitles(jobId) {
+    const input = findStagedAddStream(jobId);
+    if (!input || addedStreamType(input.file.path) !== 'subtitle') {
+      return {
+        ok: false,
+        error: { kind: 'unreadable', message: 'No staged subtitle file' },
+      };
     }
+    const query = openQuery(input.source.path);
+    if (!query && (app.isPackaged || openPath !== undefined)) {
+      return cancelledQuery(input.source.path);
+    }
+    return querySubtitles(input.file.path, 0, query?.signal);
   },
 
   async readWaveform(path, streamIndex, channels) {
@@ -291,60 +284,113 @@ export const mediaHandlers: AppApi['media'] = {
     assertWaveformChannels(channels);
     const query = openQuery(path);
     if (!query) return cancelledQuery(path);
-    const ffmpeg = await resolvedBinary('ffmpeg');
-    if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
-    const startedAt = Date.now();
-    try {
-      const result = await readWaveform({ ffmpeg }, path, streamIndex, {
-        channels,
-        signal: query.signal,
-      });
-      if (result.ok) {
-        log.debug(
-          `Read the ${channels}-channel waveform of stream #${streamIndex} of ${path} in ${Date.now() - startedAt} ms`
-        );
-        return { ok: true, waveform: result.value };
-      }
-      const error = await classifyQueryFailure(path, result.error);
-      logQueryFailure('Reading the waveform of', path, error);
-      return { ok: false, error };
-    } catch (error) {
-      if (isFfmpegError(error) && error.kind === 'cancelled') {
-        return cancelledQuery(path);
-      }
-      throw error;
-    }
+    return queryWaveform(path, streamIndex, channels, query.signal);
   },
 
-  async prepareAudioProxy(path, streamIndex): Promise<MediaAudioProxyResult> {
+  async readStagedWaveform(jobId, channels) {
+    assertWaveformChannels(channels);
+    const input = stagedAudioInput(jobId);
+    if (!input) return missingStagedAudio();
+    return queryWaveform(input.path, 0, channels, input.signal);
+  },
+
+  async prepareAudioProxy(path, streamIndex) {
     assertMediaPath(path);
     assertStreamIndex(streamIndex);
-    if (!openQuery(path)) return cancelledQuery(path);
-    if (!readSetting('convertPreviewAudio')) {
-      return {
-        ok: false,
-        error: {
-          kind: 'cancelled',
-          message: 'Converting the preview audio is turned off',
-        },
-      };
-    }
-    const ffmpeg = await resolvedBinary('ffmpeg');
-    if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
-    try {
-      const result = await getAudioProxies().prepare(ffmpeg, path, streamIndex);
-      if (result.ok) return { ok: true, url: audioProxyUrl(result.value.id) };
-      const error = await classifyQueryFailure(path, result.error);
-      logQueryFailure('Converting the preview audio of', path, error);
-      return { ok: false, error };
-    } catch (error) {
-      if (isFfmpegError(error) && error.kind === 'cancelled') {
-        return cancelledQuery(path);
-      }
-      throw error;
-    }
+    const query = openQuery(path);
+    if (!query) return cancelledQuery(path);
+    return prepareProxy(path, streamIndex, query.signal);
+  },
+
+  async prepareStagedAudioProxy(jobId) {
+    const input = stagedAudioInput(jobId);
+    if (!input) return missingStagedAudio();
+    return prepareProxy(input.path, 0, input.signal);
   },
 };
+
+/** The external audio path and the lifetime of the workspace that staged it. */
+function stagedAudioInput(
+  jobId: string
+): { path: string; signal?: AbortSignal } | undefined {
+  const input = findStagedAddStream(jobId);
+  if (!input || addedStreamType(input.file.path) !== 'audio') return undefined;
+  const query = openQuery(input.source.path);
+  if (!query && (app.isPackaged || openPath !== undefined)) return undefined;
+  return { path: input.file.path, signal: query?.signal };
+}
+
+/** An external audio job no longer exists or belongs to a different workspace. */
+function missingStagedAudio(): { ok: false; error: MediaQueryError } {
+  return {
+    ok: false,
+    error: { kind: 'unreadable', message: 'No staged audio file' },
+  };
+}
+
+/** Decodes the waveform for an embedded track or a staged audio file. */
+async function queryWaveform(
+  path: string,
+  streamIndex: number,
+  channels: WaveformChannels,
+  signal?: AbortSignal
+): Promise<MediaWaveformResult> {
+  const ffmpeg = await resolvedBinary('ffmpeg');
+  if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
+  const startedAt = Date.now();
+  try {
+    const result = await readWaveform({ ffmpeg }, path, streamIndex, {
+      channels,
+      signal,
+    });
+    if (result.ok) {
+      log.debug(
+        `Read the ${channels}-channel waveform of stream #${streamIndex} of ${path} in ${Date.now() - startedAt} ms`
+      );
+      return { ok: true, waveform: result.value };
+    }
+    const error = await classifyQueryFailure(path, result.error);
+    logQueryFailure('Reading the waveform of', path, error);
+    return { ok: false, error };
+  } catch (error) {
+    if (isFfmpegError(error) && error.kind === 'cancelled') {
+      return cancelledQuery(path);
+    }
+    throw error;
+  }
+}
+
+/** Prepares a playable copy of an embedded or external audio track. */
+async function prepareProxy(
+  path: string,
+  streamIndex: number,
+  signal?: AbortSignal
+): Promise<MediaAudioProxyResult> {
+  if (!readSetting('convertPreviewAudio')) {
+    return {
+      ok: false,
+      error: {
+        kind: 'cancelled',
+        message: 'Converting the preview audio is turned off',
+      },
+    };
+  }
+  const ffmpeg = await resolvedBinary('ffmpeg');
+  if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
+  if (signal?.aborted) return cancelledQuery(path);
+  try {
+    const result = await getAudioProxies().prepare(ffmpeg, path, streamIndex);
+    if (result.ok) return { ok: true, url: audioProxyUrl(result.value.id) };
+    const error = await classifyQueryFailure(path, result.error);
+    logQueryFailure('Converting the preview audio of', path, error);
+    return { ok: false, error };
+  } catch (error) {
+    if (isFfmpegError(error) && error.kind === 'cancelled') {
+      return cancelledQuery(path);
+    }
+    throw error;
+  }
+}
 
 /**
  * The longest quit waits for the proxies' cleanup: past it the app quits
@@ -441,6 +487,36 @@ function assertStreamIndex(index: unknown): asserts index is number {
 function openQuery(path: string): { signal: AbortSignal } | undefined {
   if (path !== openPath || !openQueries) return undefined;
   return { signal: openQueries.signal };
+}
+
+/** Reads text cues and classifies failures for embedded and external inputs. */
+async function querySubtitles(
+  path: string,
+  streamIndex: number,
+  signal?: AbortSignal
+): Promise<MediaSubtitlesResult> {
+  const ffmpeg = await resolvedBinary('ffmpeg');
+  if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
+  const startedAt = Date.now();
+  try {
+    const result = await readSubtitleStream({ ffmpeg }, path, streamIndex, {
+      signal,
+    });
+    if (result.ok) {
+      log.debug(
+        `Read ${result.value.length} cue(s) of stream #${streamIndex} of ${path} in ${Date.now() - startedAt} ms`
+      );
+      return { ok: true, cues: result.value };
+    }
+    const error = await classifyQueryFailure(path, result.error);
+    logQueryFailure('Reading the subtitles of', path, error);
+    return { ok: false, error };
+  } catch (error) {
+    if (isFfmpegError(error) && error.kind === 'cancelled') {
+      return cancelledQuery(path);
+    }
+    throw error;
+  }
 }
 
 /** The resolved path of a binary, or `undefined` while none resolves. */

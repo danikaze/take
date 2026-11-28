@@ -241,6 +241,8 @@ subtitle synchronization (global delay, per-line time/duration edits).
      that ever changes (e.g. an Electron upgrade).
    - 3.12 ✅ **Drop-zone file-type gate.** A dropped file that isn't a
      recognized video container (image, archive, document, …) is REJECTED
+     (with a video LOADED, subtitle and audio files are the exception since
+     6.1: they're added as streams)
      right in the workspace screen's drop handling (`useFileDrop` since
      3.18 — one hook shared by the empty-state zone and the loaded
      workspace; originally inside `WorkspaceDropZone`), before it ever
@@ -318,7 +320,8 @@ subtitle synchronization (global delay, per-line time/duration edits).
      once the real backend lands (the mock runner gets deleted outright,
      not gated) — DONE in 5.3: deleted along with the renderer-side seeds and
      factories; the seeds moved to main behind the same gate.
-   - 3.15 ✅ **`stageAddStream`/"+ Add" gated too — 3.14's audit missed it.**
+   - 3.15 ✅ **The mock `stageAddStream`/"+ Add" was gated too** (history,
+     replaced by the native picker in 6.2).
      Asked "is there anywhere else?" a second time, traced every exported
      workspace/subtitle-editing action instead of pattern-matching on "looks
      like a seed," and found one real gap: `stageAddStream` (the Streams
@@ -1539,14 +1542,14 @@ streamIndex)` → `MediaAudioProxyResult` (`{ ok, url }` or the
        comes BEFORE the discard-unsaved-changes question (the OS dialog is
        modal; the question then names the picked file), a cancel changes
        nothing, and a request while a dialog is up is ignored.
-       `chooseOutputPath` (5.5) and `chooseInputFile` (the real `+ Add`)
-       arrive with the features that call them — no dead methods. **The demo
+       `chooseInputFile` landed with `+ Add` in 6.2. `chooseOutputPath`
+       remains planned in 5.5. **The demo
        moved to a dev-only entry:** `MediaRequest` gained an `open-demo`
        variant (no more `path: undefined`), `openDemoMedia()` requests it,
        and the empty state shows a "Load demo file" button UNDER the drop
        zone (`WorkspaceDemoEntry` — a sibling, since the zone is itself a
-       `<button>`) only once `useAppInfo()` confirms `isPackaged === false`,
-       like the Streams panel's "+ Add"; `loadDemoMedia`'s own gate stays as
+       `<button>`) only once `useAppInfo()` confirms `isPackaged === false`;
+       `loadDemoMedia`'s own gate stays as
        defense in depth. e2e: Playwright can't drive a native dialog, so
        `tests/e2e/dialogs.ts`'s `stubOpenDialog(app, path | undefined)`
        replaces `dialog.showOpenDialog` on the main process's `dialog`
@@ -1666,6 +1669,66 @@ found` rows) and drives `setPaths` with paths that are missing/not
 6. ⏳ Implement real actions. The "Save into the edited stream" job (see "Known
    TODOs") lands here as a structural job of its source's run; it produces a NEW
    file until the deferred replace-the-source improvement exists.
+   - 6.1 ✅ **Drop a subtitle or audio file onto a loaded video = add stream**
+     (owner request, 2026-10-05) — the first real add-stream staging.
+     `useFileDrop` takes `{ onOpen, onAddStream? }` and routes by extension:
+     a video (`isVideoFileName`) still opens through `openDroppedFile`; a
+     subtitle or audio file (`addedStreamType`, `@shared/utils/stream-file`:
+     `SUBTITLE_FILE_EXTENSIONS` = text formats only — `srt`/`ass`/`ssa`/`vtt`,
+     no bitmap `.sup`/VobSub an MP4 can't carry — and
+     `AUDIO_FILE_EXTENSIONS`; unit-tested, never overlapping the video list)
+     goes to `addDroppedStream` — but ONLY while a file is loaded (the screen
+     passes `onAddStream` then): with nothing loaded it is rejected by the
+     same "Unsupported file" dialog as any other non-video file. With a
+     video loaded, the rejection copy names both routes (open a video, add a
+     subtitle/audio file), and the "Drop to open" overlay gained a second
+     line saying subtitle and audio files are added as streams (the drag's
+     file names aren't readable before the drop, so the overlay can't tell
+     which will happen). `addDroppedStream` (`state/workspace.ts`) resolves
+     the OS path like `openDroppedFile` (the shared `droppedFilePath`, same
+     `no-path` failure) and stages a pending add-stream job for a
+     `FileDescriptor` built from the `File` (path, name, extension as
+     `container`, size) — through `stageAddition`, shared with the mock
+     "+ Add": no confirmation (nothing is opened or replaced), main's dedup
+     makes re-dropping the same file a no-op, and the staged row is derived
+     like every staged change. **It waits for the probe**
+     (`settledMedia`, keyed on `loadGeneration`, so a replaced file's answer
+     is never taken): the edited copy places added streams after the
+     source's own and so needs the PROBED source's `streamCount` — a job
+     staged with the pre-probe descriptor could never be planned. After a
+     FAILED probe the streams are unknown, so nothing is staged (`warn`;
+     the Streams panel already shows why). `stagedStreamFromFile` now
+     synthesizes an AUDIO row for an audio file (codec = extension,
+     language guessed from the name like subtitles). Known limit, not
+     pre-checked: the edited copy keeps the source container with
+     `-c copy`, so an audio codec the container can't hold (a WAV's PCM
+     into an MP4) fails at run time, with ffmpeg's log on the run card. One
+     file per drop, as before (several dropped → only the first is used).
+     e2e: `jobs-run.spec.ts` picks a `.srt` via 6.2 and drops an `.m4a` onto the loaded
+     multitrack copy (no dialog, staged rows #7/#8, one planned run mapping
+     both extra inputs), discards the audio, runs the subtitle add for real
+     and reopens the edited copy — a fourth SRT track with the picked
+     file's cues; `video-playback.spec.ts` rejects a `.srt` and an `.mp3`
+     on the empty state; `app.spec.ts` asserts the loaded-state copy and
+     the overlay's hint.
+   - 6.2 ✅ **Pick a subtitle or audio file with Streams → `+ Add`.** Main's
+     `dialogs.chooseInputFile` opens a single-file picker filtered to the
+     same extensions as stream drops. `stageAddStream` stages the selected
+     path through `stageAddition`, waits for the source probe when needed,
+     and ignores cancellation and picks for a workspace that has since
+     changed. The button is available in packaged builds while a video is
+     loaded and its probe has not failed. The demo subtitle file was removed.
+     Selecting a staged subtitle opens its cues in the Subtitles panel and
+     Timeline before the run. `media.readStagedSubtitles` resolves the active
+     job's external file and uses the shared text-cue reader. The preview is
+     read-only because the staged row has no embedded stream to edit or export.
+     Staged audio is offered in the Preview and Timeline audio selectors.
+     Selecting its Streams row also opens the Timeline if hidden. The Timeline
+     reads peaks from the external file. Preview uses a synchronized audio proxy
+     while "Convert unsupported audio" is enabled, muting the video's embedded
+     audio for that selection. Removing the staged job restores the last selected
+     embedded track. External reads and selection are keyed by job ID so a change
+     in the staged row's displayed stream number cannot switch the audio source.
 7. ✅ **Application log (DECIDED 2026-09-25, REVISED and landed 2026-10-05
    by owner spec — supersedes the three-commit plan: no category, no
    ffmpeg bridge, transports with their own levels, a Logs screen that
@@ -1785,7 +1848,8 @@ found` rows) and drives `setPaths` with paths that are missing/not
        with several tracks (`warn`), a file the preview can't play with its
        media error, a `play()` rejected for anything but an abort (`warn`);
        a rejected drop (`info`), several files dropped (`debug`), a drop
-       with no file behind it (`warn`); discarding unsaved changes on
+       with no file behind it (`warn`), a dropped stream not added because
+       the probe failed (`warn`); discarding unsaved changes on
        confirm (`info`); an open superseded by a close, the demo loaded
        (`debug`); a media request, the open dialog or a media read failing
        unexpectedly (`error`).
@@ -1926,7 +1990,7 @@ src/
               audio proxies (`prepareAudioProxy`, the setting they follow)
               plus the `take-media://` protocol handler streaming ONLY that
               file and its proxies, with byte ranges,
-              api/dialogs.ts — the native OS dialogs, `openMedia` today,
+              api/dialogs.ts — native OS pickers for opening videos and adding streams,
               api/ffmpeg.ts — the binary resolver's adapter, wiring it to
               settings/ and to the `ffmpeg.statusChanged` event and kicking
               off the launch resolution, api/logs.ts — `registerLogging()`,
@@ -2032,7 +2096,9 @@ src/
               name/stem/extension/sibling helpers shared by main and the
               renderer; utils/one-of = the string-literal type guard behind
               every allowlist check; utils/video-file = the accepted video
-              extensions and their MIME types; utils/byte-range = the HTTP
+              extensions and their MIME types; utils/stream-file = the
+              subtitle/audio extensions a drop onto a loaded video adds as
+              a stream (`addedStreamType`); utils/byte-range = the HTTP
               `Range` parser behind the media protocol; utils/emitter = the
               tiny typed in-process emitter main's stateful layers notify
               through). media/ and jobs/ =

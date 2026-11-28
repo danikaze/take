@@ -21,12 +21,24 @@ export const readMediaSubtitles: AppApi['media']['readSubtitles'] = (
   path,
   streamIndex
 ) => bridge().media.readSubtitles(path, streamIndex);
+
+export const readStagedSubtitles: AppApi['media']['readStagedSubtitles'] = (
+  jobId
+) => bridge().media.readStagedSubtitles(jobId);
 export const readMediaWaveform: AppApi['media']['readWaveform'] = (
   path,
   streamIndex,
   channels
 ) => bridge().media.readWaveform(path, streamIndex, channels);
+
+export const readStagedWaveform: AppApi['media']['readStagedWaveform'] = (
+  jobId,
+  channels
+) => bridge().media.readStagedWaveform(jobId, channels);
 export const prepareMediaAudioProxy: AppApi['media']['prepareAudioProxy'] = (
   path,
   streamIndex
 ) => bridge().media.prepareAudioProxy(path, streamIndex);
+
+export const prepareStagedAudioProxy: AppApi['media']['prepareStagedAudioProxy'] =
+  (jobId) => bridge().media.prepareStagedAudioProxy(jobId);

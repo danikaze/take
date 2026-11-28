@@ -150,17 +150,6 @@ export const MOCK_CUES_BY_STREAM: ReadonlyMap<number, readonly SubtitleCue[]> =
   ]);
 
 /**
- * The external subtitle file the mock "+ Add" action stages until the real
- * file picker arrives with the screens/step-4 work.
- */
-export const MOCK_EXTERNAL_SUBTITLE: FileDescriptor = {
-  path: '/demo/sample.forced.eng.srt',
-  name: 'sample.forced.eng.srt',
-  container: 'srt',
-  size: 24_812,
-};
-
-/**
  * Deterministic pseudo-amplitude (0–1) of stream `seed` at `time` — summed
  * sines like the wireframe's canvas. The demo file has no audio to decode
  * (its clip is a fixture looping under a fictional stream list), so its

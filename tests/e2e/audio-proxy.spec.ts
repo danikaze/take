@@ -1,14 +1,81 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+
 import { _electron as electron, expect, test } from '@playwright/test';
 import type { ElectronApplication, Page } from '@playwright/test';
 
 import { isFfmpegReady } from '@shared/api';
 import type { AppApi, AppSettings, FfmpegStatus } from '@shared/api';
 
+import { stubOpenDialog } from './dialogs';
 import { dropAsset } from './drop';
 import { createUserDataDir, launchArgs } from './launch';
+import { createTempDir } from './temp-dir';
 
 /** The asset: track #1 is AC-3 (default, eng), track #2 AAC (jpn). */
 const ASSET = 'sample-mixed-audio.mkv';
+
+test('shows and plays staged audio before remuxing', async () => {
+  const { app, window } = await launch({ defaultLayout: 'all' });
+  const { ffmpeg } = await readFfmpegStatus(window);
+  assert(ffmpeg.path);
+  const audioPath = join(
+    await createTempDir('external-audio'),
+    'commentary.wav'
+  );
+  await promisify(execFile)(ffmpeg.path, [
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=850:duration=2',
+    audioPath,
+  ]);
+  await dropAsset(dropZone(window), 'sample-multitrack.mkv');
+  const wave = window.locator('svg path.fill-wave');
+  await expect(wave).toBeVisible();
+  const embeddedWave = await wave.getAttribute('d');
+  await stubOpenDialog(app, audioPath);
+  await window.getByRole('button', { name: 'Add', exact: true }).click();
+  const audioSelect = window.getByRole('button', {
+    name: 'Audio',
+    exact: true,
+  });
+  await expect(
+    window.getByText('commentary.wav', { exact: true })
+  ).toBeVisible();
+  await audioSelect.click();
+  await window.getByRole('option', { name: /commentary\.wav/ }).click();
+  await expect(wave).toBeVisible();
+  await expect(wave).not.toHaveAttribute('d', embeddedWave ?? '');
+  await expect(audioSelect).toHaveText(/commentary\.wav/);
+
+  const audio = window.locator('audio');
+  await expect(audio).toHaveAttribute('src', /^take-media:\/\/proxy\//);
+  await expect
+    .poll(() => mediaProperty(window, 'audio', 'duration'))
+    .toBeCloseTo(2, 1);
+  expect(await mediaProperty(window, 'video', 'muted')).toBe(true);
+  await window.getByRole('button', { name: 'Play' }).click();
+  await expect
+    .poll(() => mediaProperty(window, 'audio', 'currentTime'))
+    .toBeGreaterThan(0.5);
+  const audioTime = Number(await mediaProperty(window, 'audio', 'currentTime'));
+  const videoTime = Number(await mediaProperty(window, 'video', 'currentTime'));
+  expect(Math.abs(audioTime - videoTime)).toBeLessThan(0.4);
+  await window.getByRole('button', { name: 'Pause' }).click();
+  await expect.poll(() => mediaProperty(window, 'audio', 'paused')).toBe(true);
+
+  const nav = window.getByRole('navigation', { name: 'Screens' });
+  await nav.getByRole('button', { name: 'Jobs' }).click();
+  await window.getByRole('button', { name: 'Discard', exact: true }).click();
+  await nav.getByRole('button', { name: 'Workspace' }).click();
+  await expect(audioSelect).toHaveText(/#1 aac/);
+  await expect(audio).toHaveCount(0);
+  await expect.poll(() => mediaProperty(window, 'video', 'muted')).toBe(false);
+  await app.close();
+});
 
 /** The empty state's drop zone (see `video-playback.spec.ts`). */
 const dropZone = (window: Page) =>

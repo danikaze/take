@@ -29,7 +29,8 @@ import {
   playbackClockAtom,
   playbackDurationAtom,
   seek,
-  selectedAudioIndexAtom,
+  selectedStagedSubtitleAtom,
+  selectedWaveformAtom,
 } from './workspace';
 import type { SubtitleReadState, WaveformState } from './workspace';
 
@@ -92,6 +93,8 @@ const editedCuesFamily = atomFamily((streamIndex: number) =>
 
 /** The subtitle stream the editor targets, if any. */
 const editedStreamAtom = atom<SubtitleStreamDescriptor | undefined>((get) => {
+  const staged = get(selectedStagedSubtitleAtom);
+  if (staged) return staged.stream;
   const index = get(editedSubtitleIndexAtom);
   const stream = get(loadedMediaAtom)?.streams.find(
     (entry) => entry.index === index
@@ -105,6 +108,15 @@ const editedStreamAtom = atom<SubtitleStreamDescriptor | undefined>((get) => {
  * cues are fixtures rather than read.
  */
 const editedReadStateAtom = atom<SubtitleReadState | undefined>((get) => {
+  const staged = get(selectedStagedSubtitleAtom);
+  if (staged) {
+    if (!staged.result) {
+      return { status: 'loading' };
+    }
+    return staged.result.ok
+      ? { status: 'ready' }
+      : { status: 'failed', error: staged.result.error };
+  }
   const index = get(editedSubtitleIndexAtom);
   return index === undefined
     ? undefined
@@ -113,9 +125,16 @@ const editedReadStateAtom = atom<SubtitleReadState | undefined>((get) => {
 
 /** The edited stream's cues, as edited (empty with no target). */
 const editedCuesAtom = atom<readonly SubtitleCue[]>((get) => {
+  const staged = get(selectedStagedSubtitleAtom);
+  if (staged) return staged.result?.ok ? staged.result.cues : NO_CUES;
   const index = get(editedSubtitleIndexAtom);
   return index === undefined ? NO_CUES : get(editedCuesFamily(index));
 });
+
+/** Staged subtitle files can be viewed before they become embedded streams. */
+const viewingExternalSubtitleAtom = atom(
+  (get) => get(selectedStagedSubtitleAtom) !== undefined
+);
 
 /** The cue selection, clamped: `undefined` when it outlived the cue list. */
 const clampedSelectedCueAtom = atom<number | undefined>((get) => {
@@ -123,14 +142,6 @@ const clampedSelectedCueAtom = atom<number | undefined>((get) => {
   return index !== undefined && index < get(editedCuesAtom).length
     ? index
     : undefined;
-});
-
-/** The selected audio track's waveform state, for the timeline's strip (see `WaveformState`). */
-const selectedWaveformAtom = atom<WaveformState | undefined>((get) => {
-  const index = get(selectedAudioIndexAtom);
-  return index === undefined
-    ? undefined
-    : get(loadedMediaAtom)?.waveforms.get(index);
 });
 
 /** Whether the edited stream has unapplied cue edits. */
@@ -229,7 +240,7 @@ export function offsetCues(delta: Milliseconds): void {
 export function saveCuesAsStream(): void {
   const media = store.get(loadedMediaAtom);
   const stream = store.get(editedStreamAtom);
-  if (!media || !stream) return;
+  if (!media || !stream || store.get(viewingExternalSubtitleAtom)) return;
   const streamIndex = stream.index;
   const name = `${fileStem(media.file.name)}.${stream.language ?? 'edited'}.edited.srt`;
   void stageJob('add-stream', {
@@ -253,7 +264,7 @@ export function saveCuesAsStream(): void {
 export function exportCues(): void {
   const media = store.get(loadedMediaAtom);
   const stream = store.get(editedStreamAtom);
-  if (!media || !stream) return;
+  if (!media || !stream || store.get(viewingExternalSubtitleAtom)) return;
   stageJob('extract-stream', { source: media.file, stream }).catch(
     (error: unknown) => {
       log.error(
@@ -296,6 +307,8 @@ export function zoomOut(): void {
 
 /** What {@link useSubtitleEditing} returns — feeds `PanelSubtitle`. */
 export type SubtitleEditing = {
+  /** Whether this is a read-only preview of an external subtitle. */
+  readOnly: boolean;
   /** The stream being edited, if any (the panel's header summary). */
   stream: SubtitleStreamDescriptor | undefined;
   /** Its cues, as edited (overlay applied), in file order. */
@@ -335,6 +348,7 @@ export type SubtitleEditing = {
 export function useSubtitleEditing(): SubtitleEditing {
   const [search, setSearch] = useAtom(cueSearchAtom);
   return {
+    readOnly: useAtomValue(viewingExternalSubtitleAtom),
     stream: useAtomValue(editedStreamAtom),
     cues: useAtomValue(editedCuesAtom),
     readState: useAtomValue(editedReadStateAtom),
@@ -377,7 +391,7 @@ export type TimelineView = {
   /** Selects a cue block (see {@link selectCue}). */
   selectCue: (cueIndex: number) => void;
   /** Edits a cue's times — the timeline's block drags (see {@link changeCue}). */
-  changeCue: (cueIndex: number, cue: SubtitleCue) => void;
+  changeCue: ((cueIndex: number, cue: SubtitleCue) => void) | undefined;
   /** Zooms in (narrower window). */
   zoomIn: () => void;
   /** Zooms out (wider window). */
@@ -405,7 +419,9 @@ export function useTimeline(): TimelineView {
     waveform: useAtomValue(selectedWaveformAtom),
     selectedIndex: useAtomValue(clampedSelectedCueAtom),
     selectCue,
-    changeCue,
+    changeCue: useAtomValue(viewingExternalSubtitleAtom)
+      ? undefined
+      : changeCue,
     zoomIn,
     zoomOut,
     zoomBy,

@@ -1,4 +1,4 @@
-import { copyFile, readFile, stat } from 'node:fs/promises';
+import { copyFile, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { _electron as electron, expect, test } from '@playwright/test';
@@ -7,6 +7,7 @@ import type { Locator, Page } from '@playwright/test';
 import { isFfmpegReady } from '@shared/api';
 import type { AppApi, FfmpegStatus } from '@shared/api';
 
+import { stubOpenDialog } from './dialogs';
 import { assetPath, dropFile } from './drop';
 import { createUserDataDir, launchArgs } from './launch';
 import { createTempDir } from './temp-dir';
@@ -176,6 +177,131 @@ test('previews the merged run, runs an extraction alone and a removal for real, 
   await retried.getByRole('button', { name: 'Dismiss' }).click();
   await expect(window.getByText('Nothing here yet')).toBeVisible();
   expect(await readFile(extracted, 'utf8')).toContain('<i>Run!</i>');
+
+  await app.close();
+});
+
+/** A two-cue SRT — a cue count none of the multitrack asset's tracks has. */
+const ADDED_SRT = `1
+00:00:00,500 --> 00:00:02,000
+Bonjour.
+
+2
+00:00:02,500 --> 00:00:04,000
+Au revoir.
+`;
+
+/**
+ * Picking a subtitle or dropping an audio file onto a loaded video stages
+ * a stream on that video, and the subtitle add runs for real
+ * (needs ffmpeg, so it skips like the test above). Covers:
+ * - no "discard unsaved changes?" question and no "Unsupported file"
+ *   dialog: the video stays loaded and each file becomes a staged row after
+ *   the source's seven streams, the audio file as an audio row
+ * - both adds in the source's one planned run, the command mapping both
+ *   extra inputs
+ * - the subtitle add running alone (the audio's junk bytes discarded): the
+ *   edited copy, reopened, lists a fourth SRT track holding the picked
+ *   file's two cues
+ * (The empty state rejecting these files is `video-playback.spec.ts`'s.)
+ */
+test('adds streams through the picker and drop, then runs the subtitle add', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  const window = await app.firstWindow();
+  await window.setViewportSize({ width: 1280, height: 800 });
+  test.skip(
+    !isFfmpegReady(await readFfmpegStatus(window)),
+    'no ffmpeg/ffprobe install detected on this machine'
+  );
+
+  const source = await copyAsset('sample-multitrack.mkv');
+  const outputs = path.dirname(source);
+  const subtitle = path.join(outputs, 'extra.fre.srt');
+  await writeFile(subtitle, ADDED_SRT);
+  // Never run (discarded below): only its extension matters for the drop.
+  const audio = path.join(outputs, 'commentary.m4a');
+  await writeFile(audio, Buffer.from([1, 2, 3]));
+  await dropFile(
+    window.getByText('Drop a video here to start working'),
+    source
+  );
+  await expect(streamRow(window, 3).getByText('3 cues')).toBeVisible();
+
+  // The subtitle: staged as stream #7 — nothing asked, the video stays.
+  const preview = window.getByRole('heading', { name: 'Preview' });
+  await stubOpenDialog(app, subtitle);
+  await window.getByRole('button', { name: 'Add', exact: true }).click();
+  const subtitleRow = streamRow(window, 7);
+  await expect(subtitleRow).toContainText('extra.fre.srt');
+  await expect(subtitleRow.getByText('staged', { exact: true })).toBeVisible();
+  await expect(window.getByText('1 job pending')).toBeVisible();
+  await expect(window.getByRole('dialog')).toHaveCount(0);
+  await expect(window.locator('video')).toHaveAttribute(
+    'src',
+    /sample-multitrack\.mkv$/
+  );
+  await subtitleRow.click();
+  const subtitles = window
+    .getByRole('heading', { name: 'Subtitles' })
+    .locator('../..');
+  await expect(subtitles.getByText('Bonjour.', { exact: true })).toBeVisible();
+  await expect(
+    subtitles.getByText('Au revoir.', { exact: true })
+  ).toBeVisible();
+  await expect(
+    subtitles.getByRole('button', { name: 'Save', exact: true })
+  ).toHaveCount(0);
+
+  // Dropping the same subtitle deduplicates against the picker job. The
+  // audio file stages as stream #8, an audio row.
+  await dropFile(preview, subtitle);
+  await dropFile(preview, audio);
+  const audioRow = streamRow(window, 8);
+  await expect(audioRow).toContainText('commentary.m4a');
+  await expect(audioRow.getByText('m4a', { exact: true })).toBeVisible();
+  await expect(window.getByText('2 jobs pending')).toBeVisible();
+
+  // Both adds share the source's edited copy: one planned run, one
+  // command mapping both extra inputs.
+  const navRail = window.getByRole('navigation', { name: 'Screens' });
+  await navRail.getByRole('button', { name: 'Jobs' }).click();
+  const ADD_SUBTITLE_TITLE = 'Add extra.fre.srt → sample-multitrack.edited.mkv';
+  const ADD_AUDIO_TITLE = 'Add commentary.m4a → sample-multitrack.edited.mkv';
+  const planned = runCard(window, ADD_SUBTITLE_TITLE);
+  await expect(jobRow(planned, ADD_AUDIO_TITLE)).toBeVisible();
+  await expect(planned).toContainText('-map 1:0');
+  await expect(planned).toContainText('-map 2:0');
+
+  // Discard the junk audio, run the subtitle add: done, next to the source.
+  await jobRow(planned, ADD_AUDIO_TITLE)
+    .getByRole('button', { name: 'Discard' })
+    .click();
+  await expect(jobRow(planned, ADD_AUDIO_TITLE)).toHaveCount(0);
+  await expect(planned).not.toContainText('-map 2:0');
+  await planned.getByRole('button', { name: 'Run now' }).click();
+  await expect(planned.getByText('done', { exact: true })).toBeVisible();
+  const edited = path.join(outputs, 'sample-multitrack.edited.mkv');
+  expect((await stat(edited)).size).toBeGreaterThan(10_000);
+
+  // The edited copy holds the added track: opened (nothing is unsaved any
+  // more, so it replaces the source at once), it lists a fourth SRT track
+  // with the picked file's two cues.
+  await navRail.getByRole('button', { name: 'Workspace' }).click();
+  await expect(subtitles.getByText('Bonjour.', { exact: true })).toHaveCount(0);
+  await dropFile(preview, edited);
+  await expect(window.locator('video')).toHaveAttribute(
+    'src',
+    /sample-multitrack\.edited\.mkv$/
+  );
+  const streams = window
+    .locator('section', {
+      has: window.getByRole('heading', { name: 'Streams' }),
+    })
+    .last();
+  await expect(streams.getByText('srt', { exact: true })).toHaveCount(4);
+  await expect(streams.getByText('2 cues')).toBeVisible();
 
   await app.close();
 });

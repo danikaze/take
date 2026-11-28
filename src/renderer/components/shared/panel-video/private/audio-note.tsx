@@ -22,6 +22,8 @@ export type PanelVideoAudioNote =
   | {
       /** Discriminant: the conversion is turned off. */
       status: 'off';
+      /** A staged file needs a separate synchronized audio source. */
+      external?: boolean;
       /** The track's codec (ffprobe's `codec_name`). */
       codec: string;
     }
@@ -88,9 +90,17 @@ export const AudioNote: FC<AudioNoteProps> = ({ note, onOpenSettings }) => {
           <Tooltip
             align="start"
             side="bottom"
-            content="Chromium, which plays the preview, can't decode this codec. Turn on “Convert unsupported audio” to convert the track into one it can play."
+            content={
+              note.external
+                ? 'Turn on “Convert unsupported audio” to play the staged audio alongside the video.'
+                : "Chromium, which plays the preview, can't decode this codec. Turn on “Convert unsupported audio” to convert the track into one it can play."
+            }
           >
-            <span>No audio: the preview can't play {codec}</span>
+            {note.external ? (
+              <span>No audio: staged audio conversion is off</span>
+            ) : (
+              <span>No audio: the preview can't play {codec}</span>
+            )}
           </Tooltip>
           {onOpenSettings && (
             <Button size="sm" variant="ghost" onClick={onOpenSettings}>
