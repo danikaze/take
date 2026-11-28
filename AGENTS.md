@@ -1279,7 +1279,10 @@ pipe:1` — ffmpeg converts whatever TEXT codec the track has (`subrip`,
      `READ_SUBTITLES_TIMEOUT`: each read demuxes the WHOLE container, and
      the file's controller is the real cancel. **Eager but SERIAL:** right
      after the probe applies, `readSubtitleStreams` (`state/workspace.ts`)
-     reads every text stream one after another — parallel passes over one
+     reads every text stream one after another. Each next request checks the
+     current selection and prioritizes unread selected tracks in selection
+     order, then falls back to the lowest pending stream index. Parallel
+     passes over one
      big file would thrash the disk; after the first pass the OS page cache
      serves the rest — filling `cuesByStream`, the row's `cueCount` and
      `LoadedMedia.subtitleReads` (per-stream loading / ready / failed) under

@@ -1065,9 +1065,7 @@ async function loadMediaPath(path: string): Promise<void> {
   if (generation !== loadGeneration) return;
   applyProbe(probed);
   if (!probed.ok) return;
-  enqueueMediaRead(() =>
-    readSubtitleStreams(path, probed.info.streams, generation)
-  );
+  enqueueMediaRead(() => readSubtitleStreams(path, generation));
   // The proxy before the waveform: a silent preview is the louder gap.
   ensureAudioProxy();
   ensureWaveform();
@@ -1312,22 +1310,38 @@ function applyProbe(result: MediaProbeResult): void {
  * and serial passes let the OS page cache serve the second one on; five
  * parallel passes would thrash the disk — filling `cuesByStream`, the
  * stream's `cueCount` and its {@link SubtitleReadState} as each answers.
- * Stops silently once the load is superseded (the generation moved on:
- * main already aborted the read in flight).
+ * After each read, the selected streams get first choice in selection
+ * order. Remaining streams are read by index. Superseded loads stop before
+ * scheduling another read.
  *
  * @param path - The loaded file's path.
- * @param streams - Its probed streams.
  * @param generation - The load's {@link loadGeneration}, to notice supersession.
  */
 async function readSubtitleStreams(
   path: string,
-  streams: readonly StreamDescriptor[],
   generation: number
 ): Promise<void> {
-  for (const stream of streams.filter(isEditableSubtitle)) {
-    const result = await readMediaSubtitles(path, stream.index);
+  if (generation !== loadGeneration) return;
+  const reads = store.get(loadedMediaAtom)?.subtitleReads;
+  if (!reads) return;
+  const pending = new Set(
+    [...reads]
+      .filter(([, read]) => read.status === 'loading')
+      .map(([index]) => index)
+      .sort((a, b) => a - b)
+  );
+  while (pending.size > 0) {
+    const fallback = pending.values().next().value;
+    if (fallback === undefined) return;
+    const selected = timelineSubtitleKeys(store.get(selectedStreamsAtom)).find(
+      (key): key is number => typeof key === 'number' && pending.has(key)
+    );
+    const index = selected ?? fallback;
+    // Keep an unselected fallback in the queue when a selected track jumps ahead.
+    pending.delete(index);
+    const result = await readMediaSubtitles(path, index);
     if (generation !== loadGeneration) return;
-    applySubtitleRead(stream.index, result);
+    applySubtitleRead(index, result);
   }
 }
 

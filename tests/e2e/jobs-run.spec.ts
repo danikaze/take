@@ -455,7 +455,7 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
   await app.close();
 });
 
-test('waits for every selected subtitle to load before enabling Merge', async () => {
+test('loads selected subtitles before remaining tracks and then enables Merge', async () => {
   const app = await electron.launch({
     args: launchArgs(await createUserDataDir()),
   });
@@ -467,16 +467,21 @@ test('waits for every selected subtitle to load before enabling Merge', async ()
     );
     await app.evaluate(
       ({ ipcMain }, channel) => {
-        const release = new Promise<void>((resolve) => {
-          ipcMain.once('test:release-subtitle-read', () => resolve());
-        });
+        const gatedReads = new Map(
+          [3, 4].map((index) => [
+            index,
+            new Promise<void>((resolve) => {
+              ipcMain.once(`test:release-subtitle-read:${index}`, () =>
+                resolve()
+              );
+            }),
+          ])
+        );
         ipcMain.removeHandler(channel);
         ipcMain.handle(
           channel,
           async (_event, _path: string, index: number) => {
-            if (index === 4) {
-              await release;
-            }
+            await gatedReads.get(index);
             return { ok: true, cues: [{ start: 500, end: 1000, text: 'Cue' }] };
           }
         );
@@ -487,9 +492,8 @@ test('waits for every selected subtitle to load before enabling Merge', async ()
       window.getByText('Drop a video here to start working'),
       await copyAsset('sample-multitrack.mkv')
     );
-    await expect(streamRow(window, 3).getByText('1 cue')).toBeVisible();
     await streamRow(window, 3).click();
-    await streamRow(window, 4).click({ modifiers: ['Control'] });
+    await streamRow(window, 5).click({ modifiers: ['Control'] });
     const merge = window.getByRole('button', {
       name: 'Merge selected subtitles',
     });
@@ -497,9 +501,15 @@ test('waits for every selected subtitle to load before enabling Merge', async ()
     await expect(merge).toBeDisabled();
 
     await app.evaluate(({ ipcMain }) => {
-      ipcMain.emit('test:release-subtitle-read');
+      ipcMain.emit('test:release-subtitle-read:3');
     });
     await expect(merge).toBeEnabled();
+    await expect(streamRow(window, 5).getByText('1 cue')).toBeVisible();
+    await expect(streamRow(window, 4).getByText('1 cue')).toHaveCount(0);
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.emit('test:release-subtitle-read:4');
+    });
+    await expect(streamRow(window, 4).getByText('1 cue')).toBeVisible();
   } finally {
     await app.close();
   }
