@@ -31,8 +31,9 @@ export const WorkspaceStreams: FC = () => {
         navigate({ screen: 'settings', section: 'advanced' })
       }
       filter={panel.filter}
-      selectedIndex={panel.selectedIndex}
-      secondarySelectedIndex={panel.secondarySelectedIndex}
+      selectedIndices={panel.selectedIndices}
+      canExtractSelectedStreams={panel.canExtractSelectedStreams}
+      onExtractSelectedStreams={panel.extractSelectedStreams}
       onFilterChange={panel.setFilter}
       onSelectStream={panel.selectStream}
       onAddStream={

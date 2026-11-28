@@ -28,6 +28,11 @@ import type {
 import type { Milliseconds, Seconds } from '@shared/types';
 import { createEmitter } from '@shared/utils/emitter';
 import type { Unsubscribe } from '@shared/utils/emitter';
+import {
+  fileExtension,
+  fileStem,
+  siblingFilePath,
+} from '@shared/utils/file-path';
 import { formatJobDuration } from '@shared/utils/format';
 
 import { compileRuns } from './compile-runs';
@@ -774,9 +779,26 @@ export function createJobManager(options: JobManagerOptions): JobManager {
                 stagingKey(job.type, job.input) === key
             );
       if (existing) return existing as JobOf<typeof type>;
+      const defaultPath = defaultOutputPath(type, spec);
+      let outputPath = defaultPath;
+      if (type === 'extract-stream') {
+        const reserved = new Set(
+          jobs
+            .filter((job) => ACTIVE_JOB_STATUSES.includes(job.status))
+            .map((job) => job.input.outputPath)
+        );
+        const stem = fileStem(defaultPath);
+        const extension = fileExtension(defaultPath);
+        for (let suffix = 2; reserved.has(outputPath); suffix += 1) {
+          outputPath = siblingFilePath(
+            defaultPath,
+            `${stem}.${suffix}.${extension}`
+          );
+        }
+      }
       const input = {
         ...spec,
-        outputPath: defaultOutputPath(type, spec),
+        outputPath,
       } as JobInputs[typeof type];
       const job: JobOf<typeof type> = {
         id: newId(),

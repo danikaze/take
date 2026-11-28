@@ -5,7 +5,7 @@ import {
   ListboxOptions,
 } from '@headlessui/react';
 import { clsx } from 'clsx';
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 
 import { ChevronDownIcon } from '@renderer/components/ui/icons';
 
@@ -19,6 +19,8 @@ export type SelectOption<T extends string = string> = {
   value: T;
   /** Human-readable text shown for this option. */
   label: string;
+  /** Decorative icon displayed beside the label. */
+  icon?: ReactNode;
   /** Renders the option grayed out and unselectable. */
   disabled?: boolean;
 };
@@ -30,19 +32,23 @@ export type SelectOption<T extends string = string> = {
  */
 export type SelectProps<T extends string = string> = {
   /** Currently selected value, or `null` when nothing is selected yet. */
-  value: T | null;
+  'value': T | null;
   /** Called with the newly selected value. */
-  onChange: (value: T) => void;
+  'onChange': (value: T) => void;
   /** The selectable entries, in display order. */
-  options: ReadonlyArray<SelectOption<T>>;
+  'options': ReadonlyArray<SelectOption<T>>;
   /** Muted text shown while `value` is `null`. */
-  placeholder?: string;
+  'placeholder'?: string;
   /** Disables interaction and dims the control. */
-  disabled?: boolean;
+  'disabled'?: boolean;
   /** Size preset. `md` (default) for forms, `sm` for dense toolbars. */
-  size?: 'sm' | 'md';
+  'size'?: 'sm' | 'md';
+  /** Shows icon-only values on the closed button when an icon is provided. */
+  'compact'?: boolean;
+  /** Accessible name for the closed button. */
+  'aria-label'?: string;
   /** Extra classes for the closed button. */
-  className?: string;
+  'className'?: string;
 };
 
 /**
@@ -72,6 +78,8 @@ export const Select = <T extends string = string>({
   placeholder = 'Select…',
   disabled,
   size = 'md',
+  compact,
+  'aria-label': ariaLabel,
   className,
 }: SelectProps<T>): JSX.Element => {
   const selected = options.find((option) => option.value === value) ?? null;
@@ -90,6 +98,7 @@ export const Select = <T extends string = string>({
       disabled={disabled}
     >
       <ListboxButton
+        aria-label={ariaLabel}
         className={clsx(
           'relative rounded-md border border-line bg-panel text-left text-ink',
           'focus:outline-none data-focus:border-accent data-hover:border-ink-soft',
@@ -100,7 +109,14 @@ export const Select = <T extends string = string>({
           className
         )}
       >
-        {selected ? (
+        {selected?.icon ? (
+          <span className="flex min-h-[1lh] items-center gap-1.5">
+            {selected.icon}
+            <span className={compact ? 'sr-only' : undefined}>
+              {selected.label}
+            </span>
+          </span>
+        ) : selected ? (
           selected.label
         ) : (
           <span className="text-ink-soft">{placeholder}</span>
@@ -120,11 +136,12 @@ export const Select = <T extends string = string>({
             value={option.value}
             disabled={option.disabled}
             className={clsx(
-              'cursor-pointer rounded px-2 py-1 text-sm whitespace-nowrap text-ink',
+              'flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 text-sm whitespace-nowrap text-ink',
               'data-focus:bg-accent-soft data-selected:font-semibold',
               'data-disabled:cursor-not-allowed data-disabled:opacity-40'
             )}
           >
+            {option.icon}
             {option.label}
           </ListboxOption>
         ))}

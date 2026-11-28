@@ -70,6 +70,38 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(panel.getByText('default', { exact: true })).toHaveCount(3);
   await expect(panel.getByText('cover.png')).toBeVisible();
   await expect(panel.getByText('read-only', { exact: true })).toBeVisible();
+
+  const filter = (name: string) =>
+    panel.getByRole('button', { name: `Filter streams: ${name}` });
+  await expect(filter('All')).toHaveText('All');
+  const allFilterButton = (await filter('All').boundingBox())!;
+  await filter('All').click();
+  await expect(
+    window.getByRole('option', { name: 'Video streams' })
+  ).toBeVisible();
+  await expect(
+    window.getByRole('option', { name: 'Subtitle streams' })
+  ).toBeVisible();
+  await window.getByRole('option', { name: 'Audio streams' }).click();
+  await expect(filter('Audio streams').locator('svg')).toHaveCount(2);
+  const audioFilterButton = (await filter('Audio streams').boundingBox())!;
+  const audioFilterIcon = (await filter('Audio streams')
+    .locator('svg')
+    .first()
+    .boundingBox())!;
+  expect(audioFilterButton.height).toBe(allFilterButton.height);
+  expect(audioFilterIcon.y + audioFilterIcon.height / 2).toBeCloseTo(
+    audioFilterButton.y + audioFilterButton.height / 2
+  );
+  await expect(filter('Audio streams').getByText('Audio streams')).toHaveClass(
+    'sr-only'
+  );
+  await expect(panel.getByText('aac', { exact: true })).toHaveCount(2);
+  await expect(panel.getByText('srt', { exact: true })).toHaveCount(0);
+  await filter('Audio streams').click();
+  await window.getByRole('option', { name: 'All', exact: true }).click();
+  await expect(panel.getByText('srt', { exact: true })).toHaveCount(3);
+
   // Nothing was left in the loading state, and no failure copy shows.
   await expect(panel.getByText('Analyzing streams…')).toHaveCount(0);
 
@@ -114,6 +146,10 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(subtitles.getByText('ここはどこだ？')).toBeVisible();
   await streamRow(window, 3).click();
   await streamRow(window, 4).click({ modifiers: ['Control'] });
+  const extractSelected = panel.getByRole('button', {
+    name: 'Extract selected streams',
+  });
+  await expect(extractSelected).toHaveCount(0);
   await expect(firstCue).toBeVisible();
   await expect(secondCue).toBeVisible();
   const firstBlock = (await firstCue.boundingBox())!;
@@ -163,12 +199,29 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   expect(await firstCue.boundingBox()).toEqual(firstBlock);
   await expect(cueText).toHaveValue('ここはどこだ？');
 
+  await streamRow(window, 2).click({ modifiers: ['Control'] });
   await streamRow(window, 5).click({ modifiers: ['Control'] });
   await expect(timeline.getByText('[sign: EXIT]', { exact: true })).toHaveCount(
     0
   );
+  await extractSelected.click();
+  await expect(window.getByText('4 jobs pending')).toBeVisible();
+  const nav = window.getByRole('navigation', { name: 'Screens' });
+  await nav.getByRole('button', { name: 'Jobs' }).click();
+  for (const index of [2, 3, 4, 5]) {
+    await expect(
+      window.getByText(new RegExp(`^Extract stream #${index} →`))
+    ).toBeVisible();
+  }
+  await expect(
+    window.getByText(/Extract stream #5 → sample-multitrack\.eng\.2\.srt/)
+  ).toBeVisible();
+  await nav.getByRole('button', { name: 'Workspace' }).click();
   await streamRow(window, 3).click({ modifiers: ['Control'] });
   await expect(firstCue).toHaveCount(0);
+  await expect(
+    timeline.getByText('[sign: EXIT]', { exact: true })
+  ).toBeVisible();
   await expect(subtitles.getByText('ここはどこだ？')).toBeVisible();
   expect((await secondCue.boundingBox())!.width).toBeCloseTo(extended.width, 0);
 

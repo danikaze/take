@@ -328,7 +328,19 @@ const streamFilterAtom = atom<StreamFilter>('all');
 const layoutPresetAtom = atom<LayoutPreset>(SETTING_DEFAULTS.lastLayout);
 
 /** Index of the stream selected in the Streams panel, if any. */
-const selectedStreamKeyAtom = atom<number | string | undefined>(undefined);
+type SelectedStream = {
+  key: number | string;
+  timelineSubtitle: boolean;
+};
+
+const selectedStreamsAtom = atom<readonly SelectedStream[]>([]);
+
+/** The Timeline uses the first two text subtitles in selection order. */
+function timelineSubtitleKeys(selection: readonly SelectedStream[]) {
+  return selection
+    .filter(({ timelineSubtitle }) => timelineSubtitle)
+    .map(({ key }) => key);
+}
 
 /**
  * The media request awaiting the user's confirmation, if any (see
@@ -548,22 +560,25 @@ const stagedSubtitleReadsAtom = atom<
   ReadonlyMap<string, MediaSubtitlesResult | undefined>
 >(new Map());
 const selectedStagedSubtitleJobAtom = atom<string | undefined>(undefined);
-const secondarySubtitleKeyAtom = atom<number | string | undefined>(undefined);
 
 /** The second selected text subtitle, keyed by index or stable staged job ID. */
 export const secondarySubtitleAtom = atom((get) => {
-  const key = get(secondarySubtitleKeyAtom);
+  const [, key] = timelineSubtitleKeys(get(selectedStreamsAtom));
   if (typeof key === 'number') return { index: key, key, staged: undefined };
   if (key === undefined) return undefined;
   const staged = getStagedSubtitle(get, key);
   return staged && { index: staged.stream.index, key, staged };
 });
 
-const primaryStreamIndexAtom = atom((get) => {
-  const key = get(selectedStreamKeyAtom);
-  return typeof key === 'string'
-    ? get(stagedAdditionsAtom).find(({ jobId }) => jobId === key)?.stream.index
-    : key;
+const selectedStreamIndicesAtom = atom((get) => {
+  const additions = get(stagedAdditionsAtom);
+  return get(selectedStreamsAtom).flatMap(({ key }) => {
+    const index =
+      typeof key === 'number'
+        ? key
+        : additions.find(({ jobId }) => jobId === key)?.stream.index;
+    return index === undefined ? [] : [index];
+  });
 });
 
 /** The selected external subtitle and its read, while its job is still active. */
@@ -877,8 +892,7 @@ function resetWorkspace(
   isDemo = false
 ): void {
   loadGeneration += 1;
-  clearSecondarySubtitle();
-  store.set(selectedStreamKeyAtom, undefined);
+  store.set(selectedStreamsAtom, []);
   store.set(selectedStagedSubtitleJobAtom, undefined);
   discardStagedJobs();
   setPlaying(false);
@@ -1566,8 +1580,7 @@ export function dismissMediaOpenFailure(): void {
 }
 
 /**
- * Selects a stream row. Ctrl-click toggles text subtitles in selection
- * order, up to two. The editor starts on the first track.
+ * Selects a stream row. Ctrl-click toggles rows in selection order.
  *
  * @param index - The stream's container index.
  * @param additive - Whether Ctrl was held when selecting the row.
@@ -1579,83 +1592,75 @@ export function selectStream(index: number, additive = false): void {
   const stream =
     addition?.stream ??
     store.get(loadedMediaAtom)?.streams.find((entry) => entry.index === index);
-  if (
-    addition?.stream.type === 'subtitle' ||
-    (stream && isEditableSubtitle(stream))
-  ) {
-    const key = addition?.jobId ?? index;
-    const primaryKey = store.get(selectedStreamKeyAtom);
-    const secondary = store.get(secondarySubtitleAtom);
-    if (!additive) {
-      clearSecondarySubtitle();
-      if (primaryKey !== key) setPrimarySubtitle(index, key);
-      else if (typeof key === 'string') ensureStagedSubtitleRead(key, true);
-    } else if (secondary?.key === key) {
-      clearSecondarySubtitle();
-    } else if (primaryKey === key) {
-      clearSecondarySubtitle();
-      setPrimarySubtitle(secondary?.index, secondary?.key);
-    } else if (
-      primaryKey !== undefined &&
-      (store.get(selectedStagedSubtitleJobAtom) === primaryKey ||
-        store.get(primarySubtitleIndexAtom) === primaryKey)
-    ) {
-      if (secondary) return;
-      store.set(secondarySubtitleKeyAtom, key);
-      if (typeof key === 'string') ensureStagedSubtitleRead(key, true);
-    } else {
-      setPrimarySubtitle(index, key);
-    }
-    return;
+  if (!stream || stream.readonly) return;
+  const key = addition?.jobId ?? index;
+  const current = store.get(selectedStreamsAtom);
+  const row = {
+    key,
+    timelineSubtitle:
+      addition?.stream.type === 'subtitle' || isEditableSubtitle(stream),
+  };
+  const next = !additive
+    ? [row]
+    : current.some((entry) => entry.key === key)
+      ? current.filter((entry) => entry.key !== key)
+      : [...current, row];
+  updateStreamSelection(next);
+  if (!additive && typeof key === 'string' && row.timelineSubtitle) {
+    ensureStagedSubtitleRead(key, true);
   }
-  clearSecondarySubtitle();
-  store.set(selectedStreamKeyAtom, index);
-  if (addition?.stream.type === 'audio') {
+  if (!additive && addition?.stream.type === 'audio') {
     selectAudio(index);
     if (store.get(layoutPresetAtom) === 'streams') {
       setLayoutPreset('all');
     }
-    return;
   }
 }
 
-/** Returns the editor to the first lane if the second lane is removed. */
-function clearSecondarySubtitle(): void {
-  if (store.get(editingSecondarySubtitleAtom)) {
+/** Keeps the cue editor in sync when either of its available tracks changes. */
+function updateStreamSelection(next: readonly SelectedStream[]): void {
+  const [previousPrimary, previousSecondary] = timelineSubtitleKeys(
+    store.get(selectedStreamsAtom)
+  );
+  const [primary, secondary] = timelineSubtitleKeys(next);
+  if (
+    previousPrimary !== primary ||
+    (previousSecondary !== secondary && store.get(editingSecondarySubtitleAtom))
+  ) {
     store.set(selectedCueIndexAtom, undefined);
     store.set(editingSecondarySubtitleAtom, false);
   }
-  store.set(secondarySubtitleKeyAtom, undefined);
+  store.set(selectedStreamsAtom, next);
+  if (previousPrimary !== primary) setPrimarySubtitle(primary);
+  if (typeof secondary === 'string' && previousSecondary !== secondary) {
+    ensureStagedSubtitleRead(secondary, true);
+  }
 }
 
-/** Updates the Streams selection and the cue editor together. */
-function setPrimarySubtitle(index?: number, key?: number | string): void {
-  store.set(selectedStreamKeyAtom, key);
-  store.set(selectedCueIndexAtom, undefined);
+/** Sets the first Timeline track after the selected subtitle order changes. */
+function setPrimarySubtitle(key?: number | string): void {
   if (typeof key === 'string') {
     selectStagedSubtitle(key);
     return;
   }
   store.set(selectedStagedSubtitleJobAtom, undefined);
-  store.set(primarySubtitleIndexAtom, index);
-  store.set(overlaySubtitleIndexAtom, index);
-  if (index !== undefined && store.get(layoutPresetAtom) === 'streams') {
+  store.set(primarySubtitleIndexAtom, key);
+  if (key !== undefined) store.set(overlaySubtitleIndexAtom, key);
+  if (key !== undefined && store.get(layoutPresetAtom) === 'streams') {
     setLayoutPreset('all');
   }
 }
 
-// Staged row indices can shift as jobs leave the queue. Promote the second
-// subtitle when the first disappears, using job IDs to keep both lanes stable.
+// Staged row indices can shift as jobs leave the queue. Keep surviving
+// selections by job ID so those shifts cannot select a different row.
 store.sub(stagedAdditionsAtom, () => {
-  const secondary = store.get(secondarySubtitleAtom);
-  if (!secondary) clearSecondarySubtitle();
-  if (
-    typeof store.get(selectedStreamKeyAtom) === 'string' &&
-    store.get(primaryStreamIndexAtom) === undefined
-  ) {
-    clearSecondarySubtitle();
-    setPrimarySubtitle(secondary?.index, secondary?.key);
-  }
+  const additions = store.get(stagedAdditionsAtom);
+  const current = store.get(selectedStreamsAtom);
+  const next = current.filter(
+    ({ key }) =>
+      typeof key === 'number' || additions.some(({ jobId }) => jobId === key)
+  );
+  if (next.length !== current.length) updateStreamSelection(next);
 });
 
 /** Opens an external subtitle in the cue viewer using the same read as duplicate detection. */
@@ -1837,13 +1842,7 @@ async function stageAddition(file: FileDescriptor): Promise<void> {
 export function extractStream(index: number): void {
   const media = store.get(loadedMediaAtom);
   const stream = media?.streams.find((entry) => entry.index === index);
-  if (!media || !stream || stream.readonly) return;
-  if (
-    stream.type === 'subtitle' &&
-    subtitleCodecKind(stream.codec) !== 'text'
-  ) {
-    return;
-  }
+  if (!media || !isExtractableStream(stream)) return;
   stageJob('extract-stream', { source: media.file, stream }).catch(
     (error: unknown) => {
       log.error(
@@ -1852,6 +1851,35 @@ export function extractStream(index: number): void {
       );
     }
   );
+}
+
+/** Only embedded, writable streams supported by the extract action. */
+function isExtractableStream(
+  stream: StreamDescriptor | undefined
+): stream is StreamDescriptor {
+  return (
+    !!stream &&
+    !stream.readonly &&
+    (stream.type !== 'subtitle' || isEditableSubtitle(stream))
+  );
+}
+
+const canExtractSelectedStreamsAtom = atom((get) => {
+  const indices = get(selectedStreamIndicesAtom);
+  const streams = get(embeddedStreamsAtom);
+  return (
+    indices.length > 2 &&
+    indices.every((index) =>
+      isExtractableStream(streams?.find((stream) => stream.index === index))
+    )
+  );
+});
+
+/** Stages one extraction per selected stream using the row action's rules. */
+function extractSelectedStreams(): void {
+  if (!store.get(canExtractSelectedStreamsAtom)) return;
+  for (const index of store.get(selectedStreamIndicesAtom))
+    extractStream(index);
 }
 
 /**
@@ -2075,9 +2103,12 @@ export type StreamsPanelState = {
   filter: StreamFilter;
   /** Sets the type filter. */
   setFilter: (filter: StreamFilter) => void;
-  /** Index of the selected stream, if any. */
-  selectedIndex: number | undefined;
-  secondarySelectedIndex: number | undefined;
+  /** Selected stream indices, in selection order. */
+  selectedIndices: readonly number[];
+  /** Whether the entire selection can be extracted in bulk. */
+  canExtractSelectedStreams: boolean;
+  /** Stages one extraction job per selected stream. */
+  extractSelectedStreams: () => void;
   /** Selects a row (see {@link selectStream}). */
   selectStream: (index: number, additive?: boolean) => void;
   /** Stages adding an external file (see {@link stageAddStream}). */
@@ -2103,8 +2134,9 @@ export function useStreamsPanel(): StreamsPanelState {
     probe: useAtomValue(probeStateAtom),
     filter,
     setFilter,
-    selectedIndex: useAtomValue(primaryStreamIndexAtom),
-    secondarySelectedIndex: useAtomValue(secondarySubtitleAtom)?.index,
+    selectedIndices: useAtomValue(selectedStreamIndicesAtom),
+    canExtractSelectedStreams: useAtomValue(canExtractSelectedStreamsAtom),
+    extractSelectedStreams,
     selectStream,
     stageAddStream,
     stageRemoveStream,

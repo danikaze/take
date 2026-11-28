@@ -5,13 +5,15 @@ import type { ExtractBlockedReason } from '@renderer/components/shared/stream-li
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
 import { Code } from '@renderer/components/ui/code';
-import { FilterChip } from '@renderer/components/ui/filter-chip';
 import {
   AddIcon,
   AudioStreamIcon,
+  ExtractIcon,
   SubtitleStreamIcon,
   VideoStreamIcon,
 } from '@renderer/components/ui/icons';
+import { Select } from '@renderer/components/ui/select';
+import type { SelectOption } from '@renderer/components/ui/select';
 import { Spinner } from '@renderer/components/ui/spinner';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import type { MediaQueryErrorKind } from '@shared/api';
@@ -52,13 +54,15 @@ export type PanelStreamsProps = {
   probeError?: MediaQueryErrorKind;
   /** Called by the "Set up ffmpeg" action (opens Settings → Advanced); omitted = no button. */
   onSetUpFfmpeg?: () => void;
-  /** Index of the selected stream (highlighted row), if any. */
-  selectedIndex?: number;
-  /** The second selected subtitle row, if any. */
-  secondarySelectedIndex?: number;
+  /** Indices of the selected streams (highlighted rows). */
+  selectedIndices?: readonly number[];
+  /** Enables bulk extraction when every selected stream can be extracted. */
+  canExtractSelectedStreams?: boolean;
+  /** Stages one extraction per selected stream. */
+  onExtractSelectedStreams?: () => void;
   /** Active type filter. Defaults to `all`. */
   filter?: StreamFilter;
-  /** Called with the target filter when a filter chip is clicked. */
+  /** Called when a filter is selected. */
   onFilterChange?: (filter: StreamFilter) => void;
   /** Called when the "+ Add" button is clicked; omitted = the button is hidden. */
   onAddStream?: () => void;
@@ -72,32 +76,25 @@ export type PanelStreamsProps = {
   onRemoveStream?: (index: number) => void;
 };
 
-/**
- * The type-filter chips: filter value, icon, tooltip, and the chip's tone
- * while the filter is enabled — the same color as the type's tag background
- * on the rows (video=accent, audio=ok, subtitle=warn), so chip and rows read
- * as one system; the icon stroke stays ink, like the selected "All" chip.
- */
-const TYPE_FILTERS = [
+/** The Streams filter options and their type icons. */
+const TYPE_FILTERS: readonly SelectOption<StreamFilter>[] = [
+  { value: 'all', label: 'All' },
   {
-    filter: 'video',
-    Icon: VideoStreamIcon,
-    title: 'Video streams',
-    tone: 'accent',
+    value: 'video',
+    label: 'Video streams',
+    icon: <VideoStreamIcon size={13} />,
   },
   {
-    filter: 'audio',
-    Icon: AudioStreamIcon,
-    title: 'Audio streams',
-    tone: 'ok',
+    value: 'audio',
+    label: 'Audio streams',
+    icon: <AudioStreamIcon size={13} />,
   },
   {
-    filter: 'subtitle',
-    Icon: SubtitleStreamIcon,
-    title: 'Subtitle streams',
-    tone: 'warn',
+    value: 'subtitle',
+    label: 'Subtitle streams',
+    icon: <SubtitleStreamIcon size={13} />,
   },
-] as const;
+];
 
 /** Props for {@link ProbeFailure}. */
 type ProbeFailureProps = {
@@ -159,8 +156,9 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
   loading,
   probeError,
   onSetUpFfmpeg,
-  selectedIndex,
-  secondarySelectedIndex,
+  selectedIndices = [],
+  canExtractSelectedStreams,
+  onExtractSelectedStreams,
   filter = 'all',
   onFilterChange,
   onAddStream,
@@ -179,23 +177,33 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
       flush
       actions={
         <>
-          <FilterChip
-            selected={filter === 'all'}
-            onClick={() => onFilterChange?.('all')}
-          >
-            All
-          </FilterChip>
-          {TYPE_FILTERS.map(({ filter: type, Icon, title, tone }) => (
-            <Tooltip key={type} content={title} align="end">
-              <FilterChip
-                selected={filter === type}
-                tone={tone}
-                onClick={() => onFilterChange?.(type)}
+          <Select
+            aria-label={`Filter streams: ${TYPE_FILTERS.find(({ value }) => value === filter)?.label ?? 'All'}`}
+            value={filter}
+            options={TYPE_FILTERS}
+            onChange={(value) => onFilterChange?.(value)}
+            size="sm"
+            compact
+          />
+          {selectedIndices.length > 2 && onExtractSelectedStreams && (
+            <Tooltip
+              content={
+                canExtractSelectedStreams
+                  ? 'Extract every selected stream to its own file'
+                  : 'Select only embedded streams that support extraction'
+              }
+              align="end"
+            >
+              <Button
+                size="sm"
+                square
+                disabled={!canExtractSelectedStreams}
+                onClick={onExtractSelectedStreams}
               >
-                <Icon size={13} title={title} />
-              </FilterChip>
+                <ExtractIcon size={13} title="Extract selected streams" />
+              </Button>
             </Tooltip>
-          ))}
+          )}
           {onAddStream && (
             <Button variant="primary" size="sm" onClick={onAddStream}>
               <AddIcon size={13} />
@@ -223,10 +231,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
               key={stream.index}
               stream={stream}
               staged={staged}
-              selected={
-                stream.index === selectedIndex ||
-                stream.index === secondarySelectedIndex
-              }
+              selected={selectedIndices.includes(stream.index)}
               onSelect={(event) =>
                 onSelectStream?.(stream.index, event.ctrlKey)
               }

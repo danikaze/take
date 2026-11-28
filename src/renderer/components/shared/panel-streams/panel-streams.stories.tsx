@@ -89,7 +89,7 @@ const SAMPLE_ITEMS: readonly PanelStreamsItem[] = [
 
 const InteractivePanel: FC = () => {
   const [filter, setFilter] = useState<StreamFilter>('all');
-  const [selectedIndex, setSelectedIndex] = useState<number>();
+  const [selectedIndices, setSelectedIndices] = useState<readonly number[]>([]);
   const [removed, setRemoved] = useState<readonly number[]>([]);
 
   const items = SAMPLE_ITEMS.map((item) =>
@@ -103,9 +103,17 @@ const InteractivePanel: FC = () => {
       <PanelStreams
         items={items}
         filter={filter}
-        selectedIndex={selectedIndex}
+        selectedIndices={selectedIndices}
         onFilterChange={setFilter}
-        onSelectStream={setSelectedIndex}
+        onSelectStream={(index, additive) =>
+          setSelectedIndices((current) =>
+            additive
+              ? current.includes(index)
+                ? current.filter((entry) => entry !== index)
+                : [...current, index]
+              : [index]
+          )
+        }
         onRemoveStream={(index) =>
           setRemoved((current) =>
             current.includes(index)
@@ -142,7 +150,7 @@ export const WithStagedChanges: Story = {
         staged: 'added',
       },
     ],
-    selectedIndex: 4,
+    selectedIndices: [4],
     onAddStream: () => undefined,
   },
   render: (args) => (
@@ -178,7 +186,7 @@ export const WithBitmapSubtitle: Story = {
         extractBlocked: 'not-text-subtitle',
       },
     ],
-    selectedIndex: 6,
+    selectedIndices: [6],
     onExtractStream: () => undefined,
     onRemoveStream: () => undefined,
   },

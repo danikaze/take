@@ -41,7 +41,9 @@ subtitle synchronization (global delay, per-line time/duration edits).
      colocated stories.
    - 3.3 ✅ `components/shared` complete: app-shell bars (`app-top-bar`,
      `app-nav-bar`, `app-status-bar`), the streams panel (`stream-list-item` +
-     `panel-streams`), the preview (`panel-video`: track selects, overlay,
+     `panel-streams`, with a compact type-filter dropdown that shows All or
+     the active type icon when closed and full labels when open), the
+     preview (`panel-video`: track selects, overlay,
      transport), the subtitle editing set (`cue-table` — rows carry full-list
      indices so filtered views keep numbering — `timeline`, `panel-subtitle`;
      the details strip `subtitle-details` edits the selected cue's text AND
@@ -65,8 +67,9 @@ subtitle synchronization (global delay, per-line time/duration edits).
      cue text wrapping across lines (pre-line, so a cue's own line breaks
      render; owner-tuned to the same roomy size/padding in every mode), the
      playhead spanning the full strip (pointer-transparent). Plain-clicking
-     a text subtitle row selects it alone, and Ctrl-click toggles up to two
-     selections in click order, including staged tracks. With two selected,
+     a stream row selects it alone, and Ctrl-click toggles selectable rows
+     in click order, including staged tracks. The first two selected text
+     subtitles are shown in the Timeline. With two displayed,
      the Timeline cue area has equal upper and lower lanes on the same time
      axis with a 4px gap. Both embedded tracks support moving and resizing
      cues from the Timeline. The Subtitles panel starts on the first track
@@ -74,7 +77,10 @@ subtitle synchronization (global delay, per-line time/duration edits).
      the lanes. Clicking the Timeline background clears the cue selection
      while keeping that track open. A selected cue appears above overlapping
      cues in its lane. Ctrl-clicking the first stream row again
-     promotes the second.
+     promotes the second. With three or more selected streams the Streams
+     header offers bulk extraction, staging one job per selected stream
+     when all are embedded streams that support extraction. Extract jobs
+     get numbered output names when their defaults are reserved by active jobs.
      The timeline's
      waveform strip draws REAL peaks since 5.6's third slice (2026-09-26;
      `--color-wave` token) — the demo's are synthesized fixtures
