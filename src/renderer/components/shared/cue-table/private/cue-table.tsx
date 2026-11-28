@@ -14,6 +14,8 @@ export type CueTableItem = {
   index: number;
   /** The cue itself. */
   cue: SubtitleCue;
+  /** Language inferred for this cue, when available. */
+  language?: string;
 };
 
 /** Props for {@link CueTable}. */
@@ -62,7 +64,7 @@ export const CueTable: FC<CueTableProps> = ({
           </tr>
         </thead>
         <tbody>
-          {items.map(({ index, cue }, position) => {
+          {items.map(({ index, cue, language }, position) => {
             const previous = items[position - 1];
             const overlaps =
               warnOverlaps &&
@@ -93,7 +95,10 @@ export const CueTable: FC<CueTableProps> = ({
                 <td className="w-14 border-b border-line-soft px-2 py-1 font-mono text-[11px] text-ink-soft">
                   {formatSecondsBrief((cue.end - cue.start) / 1000)}
                 </td>
-                <td className="border-b border-line-soft px-2 py-1 text-ink">
+                <td
+                  lang={language}
+                  className="border-b border-line-soft px-2 py-1 text-ink"
+                >
                   <SubtitleText text={cue.text} />
                 </td>
               </tr>

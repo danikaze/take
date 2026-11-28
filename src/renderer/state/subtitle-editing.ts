@@ -3,7 +3,10 @@ import { atomFamily } from 'jotai-family';
 import type { Getter } from 'jotai/vanilla';
 
 import type { PlaybackClock } from '@renderer/shared/playback';
+import { matchCueLanguages } from '@renderer/shared/subtitle-cue-languages';
+import type { CueLanguages } from '@renderer/shared/subtitle-cue-languages';
 import type { MediaSubtitlesResult } from '@shared/api';
+import { MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
 import { subtitleCodecKind } from '@shared/media';
 import type { SubtitleCue, SubtitleStreamDescriptor } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
@@ -28,6 +31,7 @@ import {
   timelineWindowDurationAtom,
 } from './private/subtitle-editing-atoms';
 import {
+  cueLanguageSourcesAtom,
   extractStream,
   loadedMediaAtom,
   overlaySubtitleIndexAtom,
@@ -196,6 +200,49 @@ const secondaryCuesAtom = atom((get) => {
     ? getEditedStagedCues(secondary.staged, get)
     : NO_CUES;
 });
+
+/** Language matches are UI data and never alter the cue snapshots. */
+function getCueLanguages(
+  get: Getter,
+  key: number | string | undefined,
+  cues: readonly SubtitleCue[],
+  stagedLanguage?: string
+): CueLanguages | undefined {
+  if (key === undefined) return undefined;
+  const language =
+    typeof key === 'number'
+      ? get(loadedMediaAtom)?.streams.find(({ index }) => index === key)
+          ?.language
+      : stagedLanguage;
+  if (language !== MERGED_SUBTITLE_LANGUAGE) return undefined;
+  return matchCueLanguages(cues, key, get(cueLanguageSourcesAtom));
+}
+
+const primaryCueLanguagesAtom = atom((get) => {
+  const staged = get(primaryStagedSubtitleAtom);
+  return getCueLanguages(
+    get,
+    staged?.jobId ?? get(primarySubtitleIndexAtom),
+    get(primaryCuesAtom),
+    staged?.stream.language
+  );
+});
+
+const secondaryCueLanguagesAtom = atom((get) => {
+  const secondary = get(secondarySubtitleAtom);
+  return getCueLanguages(
+    get,
+    secondary?.key,
+    get(secondaryCuesAtom) ?? NO_CUES,
+    secondary?.staged?.stream.language
+  );
+});
+
+const editedCueLanguagesAtom = atom((get) =>
+  get(editingSecondarySubtitleAtom)
+    ? get(secondaryCueLanguagesAtom)
+    : get(primaryCueLanguagesAtom)
+);
 
 /** The active lane's cues, including its unsaved edits. */
 const editedCuesAtom = atom((get) =>
@@ -465,6 +512,8 @@ export type SubtitleEditing = {
   stream: SubtitleStreamDescriptor | undefined;
   /** Its cues, as edited (overlay applied), in file order. */
   cues: readonly SubtitleCue[];
+  /** Inferred language tags by full cue index. */
+  cueLanguages?: readonly (string | undefined)[];
   /** Playback duration, or zero while it is unknown. */
   duration: Milliseconds;
   /**
@@ -505,6 +554,7 @@ export function useSubtitleEditing(): SubtitleEditing {
     readOnly: useAtomValue(readOnlySubtitleAtom),
     stream: useAtomValue(editedStreamAtom),
     cues: useAtomValue(editedCuesAtom),
+    cueLanguages: useAtomValue(editedCueLanguagesAtom)?.byCue,
     duration: useAtomValue(playbackDurationAtom),
     readState: useAtomValue(editedReadStateAtom),
     search,
@@ -526,6 +576,9 @@ export type TimelineView = {
   cues: readonly SubtitleCue[];
   /** The second selected stream's cues, when a second lane is needed. */
   secondaryCues: readonly SubtitleCue[] | undefined;
+  /** UI-only language matches within each subtitle track. */
+  cueLanguages?: CueLanguages;
+  secondaryCueLanguages?: CueLanguages;
   /** Opens a cue from the second lane in the editor. */
   selectSecondaryCue: ((cueIndex: number) => void) | undefined;
   /** Edits the second embedded stream's cues by their index. */
@@ -595,6 +648,8 @@ export function useTimeline(): TimelineView {
   const { min, max } = timelineWindowBounds(duration);
   return {
     cues: useAtomValue(primaryCuesAtom),
+    cueLanguages: useAtomValue(primaryCueLanguagesAtom),
+    secondaryCueLanguages: useAtomValue(secondaryCueLanguagesAtom),
     secondaryCues,
     selectSecondaryCue: secondaryCues ? selectSecondaryTimelineCue : undefined,
     changeSecondaryCue:

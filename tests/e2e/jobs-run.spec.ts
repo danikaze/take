@@ -562,6 +562,8 @@ test('merges selected subtitles and exports the staged SRT independently', async
     const lowerCue = timeline.getByRole('button', { name: 'ここはどこだ？' });
     await expect(upperCue).toBeVisible();
     await expect(lowerCue).toBeVisible();
+    await expect(upperCue).toHaveAttribute('lang', 'eng');
+    await expect(lowerCue).toHaveAttribute('lang', 'jpn');
     const upperBlock = (await upperCue.boundingBox())!;
     const lowerBlock = (await lowerCue.boundingBox())!;
     expect(lowerBlock.y - (upperBlock.y + upperBlock.height)).toBe(4);
@@ -571,6 +573,12 @@ test('merges selected subtitles and exports the staged SRT independently', async
     await expect(lowerCue).toHaveClass(/\bbg-accent(?:\s|$)/);
     await upperCue.click();
     await expect(upperCue).toHaveClass(/\bbg-accent(?:\s|$)/);
+    const laterEnglish = timeline.getByRole('button', { name: 'Run!' });
+    const laterJapanese = timeline.getByRole('button', { name: '走れ！' });
+    await expect(laterEnglish).toHaveAttribute('lang', 'eng');
+    await expect(laterJapanese).toHaveAttribute('lang', 'jpn');
+    expect((await laterEnglish.boundingBox())?.y).toBe(upperBlock.y);
+    expect((await laterJapanese.boundingBox())?.y).toBe(lowerBlock.y);
     await staged
       .getByRole('button', { name: 'Extract to file' })
       .click({ modifiers: ['Control'] });

@@ -7,6 +7,7 @@ import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { useAppConstants } from '@renderer/shared/app-constants';
 import type { PlaybackClock } from '@renderer/shared/playback';
+import type { CueLanguages } from '@renderer/shared/subtitle-cue-languages';
 import type { AudioStreamDescriptor, SubtitleCue } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 
@@ -20,6 +21,9 @@ export type TimelineProps = {
   cues: readonly SubtitleCue[];
   /** Cues in the lower lane when two subtitle tracks are selected. */
   secondaryCues?: readonly SubtitleCue[];
+  /** UI-only cue language rows for multilingual subtitle tracks. */
+  cueLanguages?: CueLanguages;
+  secondaryCueLanguages?: CueLanguages;
   /** Selects a cue in the lower lane. */
   onSelectSecondaryCue?: (index: number) => void;
   /** Edits the times of a cue in the lower lane. */
@@ -111,6 +115,8 @@ function audioSourceLabel(stream: AudioStreamDescriptor): string {
 export const Timeline: FC<TimelineProps> = ({
   cues,
   secondaryCues,
+  cueLanguages,
+  secondaryCueLanguages,
   onSelectSecondaryCue,
   onChangeSecondaryCue,
   clock,
@@ -225,6 +231,8 @@ export const Timeline: FC<TimelineProps> = ({
       <TimelineBody
         cues={cues}
         secondaryCues={secondaryCues}
+        cueLanguages={cueLanguages}
+        secondaryCueLanguages={secondaryCueLanguages}
         onSelectSecondaryCue={onSelectSecondaryCue}
         onChangeSecondaryCue={onChangeSecondaryCue}
         clock={clock}

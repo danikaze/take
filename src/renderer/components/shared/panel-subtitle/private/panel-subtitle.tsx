@@ -23,6 +23,8 @@ export type PanelSubtitleProps = {
   stream?: SubtitleStreamDescriptor;
   /** The stream's cues, in file order (text raw — the table renders it formatted). */
   cues: readonly SubtitleCue[];
+  /** Language tags inferred for the full cue list. */
+  cueLanguages?: readonly (string | undefined)[];
   /** Playback duration used to limit forward offsets, when known. */
   duration?: Milliseconds;
   /** Shows cues without editing or exporting the stream. */
@@ -79,6 +81,7 @@ const READ_FAILURE_COPY: Record<MediaQueryErrorKind, string> = {
 export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   stream,
   cues,
+  cueLanguages,
   duration,
   readOnly,
   loading,
@@ -97,7 +100,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
 }) => {
   const query = search.trim().toLowerCase();
   const visibleItems = cues
-    .map((cue, index) => ({ index, cue }))
+    .map((cue, index) => ({ index, cue, language: cueLanguages?.[index] }))
     .filter(
       ({ cue }) =>
         !query || stripSubtitleMarkup(cue.text).toLowerCase().includes(query)

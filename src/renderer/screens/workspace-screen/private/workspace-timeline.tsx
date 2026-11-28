@@ -43,6 +43,8 @@ export const WorkspaceTimeline: FC = () => {
     <Timeline
       cues={timeline.cues}
       secondaryCues={timeline.secondaryCues}
+      cueLanguages={timeline.cueLanguages}
+      secondaryCueLanguages={timeline.secondaryCueLanguages}
       onSelectSecondaryCue={timeline.selectSecondaryCue}
       onChangeSecondaryCue={timeline.changeSecondaryCue}
       clock={timeline.clock}

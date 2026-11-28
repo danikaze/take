@@ -20,6 +20,7 @@ export const WorkspaceSubtitles: FC = () => {
     <PanelSubtitle
       stream={editing.stream}
       cues={editing.cues}
+      cueLanguages={editing.cueLanguages}
       duration={editing.duration}
       readOnly={editing.readOnly}
       loading={editing.readState?.status === 'loading'}

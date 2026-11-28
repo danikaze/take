@@ -1779,6 +1779,12 @@ found` rows) and drives `setPaths` with paths that are missing/not
      and removed after the run. MP4, MOV, M4V and WebM sources use a Matroska
      edited copy for merges so the output can retain overlapping SRT cues.
 
+     For `mul` tracks, the Timeline infers each cue's language from exact
+     text matches in other loaded, language-tagged subtitle tracks. It
+     tries previous matching tracks first, preserves source stream order
+     for language lanes, and places unmatched cues in a separate bottom
+     lane when there are matches. These labels are UI state only.
+
    - 6.5 ✅ **Edit staged text subtitles.** Both Timeline lanes and the
      Subtitles panel can edit cues of pending file-backed or merged staging
      jobs. Save updates the same job with an in-memory cue snapshot. FFmpeg

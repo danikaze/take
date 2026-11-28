@@ -19,6 +19,8 @@ import {
 } from '@renderer/api';
 import { playbackPositionAt } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
+import { indexCueTexts } from '@renderer/shared/subtitle-cue-languages';
+import type { CueLanguageSource } from '@renderer/shared/subtitle-cue-languages';
 import { mediaUrl, SETTING_DEFAULTS } from '@shared/api';
 import type {
   LayoutPreset,
@@ -642,6 +644,39 @@ function getStagedSubtitle(get: Getter, job: string) {
 const embeddedSubtitleCuesAtom = atom(
   (get) => get(loadedMediaAtom)?.cuesByStream
 );
+
+/** Loaded text tracks that can identify cue languages, in stream-index order. */
+export const cueLanguageSourcesAtom = atom((get) => {
+  const embedded = get(embeddedSubtitleCuesAtom);
+  const edits = get(cueEditsAtom);
+  const sources: CueLanguageSource[] = [];
+  const collect = (
+    key: number | string,
+    stream: StreamDescriptor,
+    cues?: readonly SubtitleCue[]
+  ): void => {
+    const { language } = stream;
+    if (
+      stream.type !== 'subtitle' ||
+      !language ||
+      language === 'und' ||
+      language === MERGED_SUBTITLE_LANGUAGE ||
+      !cues?.length
+    )
+      return;
+    const texts = indexCueTexts(applyCueEdits(cues, edits.get(key)));
+    sources.push({ key, language, texts });
+  };
+  for (const stream of get(embeddedStreamsAtom) ?? []) {
+    collect(stream.index, stream, embedded?.get(stream.index));
+  }
+  for (const { jobId, stream } of get(stagedAdditionsAtom)) {
+    if (stream.type !== 'subtitle') continue;
+    const result = getStagedSubtitle(get, jobId)?.result;
+    collect(jobId, stream, result?.ok ? result.cues : undefined);
+  }
+  return sources;
+});
 
 /** Later exact cue matches, in container order followed by staging order. */
 const duplicateSubtitlesAtom = atom((get) => {

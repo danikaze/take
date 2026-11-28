@@ -6,6 +6,7 @@ import { SubtitleText } from '@renderer/components/ui/subtitle-text';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { usePlaybackPosition } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
+import type { CueLanguages } from '@renderer/shared/subtitle-cue-languages';
 import type { MediaQueryErrorKind } from '@shared/api';
 import type { SubtitleCue } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
@@ -49,6 +50,9 @@ export type TimelineBodyProps = {
   cues: readonly SubtitleCue[];
   /** Cues in the lower lane when a second track is selected. */
   secondaryCues?: readonly SubtitleCue[];
+  /** UI-only cue language rows for multilingual subtitle tracks. */
+  cueLanguages?: CueLanguages;
+  secondaryCueLanguages?: CueLanguages;
   /** Selects a cue in the lower lane. */
   onSelectSecondaryCue?: (index: number) => void;
   /** Edits the times of a cue in the lower lane. */
@@ -133,21 +137,24 @@ function tickStep(windowDuration: Milliseconds): Milliseconds {
 /** Gap between subtitle tracks and between overlapping cue rows. */
 const CUE_LANE_GAP = 4;
 
-/** Vertical placement within a subtitle track, indexed by original cue order. */
+/** One cue's row within its language lane, or within the whole track. */
 type CueRow = {
   row: number;
   group: { count: number };
+  lane: number;
+  laneCount: number;
 };
 
-/**
- * Packs each group of overlapping cues into rows. Time-adjacent cues can
- * reuse a row, and isolated cues get the full height of their track.
- */
-function packCueRows(cues: readonly SubtitleCue[]): CueRow[] {
-  const ordered = cues
-    .map(({ start, end }, index) => ({ start, end, index }))
-    .sort((a, b) => a.start - b.start);
-  const placement: CueRow[] = [];
+type IndexedCue = Pick<SubtitleCue, 'start' | 'end'> & { index: number };
+
+/** Packs overlaps without crossing a language lane boundary. */
+function packOverlapRows(
+  cues: readonly IndexedCue[],
+  lane: number,
+  laneCount: number,
+  placement: CueRow[]
+): void {
+  const ordered = cues.toSorted((a, b) => a.start - b.start);
   let rowEnds: Milliseconds[] = [];
   let group = { count: 0 };
   let groupEnd = -Infinity;
@@ -164,8 +171,44 @@ function packCueRows(cues: readonly SubtitleCue[]): CueRow[] {
     group.count = rowEnds.length;
     groupEnd = Math.max(groupEnd, end);
     // All cues in the group share its final row count.
-    placement[index] = { row, group };
+    placement[index] = { row, group, lane, laneCount };
   }
+}
+
+/** Assigns fixed language lanes and puts unmatched cues in a bottom lane. */
+function packCueRows(
+  cues: readonly SubtitleCue[],
+  languages?: CueLanguages
+): CueRow[] {
+  const placement: CueRow[] = [];
+  const indexed = cues.map(({ start, end }, index) => ({ start, end, index }));
+  if (!languages) {
+    packOverlapRows(indexed, 0, 1, placement);
+    return placement;
+  }
+
+  const byLanguage = new Map<string | undefined, IndexedCue[]>();
+  for (const cue of indexed) {
+    const language = languages.byCue[cue.index];
+    const group = byLanguage.get(language);
+    if (group) {
+      group.push(cue);
+    } else {
+      byLanguage.set(language, [cue]);
+    }
+  }
+  const order: (string | undefined)[] = [...languages.order];
+  if (byLanguage.has(undefined)) {
+    order.push(undefined);
+  }
+  order.forEach((language, lane) => {
+    packOverlapRows(
+      byLanguage.get(language) ?? [],
+      lane,
+      order.length,
+      placement
+    );
+  });
   return placement;
 }
 
@@ -205,6 +248,8 @@ type CueDrag = {
 export const TimelineBody: FC<TimelineBodyProps> = ({
   cues,
   secondaryCues,
+  cueLanguages,
+  secondaryCueLanguages,
   onSelectSecondaryCue,
   onChangeSecondaryCue,
   clock,
@@ -223,10 +268,14 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   onSeek,
 }) => {
   const playhead = usePlaybackPosition(clock, duration);
-  const primaryRows = useMemo(() => packCueRows(cues), [cues]);
+  const primaryRows = useMemo(
+    () => packCueRows(cues, cueLanguages),
+    [cues, cueLanguages]
+  );
   const secondaryRows = useMemo(
-    () => (secondaryCues ? packCueRows(secondaryCues) : []),
-    [secondaryCues]
+    () =>
+      secondaryCues ? packCueRows(secondaryCues, secondaryCueLanguages) : [],
+    [secondaryCues, secondaryCueLanguages]
   );
   const stripRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<CueDrag | undefined>(undefined);
@@ -491,7 +540,10 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
                   laneIndex === 0 ? primaryRows : secondaryRows
                 )[index];
                 if (!placement) return null;
-                const { row, group } = placement;
+                const { row, group, lane, laneCount } = placement;
+                const language = (
+                  laneIndex === 0 ? cueLanguages : secondaryCueLanguages
+                )?.byCue[index];
                 const changeCue =
                   laneIndex === 0 ? onChangeCue : onChangeSecondaryCue;
                 const selectCue =
@@ -503,8 +555,13 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
                 if (right < 0 || left > 1) {
                   return null;
                 }
-                const top = row / group.count;
-                const bottom = (group.count - row - 1) / group.count;
+                const top = (lane + row / group.count) / laneCount;
+                const bottom =
+                  (laneCount -
+                    lane -
+                    1 +
+                    (group.count - row - 1) / group.count) /
+                  laneCount;
                 const style = {
                   top: `calc(${top * 100}% + ${top * CUE_LANE_GAP}px)`,
                   bottom: `calc(${bottom * 100}% + ${bottom * CUE_LANE_GAP}px)`,
@@ -515,7 +572,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
                   'absolute flex items-start overflow-hidden text-left',
                   'rounded border whitespace-pre-line',
                   'px-2 text-xs',
-                  group.count > 1 ? 'leading-tight' : 'py-1'
+                  group.count > 1 || laneCount > 1 ? 'leading-tight' : 'py-1'
                 );
                 const secondary = laneIndex === 1;
                 const borderColor = secondary
@@ -532,6 +589,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
                   <button
                     key={index}
                     type="button"
+                    lang={language}
                     onPointerDown={(event) =>
                       beginBlockDrag(event, index, cue, selectCue, changeCue)
                     }
