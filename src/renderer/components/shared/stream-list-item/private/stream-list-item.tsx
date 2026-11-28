@@ -18,6 +18,7 @@ import {
 import type { IconProps } from '@renderer/components/ui/icons';
 import { Tag } from '@renderer/components/ui/tag';
 import { Tooltip } from '@renderer/components/ui/tooltip';
+import { TooltipIcon } from '@renderer/components/ui/tooltip-icon';
 import type {
   StreamDescriptor,
   StreamStagedState,
@@ -103,6 +104,8 @@ export type StreamListItemProps = {
    * (see {@link ExtractBlockedReason}). Only meaningful with `onExtract`.
    */
   extractBlocked?: ExtractBlockedReason;
+  /** Index of the first subtitle stream with the same cues. */
+  duplicateOf?: number;
   /** Called by the row's "stage removal" action; omitted = hidden. */
   onRemove?: () => void;
 };
@@ -129,28 +132,31 @@ export const StreamListItem: FC<StreamListItemProps> = ({
   onEdit,
   onExtract,
   extractBlocked,
+  duplicateOf,
   onRemove,
 }) => {
   const interactive = !stream.readonly;
+  const duplicated = duplicateOf !== undefined;
   const TypeIcon = STREAM_TYPE_ICONS[stream.type];
 
   return (
     <div
       onClick={interactive ? onSelect : undefined}
-      // Four background states: unselected (panel), unselected hover (app
-      // gray), selected (half-strength accent-soft), selected hover (full
-      // accent-soft) — so hovering never makes a selected row look
-      // UNselected, it deepens its own tint instead.
       className={clsx(
         'group flex items-center gap-2 border-b border-l-3 border-b-line-soft px-2.5 py-1.5',
         selected
-          ? 'border-l-accent bg-accent-soft/50 hover:bg-accent-soft'
+          ? 'border-l-accent'
           : staged === 'added'
             ? 'border-l-ok'
             : 'border-l-transparent',
-        interactive
-          ? clsx('cursor-pointer', !selected && 'hover:bg-app')
-          : 'opacity-55',
+        duplicated
+          ? selected
+            ? 'bg-danger-soft'
+            : 'bg-danger-soft/60 hover:bg-danger-soft'
+          : selected
+            ? 'bg-accent-soft/50 hover:bg-accent-soft'
+            : interactive && 'hover:bg-app',
+        interactive ? 'cursor-pointer' : 'opacity-55',
         staged === 'removed' && 'opacity-45'
       )}
     >
@@ -176,6 +182,15 @@ export const StreamListItem: FC<StreamListItemProps> = ({
           )}
           {stream.title && (
             <span className="min-w-0 truncate">{stream.title}</span>
+          )}
+          {duplicateOf !== undefined && (
+            <TooltipIcon
+              className="shrink-0"
+              label="Duplicate subtitle"
+              tone="danger"
+            >
+              This subtitle is duplicated. It matches stream #{duplicateOf}.
+            </TooltipIcon>
           )}
           {stream.flags?.map((flag) => (
             <Tag key={flag}>{flag}</Tag>

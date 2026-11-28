@@ -295,6 +295,8 @@ export type WorkspaceStreamItem = {
    * `stream-list-item`'s `ExtractBlockedReason`.
    */
   extractBlocked?: 'not-text-subtitle';
+  /** The first subtitle stream with the same cues, if this is a duplicate. */
+  duplicateOf?: number;
 };
 
 /** Volume percentage a fresh session starts with. */
@@ -539,27 +541,66 @@ export function useWorkspaceAudioStreams(): readonly AudioStreamDescriptor[] {
   return useAtomValue(workspaceAudioStreamsAtom);
 }
 
-/** The current external cue read, keyed by job because staged indexes can move. */
-const stagedSubtitleReadAtom = atom<
-  | {
-      jobId: string;
-      result?: MediaSubtitlesResult;
-    }
-  | undefined
->(undefined);
+/** External cue reads by job ID. An entry with no result is still pending. */
+const stagedSubtitleReadsAtom = atom<
+  ReadonlyMap<string, MediaSubtitlesResult | undefined>
+>(new Map());
+const selectedStagedSubtitleJobAtom = atom<string | undefined>(undefined);
 
 /** The selected external subtitle and its read, while its job is still active. */
 export const selectedStagedSubtitleAtom = atom((get) => {
-  const read = get(stagedSubtitleReadAtom);
-  if (!read) return undefined;
+  const job = get(selectedStagedSubtitleJobAtom);
+  if (!job) return undefined;
   const stream = get(stagedAdditionsAtom).find(
-    ({ jobId }) => jobId === read.jobId
+    ({ jobId }) => jobId === job
   )?.stream;
   if (stream?.type !== 'subtitle') return undefined;
-  const subtitle: SubtitleStreamDescriptor = read.result?.ok
-    ? { ...stream, cueCount: read.result.cues.length }
+  const result = get(stagedSubtitleReadsAtom).get(job);
+  const subtitle: SubtitleStreamDescriptor = result?.ok
+    ? { ...stream, cueCount: result.cues.length }
     : stream;
-  return { stream: subtitle, result: read.result };
+  return { stream: subtitle, result };
+});
+
+const embeddedSubtitleCuesAtom = atom(
+  (get) => get(loadedMediaAtom)?.cuesByStream
+);
+
+/** Later exact cue matches, in container order followed by staging order. */
+const duplicateSubtitlesAtom = atom((get) => {
+  const embedded = get(embeddedSubtitleCuesAtom);
+  const staged = get(stagedSubtitleReadsAtom);
+  const masters = new Map<string, number>();
+  const duplicates = new Map<number, number>();
+
+  const compare = (
+    index: number,
+    cues: readonly SubtitleCue[] | undefined
+  ): void => {
+    if (!cues?.length) return;
+    const content = JSON.stringify(
+      cues.map(({ start, end, text }) => [start, end, text])
+    );
+    const master = masters.get(content);
+    if (master === undefined) {
+      masters.set(content, index);
+    } else {
+      duplicates.set(index, master);
+    }
+  };
+
+  for (const stream of get(embeddedStreamsAtom) ?? []) {
+    if (stream.type === 'subtitle') {
+      compare(stream.index, embedded?.get(stream.index));
+    }
+  }
+  for (const { jobId, stream } of get(stagedAdditionsAtom)) {
+    const result = staged.get(jobId);
+    if (stream.type === 'subtitle' && result?.ok) {
+      compare(stream.index, result.cues);
+    }
+  }
+  return duplicates;
 });
 
 /** Staged removals for the loaded file: stream index → job id. */
@@ -588,9 +629,11 @@ const workspaceStreamItemsAtom = atom<readonly WorkspaceStreamItem[]>((get) => {
   const media = get(loadedMediaAtom);
   if (!media) return [];
   const removals = get(stagedRemovalsAtom);
+  const duplicates = get(duplicateSubtitlesAtom);
   return [
     ...media.streams.map((stream): WorkspaceStreamItem => ({
       stream,
+      duplicateOf: duplicates.get(stream.index),
       staged: removals.has(stream.index) ? 'removed' : undefined,
       extractBlocked:
         stream.type === 'subtitle' && subtitleCodecKind(stream.codec) !== 'text'
@@ -599,6 +642,7 @@ const workspaceStreamItemsAtom = atom<readonly WorkspaceStreamItem[]>((get) => {
     })),
     ...get(stagedAdditionsAtom).map(({ stream }): WorkspaceStreamItem => ({
       stream,
+      duplicateOf: duplicates.get(stream.index),
       staged: 'added',
     })),
   ];
@@ -826,7 +870,8 @@ function resetWorkspace(
   );
   store.set(audioProxyProgressAtom, undefined);
   store.set(overlaySubtitleIndexAtom, undefined);
-  store.set(stagedSubtitleReadAtom, undefined);
+  store.set(selectedStagedSubtitleJobAtom, undefined);
+  store.set(stagedSubtitleReadsAtom, new Map());
   store.set(resetSubtitleEditingAtom);
 }
 
@@ -1528,7 +1573,7 @@ export function selectStream(index: number): void {
   const media = store.get(loadedMediaAtom);
   const stream = media?.streams.find((entry) => entry.index === index);
   if (!media || !stream || !isEditableSubtitle(stream)) return;
-  store.set(stagedSubtitleReadAtom, undefined);
+  store.set(selectedStagedSubtitleJobAtom, undefined);
   store.set(editedSubtitleIndexAtom, index);
   store.set(overlaySubtitleIndexAtom, index);
   if (store.get(layoutPresetAtom) === 'streams') {
@@ -1536,17 +1581,25 @@ export function selectStream(index: number): void {
   }
 }
 
-/** Opens an external subtitle in the cue viewer and ignores superseded reads. */
+/** Opens an external subtitle in the cue viewer using the same read as duplicate detection. */
 function selectStagedSubtitle(jobId: string): void {
-  const previous = store.get(stagedSubtitleReadAtom);
-  if (previous?.jobId === jobId && previous.result?.ok !== false) return;
-  const read = { jobId };
-  store.set(editedSubtitleIndexAtom, undefined);
-  store.set(selectedCueIndexAtom, undefined);
-  store.set(stagedSubtitleReadAtom, read);
+  if (store.get(selectedStagedSubtitleJobAtom) !== jobId) {
+    store.set(editedSubtitleIndexAtom, undefined);
+    store.set(selectedCueIndexAtom, undefined);
+    store.set(selectedStagedSubtitleJobAtom, jobId);
+  }
   if (store.get(layoutPresetAtom) === 'streams') {
     setLayoutPreset('all');
   }
+  ensureStagedSubtitleRead(jobId, true);
+}
+
+/** Reads an external subtitle as soon as it is staged, once per workspace. */
+function ensureStagedSubtitleRead(jobId: string, retry = false): void {
+  const reads = store.get(stagedSubtitleReadsAtom);
+  if (reads.has(jobId) && !(retry && reads.get(jobId)?.ok === false)) return;
+  store.set(stagedSubtitleReadsAtom, new Map(reads).set(jobId, undefined));
+  const generation = loadGeneration;
   void readStagedSubtitles(jobId)
     .catch((error: unknown): MediaSubtitlesResult => {
       log.error(`Could not read staged subtitle job ${jobId}:`, error);
@@ -1556,8 +1609,9 @@ function selectStagedSubtitle(jobId: string): void {
       };
     })
     .then((result) => {
-      if (store.get(stagedSubtitleReadAtom) === read) {
-        store.set(stagedSubtitleReadAtom, { jobId, result });
+      if (generation === loadGeneration) {
+        const current = store.get(stagedSubtitleReadsAtom);
+        store.set(stagedSubtitleReadsAtom, new Map(current).set(jobId, result));
       }
     });
 }
@@ -1681,6 +1735,12 @@ async function stageAddition(file: FileDescriptor): Promise<void> {
   try {
     const job = await stageJob('add-stream', { source: media.file, file });
     discardIfOrphaned(job, media.file.path);
+    if (
+      store.get(loadedMediaAtom)?.file.path === media.file.path &&
+      addedStreamType(file.name) === 'subtitle'
+    ) {
+      ensureStagedSubtitleRead(job.id);
+    }
   } catch (error) {
     log.error(
       `Could not stage adding ${file.name} to ${media.file.path}:`,

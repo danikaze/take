@@ -26,6 +26,10 @@ export type TooltipIconProps = {
   align?: TooltipProps['align'];
   /** Extra classes for the trigger. */
   className?: string;
+  /** Accessible label for the icon trigger. */
+  label?: string;
+  /** Use the danger color for a warning or error. */
+  tone?: 'danger';
   /** The bubble content (short — the bubble stays on one line). */
   children: ReactNode;
 };
@@ -49,6 +53,8 @@ export const TooltipIcon: FC<TooltipIconProps> = ({
   side,
   align,
   className,
+  label,
+  tone,
   children,
 }) => {
   const Icon = TOOLTIP_ICONS[icon];
@@ -62,9 +68,10 @@ export const TooltipIcon: FC<TooltipIconProps> = ({
     >
       <span
         tabIndex={0}
+        aria-label={label}
         className={clsx(
-          'inline-flex cursor-help items-center rounded text-ink-soft',
-          'hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:outline-none'
+          'inline-flex cursor-help items-center rounded focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:outline-none',
+          tone === 'danger' ? 'text-danger' : 'text-ink-soft hover:text-ink'
         )}
       >
         <Icon size={14} />

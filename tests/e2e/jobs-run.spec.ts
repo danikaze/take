@@ -191,6 +191,71 @@ Bonjour.
 Au revoir.
 `;
 
+test('marks later matching subtitle streams while leaving the first unmarked', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  const window = await app.firstWindow();
+  await window.setViewportSize({ width: 1280, height: 800 });
+  test.skip(
+    !isFfmpegReady(await readFfmpegStatus(window)),
+    'no ffmpeg/ffprobe install detected on this machine'
+  );
+
+  const source = await copyAsset('sample-multitrack.mkv');
+  const directory = path.dirname(source);
+  const matchesEmbedded = path.join(directory, 'matches-embedded.srt');
+  const firstExternal = path.join(directory, 'first.srt');
+  const secondExternal = path.join(directory, 'second.srt');
+  await Promise.all([
+    copyFile(
+      path.resolve('tests/fixtures/srt/sample-multitrack.mkv.3.srt'),
+      matchesEmbedded
+    ),
+    writeFile(firstExternal, ADDED_SRT),
+    writeFile(secondExternal, ADDED_SRT),
+  ]);
+
+  await dropFile(
+    window.getByText('Drop a video here to start working'),
+    source
+  );
+  await expect(streamRow(window, 3).getByText('3 cues')).toBeVisible();
+  const preview = window.getByRole('heading', { name: 'Preview' });
+  await dropFile(preview, matchesEmbedded);
+  await expect(
+    streamRow(window, 7).getByLabel('Duplicate subtitle')
+  ).toBeVisible();
+  await expect(
+    streamRow(window, 3).getByLabel('Duplicate subtitle')
+  ).toHaveCount(0);
+
+  await dropFile(preview, firstExternal);
+  await dropFile(preview, secondExternal);
+  const secondWarning = streamRow(window, 9).getByLabel('Duplicate subtitle');
+  await expect(secondWarning).toBeVisible();
+  await expect(
+    streamRow(window, 8).getByLabel('Duplicate subtitle')
+  ).toHaveCount(0);
+  await secondWarning.hover();
+  await expect(window.getByRole('tooltip')).toHaveText(
+    'This subtitle is duplicated. It matches stream #8.'
+  );
+
+  const nav = window.getByRole('navigation', { name: 'Screens' });
+  await nav.getByRole('button', { name: 'Jobs' }).click();
+  await window.getByRole('button', { name: 'Run now' }).click();
+  await expect(window.getByText('done', { exact: true })).toBeVisible();
+  await nav.getByRole('button', { name: 'Workspace' }).click();
+  await dropFile(preview, path.join(directory, 'sample-multitrack.edited.mkv'));
+  const embeddedWarnings = window.getByLabel('Duplicate subtitle');
+  await expect(embeddedWarnings).toHaveCount(2);
+  await expect(
+    streamRow(window, 3).getByLabel('Duplicate subtitle')
+  ).toHaveCount(0);
+  await app.close();
+});
+
 /**
  * Picking a subtitle or dropping an audio file onto a loaded video stages
  * a stream on that video, and the subtitle add runs for real

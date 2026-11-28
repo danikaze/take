@@ -1729,6 +1729,13 @@ found` rows) and drives `setPaths` with paths that are missing/not
      audio for that selection. Removing the staged job restores the last selected
      embedded track. External reads and selection are keyed by job ID so a change
      in the staged row's displayed stream number cannot switch the audio source.
+   - 6.3 ✅ **Duplicate subtitle warnings.** The Streams list compares parsed
+     text subtitle cue timings and text across embedded tracks and staged
+     external files. The first match in container order, followed by staging
+     order, stays unmarked. Later matches have a light red row background
+     and a red info icon naming the first
+     stream in its tooltip. Empty or unreadable cue lists cannot match. Staged
+     files are read on addition and the cue viewer shares those results.
 7. ✅ **Application log (DECIDED 2026-09-25, REVISED and landed 2026-10-05
    by owner spec — supersedes the three-commit plan: no category, no
    ffmpeg bridge, transports with their own levels, a Logs screen that

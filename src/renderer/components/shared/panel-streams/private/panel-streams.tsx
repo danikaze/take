@@ -31,6 +31,8 @@ export type PanelStreamsItem = {
   staged?: StreamStagedState;
   /** Disables the row's extract action with this reason (see {@link ExtractBlockedReason}). */
   extractBlocked?: ExtractBlockedReason;
+  /** Index of the first subtitle stream with the same cues. */
+  duplicateOf?: number;
 };
 
 /** Props for {@link PanelStreams}. */
@@ -213,7 +215,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
             No streams match the current filter.
           </p>
         ) : (
-          visible.map(({ stream, staged, extractBlocked }) => (
+          visible.map(({ stream, staged, extractBlocked, duplicateOf }) => (
             <StreamListItem
               key={stream.index}
               stream={stream}
@@ -229,6 +231,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
                   : undefined
               }
               extractBlocked={extractBlocked}
+              duplicateOf={duplicateOf}
               onRemove={
                 onRemoveStream ? () => onRemoveStream(stream.index) : undefined
               }
