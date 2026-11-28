@@ -87,6 +87,7 @@ const OUTPUT_PATH_DERIVERS: {
       : extractOutputPath(spec.source, spec.stream),
   'add-stream': (spec) =>
     editedOutputPath(spec.source, spec.cues !== undefined),
+  'reorder-streams': (spec) => editedOutputPath(spec.source),
   'remove-stream': (spec) => editedOutputPath(spec.source),
 };
 

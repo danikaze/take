@@ -31,14 +31,30 @@ function extractArgs(output: ExtractOutput): string[] {
  * index, which is where the kept streams end and the added ones start.
  */
 function editedArgs(output: EditedOutput, plan: RunPlan): string[] {
-  const args = ['-map', '0', '-map', '-0:d'];
-  for (const index of output.removedStreams) {
-    args.push('-map', `-0:${index}`);
-  }
+  const keptStreams = output.streamOrder?.filter(
+    (index) => !output.removedStreams.includes(index)
+  );
+  const args = keptStreams
+    ? keptStreams.flatMap((index) => ['-map', `0:${index}`])
+    : [
+        '-map',
+        '0',
+        '-map',
+        '-0:d',
+        ...output.removedStreams.flatMap((index) => ['-map', `-0:${index}`]),
+      ];
   for (const added of output.addedStreams) {
     args.push('-map', `${added.input + 1}:${added.streamIndex}`);
   }
   args.push('-c', 'copy');
+  const firstKept = keptStreams?.[0];
+  if (firstKept !== undefined) {
+    // An explicit disposition suppresses FFmpeg's automatic default assignment.
+    args.push(
+      '-disposition:0',
+      output.defaultStreams?.includes(firstKept) ? '+default' : '-default'
+    );
+  }
   if (output.subtitleCodec !== 'copy') {
     args.push('-c:s', output.subtitleCodec);
   }
@@ -49,7 +65,8 @@ function editedArgs(output: EditedOutput, plan: RunPlan): string[] {
         `${output.path}: an edited output with added streams needs the source's stream count`
       );
     }
-    const kept = streamCount - output.removedStreams.length;
+    const kept =
+      keptStreams?.length ?? streamCount - output.removedStreams.length;
     output.addedStreams.forEach((added, position) => {
       const index = kept + position;
       if (added.language !== undefined) {

@@ -71,6 +71,13 @@ export type JobInputs = {
     /** Path of the produced file — the source's edited copy, never the source. */
     outputPath: string;
   };
+  /** Remux with the embedded streams in a new order. */
+  'reorder-streams': {
+    source: FileDescriptor;
+    streamOrder: readonly number[];
+    defaultStreams: readonly number[];
+    outputPath: string;
+  };
   /** Remux with one stream removed. */
   'remove-stream': {
     /** The file the stream is removed from. */
@@ -109,6 +116,7 @@ export type JobResults = {
   'add-stream': JobOutput;
   /** The remuxed copy. */
   'remove-stream': JobOutput;
+  'reorder-streams': JobOutput;
 };
 
 /**
@@ -243,6 +251,7 @@ export type Run = {
 export const STRUCTURAL_JOB_TYPES = [
   'add-stream',
   'remove-stream',
+  'reorder-streams',
 ] as const satisfies readonly JobType[];
 
 /** A {@link JobType} listed in {@link STRUCTURAL_JOB_TYPES}. */
@@ -300,6 +309,7 @@ export const JOB_TYPES = [
   'extract-stream',
   'add-stream',
   'remove-stream',
+  'reorder-streams',
 ] as const satisfies readonly JobType[];
 
 /**
@@ -358,6 +368,23 @@ export function isJobSpec<T extends JobType>(
           (candidate.stream.type === 'subtitle' &&
             isSubtitleSnapshot(candidate.cues)))
       );
+    case 'reorder-streams': {
+      const { defaultStreams, streamOrder } = candidate;
+      return (
+        Array.isArray(streamOrder) &&
+        streamOrder.length > 1 &&
+        streamOrder.length === candidate.source.streamCount &&
+        new Set(streamOrder).size === streamOrder.length &&
+        streamOrder.every(
+          (index: unknown) =>
+            typeof index === 'number' &&
+            Number.isSafeInteger(index) &&
+            index >= 0
+        ) &&
+        Array.isArray(defaultStreams) &&
+        defaultStreams.every((index: unknown) => streamOrder.includes(index))
+      );
+    }
     case 'remove-stream':
       return isStreamDescriptor(candidate.stream);
     case 'add-stream':

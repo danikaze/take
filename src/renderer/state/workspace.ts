@@ -36,6 +36,7 @@ import {
 } from '@shared/jobs';
 import type { AddStreamJob, Job, RemoveStreamJob } from '@shared/jobs';
 import {
+  moveStreamRows,
   isEditableSubtitle,
   isPreviewPlayableAudio,
   subtitleCodecKind,
@@ -725,6 +726,18 @@ const stagedRemovalsAtom = atom<ReadonlyMap<number, string>>((get) => {
   );
 });
 
+/** The loaded file's active reorder, shared by the panel and the pending run. */
+const stagedReorderAtom = atom((get) => {
+  const path = get(loadedMediaAtom)?.file.path;
+  const job = get(jobsAtom).findLast(
+    (entry) =>
+      entry.type === 'reorder-streams' &&
+      entry.input.source.path === path &&
+      ACTIVE_JOB_STATUSES.includes(entry.status)
+  );
+  return job?.type === 'reorder-streams' ? job : undefined;
+});
+
 /** The loaded file's probe state — `ready` with nothing loaded (see {@link MediaProbeState}). */
 const probeStateAtom = atom<MediaProbeState>(
   (get) => get(loadedMediaAtom)?.probe ?? { status: 'ready' }
@@ -741,8 +754,17 @@ const workspaceStreamItemsAtom = atom<readonly WorkspaceStreamItem[]>((get) => {
   if (!media) return [];
   const removals = get(stagedRemovalsAtom);
   const duplicates = get(duplicateSubtitlesAtom);
+  const order = get(stagedReorderAtom)?.input.streamOrder;
+  const positions = new Map(order?.map((index, position) => [index, position]));
+  const streams = order
+    ? media.streams.toSorted(
+        (a, b) =>
+          (positions.get(a.index) ?? Infinity) -
+          (positions.get(b.index) ?? Infinity)
+      )
+    : media.streams;
   return [
-    ...media.streams.map((stream): WorkspaceStreamItem => ({
+    ...streams.map((stream): WorkspaceStreamItem => ({
       stream,
       duplicateOf: duplicates.get(stream.index),
       staged: removals.has(stream.index) ? 'removed' : undefined,
@@ -764,7 +786,9 @@ const workspaceStreamItemsAtom = atom<readonly WorkspaceStreamItem[]>((get) => {
 /** Whether the loaded file has staged (unapplied) stream changes. */
 const hasStagedChangesAtom = atom(
   (get) =>
-    get(stagedAdditionsAtom).length > 0 || get(stagedRemovalsAtom).size > 0
+    get(stagedAdditionsAtom).length > 0 ||
+    get(stagedRemovalsAtom).size > 0 ||
+    get(stagedReorderAtom) !== undefined
 );
 
 /**
@@ -1805,6 +1829,58 @@ function ensureStagedSubtitleRead(jobId: string, retry = false): void {
     });
 }
 
+/** One reorder request per source may use the mirrored order at a time. */
+const pendingReorders = new Set<string>();
+
+/** Moves an embedded track, or its selected same-type peers, into the target's place. */
+async function reorderStreams(from: number, to: number): Promise<void> {
+  const media = store.get(loadedMediaAtom);
+  const existing = store.get(stagedReorderAtom);
+  if (
+    !media ||
+    pendingReorders.has(media.file.path) ||
+    (existing && existing.status !== 'pending')
+  )
+    return;
+
+  const rows = store
+    .get(workspaceStreamItemsAtom)
+    .filter(({ staged }) => staged !== 'added');
+  const reordered = moveStreamRows(
+    rows,
+    store.get(selectedStreamIndicesAtom),
+    from,
+    to
+  );
+  if (reordered === rows) return;
+  const ordered = reordered.map(({ stream }) => stream);
+  const streamOrder = ordered.map(({ index }) => index);
+  if (
+    streamOrder.every(
+      (index, position) => index === media.streams[position]?.index
+    )
+  ) {
+    if (existing) discardJob(existing.id);
+    return;
+  }
+
+  pendingReorders.add(media.file.path);
+  try {
+    const job = await stageJob('reorder-streams', {
+      source: media.file,
+      streamOrder,
+      defaultStreams: ordered
+        .filter(({ flags }) => flags?.includes('default'))
+        .map(({ index }) => index),
+    });
+    discardIfOrphaned(job, media.file.path);
+  } catch (error) {
+    log.error('Could not stage stream reorder:', error);
+  } finally {
+    pendingReorders.delete(media.file.path);
+  }
+}
+
 /**
  * Stream indices with a remove-stream {@link stageJob} request in flight —
  * guards {@link stageRemoveStream} against a second rapid click racing the
@@ -2366,6 +2442,7 @@ export type StreamsPanelState = {
   stageAddStream: () => void;
   /** Stages/un-stages a removal (see {@link stageRemoveStream}). */
   stageRemoveStream: (index: number) => void;
+  reorderStreams?: (from: number, to: number) => Promise<void>;
   /** Stages an extraction (see {@link extractStream}). */
   extractStream: (index: number, start?: boolean) => void;
   /** Whether unapplied stream changes exist (gates close/load confirms). */
@@ -2379,6 +2456,8 @@ export type StreamsPanelState = {
  * @returns The current {@link StreamsPanelState}.
  */
 export function useStreamsPanel(): StreamsPanelState {
+  const demo = useAtomValue(isDemoVideoAtom);
+  const reorder = useAtomValue(stagedReorderAtom);
   const [filter, setFilter] = useAtom(streamFilterAtom);
   return {
     items: useAtomValue(workspaceStreamItemsAtom),
@@ -2395,6 +2474,10 @@ export function useStreamsPanel(): StreamsPanelState {
     selectStream,
     stageAddStream,
     stageRemoveStream,
+    reorderStreams:
+      demo || (reorder && reorder.status !== 'pending')
+        ? undefined
+        : reorderStreams,
     extractStream,
     hasStagedChanges: useAtomValue(hasStagedChangesAtom),
   };

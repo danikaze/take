@@ -391,6 +391,7 @@ function stagingKey<T extends JobType>(
       const { source, file, cues } = spec as JobSpecs['add-stream'];
       return cues ? undefined : JSON.stringify(['add', source.path, file.path]);
     }
+    case 'reorder-streams':
     case 'extract-stream':
       return undefined;
     default:
@@ -808,6 +809,30 @@ export function createJobManager(options: JobManagerOptions): JobManager {
     runs: () => runs,
 
     create(type, spec) {
+      if (type === 'reorder-streams') {
+        const previous = jobs.findLast(
+          (job) =>
+            job.type === 'reorder-streams' &&
+            ACTIVE_JOB_STATUSES.includes(job.status) &&
+            job.input.source.path === spec.source.path
+        );
+        if (previous) {
+          if (previous.status !== 'pending') {
+            throw new Error('The stream reorder is already queued or running');
+          }
+          const updated = {
+            ...previous,
+            input: { ...spec, outputPath: previous.input.outputPath },
+          } as JobOf<typeof type>;
+          jobs = jobs.map((job) =>
+            job.id === previous.id ? (updated as Job) : job
+          );
+          replan();
+          const current = findJob(previous.id);
+          if (current === updated) emitter.emit('changed', updated as Job);
+          return (current ?? updated) as JobOf<typeof type>;
+        }
+      }
       const key = stagingKey(type, spec);
       const existing =
         key === undefined

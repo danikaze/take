@@ -7,7 +7,11 @@ const SAMPLE = { path: '/media/sample.mkv', name: 'sample.mkv' };
 const OTHER = { path: '/media/other.mkv', name: 'other.mkv' };
 
 /** A pending job on `source`. */
-function job(id: string, source: typeof SAMPLE, type: Job['type']): Job {
+function job(
+  id: string,
+  source: typeof SAMPLE,
+  type: Exclude<Job['type'], 'reorder-streams'>
+): Job {
   const outputPath =
     type === 'extract-stream'
       ? `${source.path}.${id}.srt`

@@ -24,7 +24,7 @@ function readFfmpegStatus(window: Page): Promise<FfmpegStatus> {
 
 /** One Streams panel row, by its `#index` label (see `media-probe.spec.ts`). */
 const streamRow = (window: Page, index: number) =>
-  window.getByText(`#${index}`, { exact: true }).locator('..');
+  window.locator(`[data-stream-index="${index}"]`);
 
 /**
  * A run card on the Jobs screen, by text it holds — the INNERMOST section
@@ -788,6 +788,137 @@ test('remuxes overlapping merged subtitles from an MP4 to Matroska', async () =>
 2
 00:00:00,750 --> 00:00:02,500
 私は誰だ`);
+  } finally {
+    await app.close();
+  }
+});
+
+test('stream drags coalesce and preserve mixed stream positions in the edited copy', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 1280, height: 800 });
+    const status = await readFfmpegStatus(window);
+    const ffmpeg = status.ffmpeg.path;
+    const ffprobe = status.ffprobe.path;
+    test.skip(
+      !ffmpeg || !ffprobe,
+      'no ffmpeg/ffprobe install detected on this machine'
+    );
+    if (!ffmpeg || !ffprobe) return;
+
+    const source = path.join(await createTempDir('jobs'), 'mixed.mkv');
+    const exec = promisify(execFile);
+    await exec(ffmpeg, [
+      '-i',
+      assetPath('sample-multitrack.mkv'),
+      '-map',
+      '0:0',
+      '-map',
+      '0:3',
+      '-map',
+      '0:1',
+      '-map',
+      '0:4',
+      '-map',
+      '0:5',
+      '-c',
+      'copy',
+      source,
+    ]);
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      source
+    );
+
+    const grip = (index: number) =>
+      window.getByRole('button', { name: `Reorder subtitle stream ${index}` });
+    const order = () =>
+      window
+        .locator('[data-stream-index]')
+        .evaluateAll((rows) =>
+          rows.map((row) => row.getAttribute('data-stream-index'))
+        );
+    const dragTo = async (from: number, to: number) => {
+      await streamRow(window, from).hover();
+      await grip(from).dragTo(streamRow(window, to));
+    };
+    await dragTo(3, 2);
+    await expect.poll(order).toEqual(['0', '1', '2', '3', '4']);
+
+    const sourceRow = streamRow(window, 3);
+    const number = sourceRow.getByText('#3', { exact: true });
+    await window.getByText('Streams', { exact: true }).first().hover();
+    await expect(number).toHaveCSS('opacity', '1');
+    await sourceRow.hover();
+    await expect(number).toHaveCSS('opacity', '0');
+
+    const destination = streamRow(window, 1);
+    const bounds = await destination.boundingBox();
+    if (!bounds) throw new Error('The destination row must be visible');
+    const dataTransfer = await window.evaluateHandle(() => {
+      const { DataTransfer } = globalThis as unknown as {
+        DataTransfer: new () => object;
+      };
+      return new DataTransfer();
+    });
+    await grip(3).dispatchEvent('dragstart', { dataTransfer });
+    const dragEvent = { dataTransfer, clientY: bounds.y + bounds.height / 2 };
+    await destination.dispatchEvent('dragenter', dragEvent);
+    await destination.dispatchEvent('dragover', dragEvent);
+    await expect
+      .poll(async () => (await sourceRow.boundingBox())?.y)
+      .toBe(bounds.y);
+    await expect.poll(order).toEqual(['0', '1', '2', '3', '4']);
+    await grip(3).dispatchEvent('dragend', { dataTransfer });
+    await expect
+      .poll(async () => (await sourceRow.boundingBox())?.y)
+      .toBeGreaterThan(bounds.y);
+
+    await dragTo(3, 1);
+    await expect.poll(order).toEqual(['0', '3', '2', '1', '4']);
+    await dragTo(4, 3);
+    await expect.poll(order).toEqual(['0', '4', '2', '3', '1']);
+
+    await streamRow(window, 4).click();
+    await streamRow(window, 1).click({ modifiers: ['Control'] });
+    await dragTo(1, 3);
+    await expect.poll(order).toEqual(['0', '4', '2', '1', '3']);
+
+    await window
+      .getByRole('navigation', { name: 'Screens' })
+      .getByRole('button', { name: 'Jobs' })
+      .click();
+    const title = 'Reorder streams → mixed.edited.mkv';
+    const card = runCard(window, title);
+    await expect(jobRow(card, title)).toHaveCount(1);
+    await window.getByRole('button', { name: 'Run all' }).click();
+    await expect(card.getByText('done', { exact: true })).toBeVisible();
+
+    const result = await exec(ffprobe, [
+      '-v',
+      'error',
+      '-show_entries',
+      'stream=codec_type:stream_tags=title',
+      '-of',
+      'json',
+      path.join(path.dirname(source), 'mixed.edited.mkv'),
+    ]);
+    const streams = JSON.parse(result.stdout).streams as {
+      codec_type: string;
+      tags?: { title?: string };
+    }[];
+    expect(
+      streams.map((stream) => [stream.codec_type, stream.tags?.title])
+    ).toEqual([
+      ['video', undefined],
+      ['subtitle', 'English (forced)'],
+      ['audio', 'English'],
+      ['subtitle', 'English'],
+      ['subtitle', 'Japanese'],
+    ]);
   } finally {
     await app.close();
   }

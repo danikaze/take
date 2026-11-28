@@ -41,6 +41,8 @@ function jobTitle(job: Job): string {
       return `Extract stream #${job.input.stream.index} → ${output}`;
     case 'add-stream':
       return `Add ${job.input.subtitleTitle ?? job.input.file.name} → ${output}`;
+    case 'reorder-streams':
+      return `Reorder streams → ${output}`;
     case 'remove-stream':
       return `Remove stream #${job.input.stream.index} → ${output}`;
   }
@@ -53,6 +55,8 @@ function jobBody(job: Job): ReactNode {
       return <ExtractStreamJobBody job={job} />;
     case 'add-stream':
       return <AddStreamJobBody job={job} />;
+    case 'reorder-streams':
+      return job.input.streamOrder.map((index) => `#${index}`).join(' → ');
     case 'remove-stream':
       return <RemoveStreamJobBody job={job} />;
   }

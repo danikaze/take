@@ -356,3 +356,5 @@ export function isStreamDescriptor(value: unknown): value is StreamDescriptor {
     typeof value.codec === 'string'
   );
 }
+
+export { moveStreamRows } from './reorder-streams';

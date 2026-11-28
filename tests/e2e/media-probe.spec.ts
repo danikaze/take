@@ -27,7 +27,7 @@ const streamsPanel = (window: Page) =>
  * row; clicking it selects the row, which reveals its actions).
  */
 const streamRow = (window: Page, index: number) =>
-  window.getByText(`#${index}`, { exact: true }).locator('..');
+  window.locator(`[data-stream-index="${index}"]`);
 
 /** Main's binary resolution, through the bridge. */
 function readFfmpegStatus(window: Page): Promise<FfmpegStatus> {

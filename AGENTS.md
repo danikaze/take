@@ -1775,6 +1775,17 @@ found` rows) and drives `setPaths` with paths that are missing/not
      and a red info icon naming the first
      stream in its tooltip. Empty or unreadable cue lists cannot match. Staged
      files are read on addition and the cue viewer shares those results.
+   - **Stream reordering.** Hover a sortable row to reveal its left-aligned
+     six-dot grip in place of the stream number. Drag it vertically to
+     preview the new row order before dropping, or focus it and press
+     Up/Down. Drops stay within each type and
+     preserve the source's sequence of stream types, including mixed files.
+     Dragging a selected stream moves its selected same-type peers together.
+     Embedded video, audio, and subtitle tracks can move. Attachments and
+     staged add/remove rows do not take part. Successive moves update one
+     pending reorder job per source. The Streams panel and FFmpeg use the
+     same order of original stream indices. The reorder joins other
+     structural changes in the edited copy, with additions appended.
    - 6.4 ✅ **Merge selected subtitles.** The Streams header shows Merge when
      two or more selected rows are all subtitles and disables it until every
      selected track has finished loading its cues. The staged add-stream job

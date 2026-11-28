@@ -47,6 +47,7 @@ export const WorkspaceStreams: FC = () => {
       }
       onExtractStream={panel.extractStream}
       onRemoveStream={panel.stageRemoveStream}
+      onReorderStreams={panel.reorderStreams}
     />
   );
 };

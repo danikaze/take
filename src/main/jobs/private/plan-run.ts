@@ -101,6 +101,9 @@ export function planRun(jobs: readonly Job[]): RunPlan {
     const editedPath = firstStructural.input.outputPath;
     const removedStreams: number[] = [];
     const addedStreams: AddedStream[] = [];
+    const reorder = structural.findLast(
+      (job) => job.type === 'reorder-streams'
+    );
     for (const job of structural) {
       if (job.input.outputPath !== editedPath) {
         throw new Error(
@@ -108,6 +111,8 @@ export function planRun(jobs: readonly Job[]): RunPlan {
         );
       }
       switch (job.type) {
+        case 'reorder-streams':
+          break;
         case 'remove-stream':
           removedStreams.push(job.input.stream.index);
           break;
@@ -141,14 +146,25 @@ export function planRun(jobs: readonly Job[]): RunPlan {
       path: editedPath,
       removedStreams,
       addedStreams,
+      ...(reorder
+        ? {
+            streamOrder: reorder.input.streamOrder,
+            defaultStreams: reorder.input.defaultStreams,
+          }
+        : {}),
       ...(inputs.some((input) => input.srt !== undefined)
         ? { preserveCueTimes: true }
         : {}),
-      subtitleCodec: convertsToMatroska
-        ? 'srt'
-        : MOV_TEXT_CONTAINERS.includes(fileExtension(editedPath).toLowerCase())
-          ? 'mov_text'
-          : 'copy',
+      subtitleCodec:
+        reorder && addedStreams.length === 0
+          ? 'copy'
+          : convertsToMatroska
+            ? 'srt'
+            : MOV_TEXT_CONTAINERS.includes(
+                  fileExtension(editedPath).toLowerCase()
+                )
+              ? 'mov_text'
+              : 'copy',
     });
   }
   for (const job of jobs) {

@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import type { FC, MouseEvent } from 'react';
+import type { FC, MouseEvent, ReactNode } from 'react';
 
 import { Button } from '@renderer/components/ui/button';
 import {
@@ -92,6 +92,10 @@ export type StreamListItemProps = {
   stream: StreamDescriptor;
   /** Highlights the row as the current selection. */
   selected?: boolean;
+  /** Reorder grip displayed in the stream-number slot. */
+  reorderGrip?: ReactNode;
+  /** Keeps the grip visible while the row is moving. */
+  reordering?: boolean;
   /** Uses the Timeline’s secondary track color when selected. */
   secondaryTrack?: boolean;
   /** Staged-change state; alters the row's visuals (see the type's docs). */
@@ -130,6 +134,8 @@ function stopPropagation(event: MouseEvent): void {
 export const StreamListItem: FC<StreamListItemProps> = ({
   stream,
   selected,
+  reorderGrip,
+  reordering,
   secondaryTrack,
   staged,
   onSelect,
@@ -146,6 +152,7 @@ export const StreamListItem: FC<StreamListItemProps> = ({
 
   return (
     <div
+      data-stream-index={stream.index}
       onClick={interactive ? onSelect : undefined}
       className={clsx(
         'group flex min-h-12 items-center gap-2 border-b border-l-3 border-b-line-soft px-2.5 py-1.5',
@@ -169,8 +176,30 @@ export const StreamListItem: FC<StreamListItemProps> = ({
         staged === 'removed' && 'opacity-45'
       )}
     >
-      <span className="w-6 flex-none font-mono text-[11px] text-ink-soft">
-        #{stream.index}
+      <span className="relative flex h-6 w-6 flex-none items-center font-mono text-[11px] text-ink-soft">
+        {reorderGrip && (
+          <span
+            className={clsx(
+              'peer absolute inset-0',
+              !reordering &&
+                'opacity-0 group-hover:opacity-100 has-focus-visible:opacity-100'
+            )}
+          >
+            {reorderGrip}
+          </span>
+        )}
+        <span
+          className={
+            reorderGrip
+              ? clsx(
+                  'pointer-events-none group-hover:opacity-0 peer-has-focus-visible:opacity-0',
+                  reordering && 'opacity-0'
+                )
+              : undefined
+          }
+        >
+          #{stream.index}
+        </span>
       </span>
       <Tag variant={stream.type}>
         <TypeIcon size={13} title={`${stream.type} stream`} />

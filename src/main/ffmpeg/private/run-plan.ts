@@ -95,6 +95,8 @@ export type EditedOutput = {
   path: string;
   /** Container indexes of the source streams left out. */
   removedStreams: readonly number[];
+  streamOrder?: readonly number[];
+  defaultStreams?: readonly number[];
   /** Streams appended from the extra inputs, in output order. */
   addedStreams: readonly AddedStream[];
   /** What happens to the subtitle streams (see {@link EditedSubtitleCodec}). */
