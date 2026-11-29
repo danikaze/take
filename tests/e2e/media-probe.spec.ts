@@ -435,7 +435,7 @@ test('offers binary setup and blocks opening media while the selected tools are 
  * extract action visible but DISABLED, and the tooltip says why (the demo
  * file carries a PGS stream for exactly this — dev-only, on any machine).
  */
-test('disables Extract for a bitmap subtitle stream, with the reason as tooltip', async () => {
+test('explains why a bitmap subtitle cannot be extracted', async () => {
   const app = await electron.launch({
     args: launchArgs(await createUserDataDir()),
   });
@@ -444,10 +444,26 @@ test('disables Extract for a bitmap subtitle stream, with the reason as tooltip'
 
   await window.getByRole('button', { name: 'Load demo file' }).click();
   await expect(streamsPanel(window)).toBeVisible();
+  const textRow = streamRow(window, 4);
+  await textRow.click();
+  const subtitles = window
+    .locator('section', {
+      has: window.getByRole('heading', { name: 'Subtitles' }),
+    })
+    .last();
+  await expect(subtitles.getByRole('searchbox')).toBeVisible();
+
   // The demo's PGS stream is row #5; `hdmv_pgs_subtitle` displays as `pgs`.
   const bitmapRow = streamRow(window, 5);
   await expect(bitmapRow.getByText('pgs', { exact: true })).toBeVisible();
   await bitmapRow.click();
+  const explanation = subtitles.getByText(
+    "Bitmap subtitles can't be extracted yet."
+  );
+  await expect(explanation).toBeVisible();
+  await expect(subtitles.getByRole('searchbox')).toHaveCount(0);
+  await expect(subtitles.getByRole('table')).toHaveCount(0);
+  await expect(subtitles.locator('textarea')).toHaveCount(0);
   const extract = bitmapRow.getByRole('button', { name: 'Extract to file' });
   await expect(extract).toBeDisabled();
   await extract.hover();
@@ -455,8 +471,9 @@ test('disables Extract for a bitmap subtitle stream, with the reason as tooltip'
     "Bitmap subtitles can't be extracted yet"
   );
   // A text subtitle's extract action stays enabled.
-  const textRow = streamRow(window, 4);
   await textRow.click();
+  await expect(explanation).toHaveCount(0);
+  await expect(subtitles.getByRole('searchbox')).toBeVisible();
   await expect(
     textRow.getByRole('button', { name: 'Extract to file' })
   ).toBeEnabled();

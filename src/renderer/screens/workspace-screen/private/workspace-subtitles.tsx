@@ -3,6 +3,7 @@ import type { FC } from 'react';
 import { PanelSubtitle } from '@renderer/components/shared/panel-subtitle';
 import { useSetting } from '@renderer/state/settings';
 import { useSubtitleEditing } from '@renderer/state/subtitle-editing';
+import { useUnsupportedSubtitleKind } from '@renderer/state/workspace';
 
 /**
  * The Subtitles panel, wired: `PanelSubtitle` fed by the subtitle-editing
@@ -15,9 +16,11 @@ import { useSubtitleEditing } from '@renderer/state/subtitle-editing';
 export const WorkspaceSubtitles: FC = () => {
   const editing = useSubtitleEditing();
   const [overlapWarning] = useSetting('warnOverlappingCues');
+  const unsupportedKind = useUnsupportedSubtitleKind();
 
   return (
     <PanelSubtitle
+      unsupportedKind={unsupportedKind}
       stream={editing.stream}
       secondaryTrack={editing.secondaryTrack}
       cues={editing.cues}

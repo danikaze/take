@@ -412,6 +412,26 @@ type SelectedStream = {
 
 const selectedStreamsAtom = atom<readonly SelectedStream[]>([]);
 
+const unsupportedSubtitleKindAtom = atom((get) => {
+  const selection = get(selectedStreamsAtom);
+  if (selection.some(({ timelineSubtitle }) => timelineSubtitle)) return;
+
+  const stream = get(loadedMediaAtom)?.streams.find(
+    (entry) =>
+      entry.type === 'subtitle' &&
+      selection.some(({ key }) => key === entry.index)
+  );
+  if (!stream) return;
+
+  const kind = subtitleCodecKind(stream.codec);
+  if (kind !== 'text') return kind;
+});
+
+/** The unsupported subtitle to explain when there is no selected text track. */
+export function useUnsupportedSubtitleKind(): 'bitmap' | 'unknown' | undefined {
+  return useAtomValue(unsupportedSubtitleKindAtom);
+}
+
 /** The Timeline uses the first two text subtitles in selection order. */
 function timelineSubtitleKeys(selection: readonly SelectedStream[]) {
   return selection

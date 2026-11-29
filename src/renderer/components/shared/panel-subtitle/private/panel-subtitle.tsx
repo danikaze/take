@@ -23,6 +23,8 @@ const OFFSET_STEP: Milliseconds = 100;
 export type PanelSubtitleProps = {
   /** The subtitle stream being edited, summarized next to the title. */
   stream?: SubtitleStreamDescriptor;
+  /** Shows an explanation in place of the cue editor for unsupported codecs. */
+  unsupportedKind?: 'bitmap' | 'unknown';
   /** The stream's cues, in file order (text raw — the table renders it formatted). */
   cues: readonly SubtitleCue[];
   /** Language tags inferred for the full cue list. */
@@ -84,6 +86,7 @@ const READ_FAILURE_COPY: Record<MediaQueryErrorKind, string> = {
  */
 export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   stream,
+  unsupportedKind,
   cues,
   cueLanguages,
   duration,
@@ -103,6 +106,18 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   onExport,
   onSaveAsStream,
 }) => {
+  if (unsupportedKind) {
+    return (
+      <Card title="Subtitles" flush>
+        <p className="px-3 py-4 text-xs text-ink-soft">
+          {unsupportedKind === 'bitmap'
+            ? "Bitmap subtitles can't be extracted yet."
+            : "Subtitles in this format can't be extracted."}
+        </p>
+      </Card>
+    );
+  }
+
   const query = search.trim().toLowerCase();
   const visibleItems = cues
     .map((cue, index) => ({ index, cue, language: cueLanguages?.[index] }))

@@ -1363,7 +1363,10 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
      `stream-list-item` and `state/workspace.ts`), not hidden: they ARE
      extractable as `.sup`/`.idx+.sub`, only not as the `.srt` the derived
      output name assumes — see "Known TODOs"; `selectStream` never switches
-     a bitmap row into the editor. Layer A: `probeMedia({ ffprobe }, path,
+     a bitmap row into the editor. When the Subtitles panel is open and an
+     unsupported subtitle is selected without a text subtitle, it replaces
+     the editor and controls with an explanation that extraction is unavailable.
+     Layer A: `probeMedia({ ffprobe }, path,
 { signal })` over `-v error -print_format json -show_format
 -show_streams`, `parse-probe.ts` pure (container label = the extension
      when ffprobe's `format_name` list confirms it, else the first name;
