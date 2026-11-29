@@ -3,7 +3,18 @@ import type { StreamDescriptor, StreamStagedState } from './index';
 type StreamOrderRow = {
   stream: StreamDescriptor;
   staged?: StreamStagedState;
+  reorderBlocked?: boolean;
 };
+
+/** Whether a row can move or act as a destination in its type's slots. */
+export function canReorderStreamRow(row: StreamOrderRow): boolean {
+  return (
+    !row.reorderBlocked &&
+    row.staged !== 'removed' &&
+    !row.stream.readonly &&
+    row.stream.type !== 'attachment'
+  );
+}
 
 /** Reorders the eligible tracks of one type within their original slots. */
 export function moveStreamRows<Row extends StreamOrderRow>(
@@ -16,7 +27,7 @@ export function moveStreamRows<Row extends StreamOrderRow>(
   if (type === undefined || type === 'attachment' || from === to) return rows;
 
   const peers = rows.filter(
-    ({ staged, stream }) => !staged && !stream.readonly && stream.type === type
+    (row) => canReorderStreamRow(row) && row.stream.type === type
   );
   const source = peers.findIndex(({ stream }) => stream.index === from);
   const target = peers.findIndex(({ stream }) => stream.index === to);

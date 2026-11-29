@@ -330,6 +330,8 @@ export type WorkspaceStreamItem = {
   stream: StreamDescriptor;
   /** Staged (not yet applied) change on this stream, if any. */
   staged?: StreamStagedState;
+  /** Whether an admitted addition is locked in its current run. */
+  reorderBlocked?: boolean;
   /**
    * Why the row's extract action is disabled: a subtitle stream that isn't
    * text (bitmap or unknown codec — `subtitleCodecKind`), which the extract
@@ -892,7 +894,7 @@ const workspaceStreamItemsAtom = atom<readonly WorkspaceStreamItem[]>((get) => {
   );
   const added = new Map(
     get(stagedAdditionsAtom).map(
-      ({ jobId, stream }): [string, WorkspaceStreamItem] => {
+      ({ jobId, stream, editable }): [string, WorkspaceStreamItem] => {
         const descriptor = getStagedSubtitle(get, jobId)?.stream ?? stream;
         const title = stagedTitles.get(jobId);
         return [
@@ -901,6 +903,7 @@ const workspaceStreamItemsAtom = atom<readonly WorkspaceStreamItem[]>((get) => {
             stream: title === undefined ? descriptor : { ...descriptor, title },
             duplicateOf: duplicates.get(stream.index),
             staged: 'added',
+            reorderBlocked: !editable,
           },
         ];
       }
@@ -1987,7 +1990,31 @@ function ensureStagedSubtitleRead(jobId: string, retry = false): void {
 /** One reorder request per source may use the mirrored order at a time. */
 const pendingReorders = new Set<string>();
 
-/** Moves an embedded track, or its selected same-type peers, into the target's place. */
+/** Anchors pending additions by job ID to the next embedded track in the order. */
+function addedStreamPlacements(
+  ordered: readonly StreamDescriptor[],
+  additions: ReadonlyMap<number, StagedAddition>,
+  titles: ReadonlyMap<number, string>
+): AddedStreamPlacement[] {
+  const placements: AddedStreamPlacement[] = [];
+  let beforeIndex: number | null = null;
+  for (const { index } of ordered.toReversed()) {
+    const add = additions.get(index);
+    if (!add) {
+      beforeIndex = index;
+    } else if (add.editable) {
+      const title = titles.get(index);
+      placements.push({
+        jobId: add.jobId,
+        beforeIndex,
+        ...(title === undefined ? {} : { title }),
+      });
+    }
+  }
+  return placements.reverse();
+}
+
+/** Moves a track, or its selected same-type peers, into the target's place. */
 async function reorderStreams(from: number, to: number): Promise<void> {
   const media = store.get(loadedMediaAtom);
   const existing = store.get(stagedReorderAtom);
@@ -1998,9 +2025,7 @@ async function reorderStreams(from: number, to: number): Promise<void> {
   )
     return;
 
-  const rows = store
-    .get(workspaceStreamItemsAtom)
-    .filter(({ staged }) => staged !== 'added');
+  const rows = store.get(workspaceStreamItemsAtom);
   const reordered = moveStreamRows(
     rows,
     store.get(selectedStreamIndicesAtom),
@@ -2009,35 +2034,55 @@ async function reorderStreams(from: number, to: number): Promise<void> {
   );
   if (reordered === rows) return;
   const ordered = reordered.map(({ stream }) => stream);
-  const streamOrder = ordered.map(({ index }) => index);
-  if (
-    streamOrder.every(
-      (index, position) => index === media.streams[position]?.index
-    )
-  ) {
-    if (
-      !existing?.input.streamTitles &&
-      !existing?.input.addedStreamPlacements
-    ) {
-      if (existing) discardJob(existing.id);
-      return;
-    }
+  const additions = store.get(stagedAdditionsAtom);
+  const addedByIndex = new Map(additions.map((add) => [add.stream.index, add]));
+  const embedded = ordered.filter(({ index }) => !addedByIndex.has(index));
+  const streamOrder = embedded.map(({ index }) => index);
+  const savedTitles = new Map(
+    existing?.input.addedStreamPlacements?.map(({ jobId, title }) => [
+      jobId,
+      title,
+    ])
+  );
+  const titles = new Map<number, string>();
+  for (const { jobId, stream } of additions) {
+    const title = savedTitles.get(jobId);
+    if (title !== undefined) titles.set(stream.index, title);
   }
+  const placements = addedStreamPlacements(ordered, addedByIndex, titles);
+  const pendingAdditionIds = additions
+    .filter(({ editable }) => editable)
+    .map(({ jobId }) => jobId);
+  const needsPlacements = placements.some(
+    ({ beforeIndex, jobId, title }, position) =>
+      beforeIndex !== null ||
+      jobId !== pendingAdditionIds[position] ||
+      title !== undefined
+  );
+  const needsEmbeddedOrder = streamOrder.some(
+    (index, position) => index !== media.streams[position]?.index
+  );
 
   pendingReorders.add(media.file.path);
   try {
+    if (
+      !needsEmbeddedOrder &&
+      !needsPlacements &&
+      !existing?.input.streamTitles
+    ) {
+      if (existing) await discardJobApi(existing.id);
+      return;
+    }
     const job = await stageJob('reorder-streams', {
       source: media.file,
       streamOrder,
-      defaultStreams: ordered
+      defaultStreams: embedded
         .filter(({ flags }) => flags?.includes('default'))
         .map(({ index }) => index),
       ...(existing?.input.streamTitles
         ? { streamTitles: existing.input.streamTitles }
         : {}),
-      ...(existing?.input.addedStreamPlacements
-        ? { addedStreamPlacements: existing.input.addedStreamPlacements }
-        : {}),
+      ...(needsPlacements ? { addedStreamPlacements: placements } : {}),
     });
     discardIfOrphaned(job, media.file.path);
   } catch (error) {
@@ -2112,23 +2157,11 @@ async function organizeStreams(start: boolean): Promise<void> {
     ({ index }, position) => index !== currentSurvivors[position]?.index
   );
   const embedded = surviving.filter(({ index }) => original.has(index));
-  const titlesByIndex = new Map(titles);
-  const placements: AddedStreamPlacement[] = [];
-  let beforeIndex: number | null = null;
-  for (const { index } of surviving.toReversed()) {
-    const add = addedByIndex.get(index);
-    if (!add) {
-      beforeIndex = index;
-    } else if (add.editable) {
-      const title = titlesByIndex.get(index);
-      placements.push({
-        jobId: add.jobId,
-        beforeIndex,
-        ...(title === undefined ? {} : { title }),
-      });
-    }
-  }
-  placements.reverse();
+  const placements = addedStreamPlacements(
+    surviving,
+    addedByIndex,
+    new Map(titles)
+  );
   const streamTitles = titles.filter(([index]) => original.has(index));
   const plannedRemovals = removals.filter(
     ({ index }) => original.has(index) && !pendingRemovals.has(index)

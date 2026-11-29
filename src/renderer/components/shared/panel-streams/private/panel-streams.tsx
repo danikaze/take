@@ -22,7 +22,7 @@ import type { SelectOption } from '@renderer/components/ui/select';
 import { Spinner } from '@renderer/components/ui/spinner';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import type { MediaQueryErrorKind } from '@shared/api';
-import { moveStreamRows } from '@shared/media';
+import { canReorderStreamRow, moveStreamRows } from '@shared/media';
 import type { StreamDescriptor, StreamStagedState } from '@shared/media';
 
 import { SortableStreamRow, StreamDropList } from './sortable-stream-row';
@@ -39,6 +39,8 @@ export type PanelStreamsItem = {
   stream: StreamDescriptor;
   /** Staged (not yet applied) change on this stream, if any. */
   staged?: StreamStagedState;
+  /** Prevents reordering an addition already admitted to the queue. */
+  reorderBlocked?: boolean;
   /** Disables the row's extract action with this reason (see {@link ExtractBlockedReason}). */
   extractBlocked?: ExtractBlockedReason;
   /** Index of the first subtitle stream with the same cues. */
@@ -352,64 +354,57 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
               }
             }}
           >
-            {visible.map(
-              ({ stream, staged, extractBlocked, duplicateOf }, index) => {
-                const position = positions.get(stream.index) ?? index;
-                const row: StreamListItemProps = {
-                  stream,
-                  staged,
-                  selected: selectedIndices.includes(stream.index),
-                  secondaryTrack: stream.index === secondarySubtitleIndex,
-                  onSelect: (event) =>
-                    onSelectStream?.(stream.index, event.ctrlKey),
-                  onEdit: onEditStream
-                    ? () => onEditStream(stream.index)
-                    : undefined,
-                  onExtract: onExtractStream
-                    ? (start) => onExtractStream(stream.index, start)
-                    : undefined,
-                  extractBlocked,
-                  duplicateOf,
-                  onRemove: onRemoveStream
-                    ? () => onRemoveStream(stream.index)
-                    : undefined,
-                };
-                if (
-                  onReorderStreams &&
-                  !staged &&
-                  !stream.readonly &&
-                  stream.type !== 'attachment'
-                ) {
-                  const peers = visible.filter(
-                    (item) =>
-                      !item.staged &&
-                      !item.stream.readonly &&
-                      item.stream.type === stream.type
-                  );
-                  if (peers.length > 1) {
-                    const peerPosition = peers.findIndex(
-                      (item) => item.stream.index === stream.index
-                    );
-                    return (
-                      <SortableStreamRow
-                        key={stream.index}
-                        {...row}
-                        position={position}
-                        onDragEnd={() => setDrag(undefined)}
-                        onReorder={onReorderStreams}
-                        previous={peers[peerPosition - 1]?.stream.index}
-                        next={peers[peerPosition + 1]?.stream.index}
-                      />
-                    );
-                  }
-                }
-                return (
-                  <div key={stream.index} style={{ order: position }}>
-                    <StreamListItem {...row} />
-                  </div>
+            {visible.map((item, index) => {
+              const { stream, staged, extractBlocked, duplicateOf } = item;
+              const position = positions.get(stream.index) ?? index;
+              const row: StreamListItemProps = {
+                stream,
+                staged,
+                selected: selectedIndices.includes(stream.index),
+                secondaryTrack: stream.index === secondarySubtitleIndex,
+                onSelect: (event) =>
+                  onSelectStream?.(stream.index, event.ctrlKey),
+                onEdit: onEditStream
+                  ? () => onEditStream(stream.index)
+                  : undefined,
+                onExtract: onExtractStream
+                  ? (start) => onExtractStream(stream.index, start)
+                  : undefined,
+                extractBlocked,
+                duplicateOf,
+                onRemove: onRemoveStream
+                  ? () => onRemoveStream(stream.index)
+                  : undefined,
+              };
+              if (onReorderStreams && canReorderStreamRow(item)) {
+                const peers = visible.filter(
+                  (item) =>
+                    canReorderStreamRow(item) &&
+                    item.stream.type === stream.type
                 );
+                if (peers.length > 1) {
+                  const peerPosition = peers.findIndex(
+                    (item) => item.stream.index === stream.index
+                  );
+                  return (
+                    <SortableStreamRow
+                      key={stream.index}
+                      {...row}
+                      position={position}
+                      onDragEnd={() => setDrag(undefined)}
+                      onReorder={onReorderStreams}
+                      previous={peers[peerPosition - 1]?.stream.index}
+                      next={peers[peerPosition + 1]?.stream.index}
+                    />
+                  );
+                }
               }
-            )}
+              return (
+                <div key={stream.index} style={{ order: position }}>
+                  <StreamListItem {...row} />
+                </div>
+              );
+            })}
           </StreamDropList>
         )}
       </div>

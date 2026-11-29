@@ -357,4 +357,4 @@ export function isStreamDescriptor(value: unknown): value is StreamDescriptor {
   );
 }
 
-export { moveStreamRows } from './reorder-streams';
+export { canReorderStreamRow, moveStreamRows } from './reorder-streams';

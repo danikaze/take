@@ -992,6 +992,22 @@ test('stream drags coalesce and preserve mixed stream positions in the edited co
     await dragTo(1, 3);
     await expect.poll(order).toEqual(['0', '4', '2', '1', '3']);
 
+    const directory = path.dirname(source);
+    const firstAddition = path.join(directory, 'first.srt');
+    const secondAddition = path.join(directory, 'second.srt');
+    await writeFile(firstAddition, ADDED_SRT);
+    await writeFile(secondAddition, ADDED_SRT.replace('Bonjour.', 'Salut.'));
+    const preview = window.getByRole('heading', { name: 'Preview' });
+    await dropFile(preview, firstAddition);
+    await expect(streamRow(window, 5)).toContainText('first.srt');
+    await dropFile(preview, secondAddition);
+    await expect(streamRow(window, 6)).toContainText('second.srt');
+
+    await grip(6).press('ArrowUp');
+    await expect.poll(order).toEqual(['0', '4', '2', '1', '3', '6', '5']);
+    await dragTo(5, 4);
+    await expect.poll(order).toEqual(['0', '5', '2', '4', '1', '3', '6']);
+
     await window
       .getByRole('navigation', { name: 'Screens' })
       .getByRole('button', { name: 'Jobs' })
@@ -1019,11 +1035,31 @@ test('stream drags coalesce and preserve mixed stream positions in the edited co
       streams.map((stream) => [stream.codec_type, stream.tags?.title])
     ).toEqual([
       ['video', undefined],
-      ['subtitle', 'English (forced)'],
+      ['subtitle', undefined],
       ['audio', 'English'],
+      ['subtitle', 'English (forced)'],
       ['subtitle', 'English'],
       ['subtitle', 'Japanese'],
+      ['subtitle', undefined],
     ]);
+    const edited = path.join(directory, 'mixed.edited.mkv');
+    const addedCues = await Promise.all(
+      [1, 6].map((index) =>
+        exec(ffmpeg, [
+          '-v',
+          'error',
+          '-i',
+          edited,
+          '-map',
+          `0:${index}`,
+          '-f',
+          'srt',
+          'pipe:1',
+        ])
+      )
+    );
+    expect(addedCues[0]?.stdout).toContain('Bonjour.');
+    expect(addedCues[1]?.stdout).toContain('Salut.');
   } finally {
     await app.close();
   }
