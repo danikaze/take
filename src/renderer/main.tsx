@@ -44,7 +44,9 @@ void loadFfmpegStatus().catch((error: unknown) => {
   log.error('Failed to load the ffmpeg status', error);
 });
 await Promise.all([
-  loadSettings(),
+  loadSettings().catch((error: unknown) => {
+    log.error('Failed to load settings at startup', error);
+  }),
   loadJobs().catch((error: unknown) => {
     log.error('Failed to load the initial job list', error);
   }),

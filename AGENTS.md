@@ -2559,6 +2559,15 @@ Streams and Settings reordering. Keep the provider above the screens so a
 native file drag can outlive a panel without creating a second backend.
 Storybook provides the same context through its preview decorator.
 
+The app shell wraps the active screen in a React error boundary. A screen
+crash or uncaught renderer error replaces the main content with a recovery
+view and keeps the top bar, nav rail, and status bar mounted. Recover screen
+and every navigation action, including reselecting the active screen, clear
+the error and mount the requested screen from the existing renderer stores.
+Screen-local state resets on remount. Errors go to the application log, and
+an initial settings load failure logs the error and allows startup with the
+settings defaults.
+
 Workspace, Jobs, Settings, and Logs use the full available width and share
 the Workspace inset and gap through `screen-body`. Use `Card` for panel
 borders, radius, and theme surfaces. About keeps its centered card.

@@ -8,6 +8,7 @@ import { DiscardChangesDialog } from '@renderer/components/shared/discard-change
 import { FfmpegInstallDialog } from '@renderer/components/shared/ffmpeg-install-dialog';
 import { OpenMediaErrorDialog } from '@renderer/components/shared/open-media-error-dialog';
 import { Button } from '@renderer/components/ui/button';
+import { ScreenErrorBoundary } from '@renderer/screen-error-boundary';
 import { AboutScreen } from '@renderer/screens/about-screen';
 import { JobsScreen } from '@renderer/screens/jobs-screen';
 import { LogsScreen } from '@renderer/screens/logs-screen';
@@ -133,15 +134,17 @@ const App: FC = () => {
           jobsCount={badgeCount}
         />
         <main className="min-w-0 grow overflow-y-auto">
-          {activeScreen.screen === 'workspace' ? (
-            media ? (
-              <WorkspaceScreen media={media} />
+          <ScreenErrorBoundary navigation={activeScreen}>
+            {activeScreen.screen === 'workspace' ? (
+              media ? (
+                <WorkspaceScreen media={media} />
+              ) : (
+                <WelcomeScreen />
+              )
             ) : (
-              <WelcomeScreen />
-            )
-          ) : (
-            SCREEN_VIEWS[activeScreen.screen]
-          )}
+              SCREEN_VIEWS[activeScreen.screen]
+            )}
+          </ScreenErrorBoundary>
         </main>
       </div>
       <AppStatusBar
