@@ -1412,10 +1412,10 @@ pipe:1` — ffmpeg converts whatever TEXT codec the track has (`subrip`,
      emits (`<i>`, `<b>`, `<u>`, `<font color>` — and the `{\…}` blocks an
      ASS conversion leaves); `parseSubtitleMarkup`/`stripSubtitleMarkup`
      (`@shared/utils/subtitle-markup`, unit-tested) turn text into styled
-     runs, and `ui/subtitle-text` renders them (`<em>`, `<strong>`, `<u>`,
-     a colored span; unknown tags and override blocks dropped) everywhere
-     text is DISPLAYED — the cue table, the timeline blocks, the preview
-     overlay — while the editor strip's textarea shows the raw text so the
+     runs, and `ui/subtitle-text` renders bold, italic, underline, strikeout,
+     and primary text color in the cue table, Timeline, and Preview. Preview
+     also applies font face and size from ASS overrides or converted SRT
+     font tags. The editor strip's textarea shows the raw text so the
      tags can be edited, and search matches the stripped text. Fixtures:
      `tests/fixtures/srt/<asset>.<index>.srt`, what ffmpeg wrote for each
      text track, captured by the same `npm run fixtures:capture` (the
@@ -1871,6 +1871,9 @@ found` rows) and drives `setPaths` with paths that are missing/not
      editable and exportable as described in 6.5.
      The Preview subtitle selector offers staged tracks by title alongside
      embedded tracks. It renders their current cue edits before remuxing.
+     Preview uses ASS `\an1` through `\an9` overrides to position cue text.
+     Overlapping cues at the same position stack in cue order. Cues without
+     an alignment override appear at the bottom center.
      Preview follows a staged subtitle by job ID and turns the overlay off if
      that addition leaves the queue.
      Staged audio is offered in the Preview and Timeline audio selectors.
@@ -2757,7 +2760,7 @@ folder, Open in editor).
   (`src/renderer/shared/playback`): a position plus a `performance.now()`
   stamp while playing, replaced only on play/pause/seek — nothing ticks or
   polls. Everything that shows time (the transport's timecode and seek bar,
-  the timeline strip, the subtitle overlay's current cue) interpolates the
+  the timeline strip, the subtitle overlay's active cues) interpolates the
   clock per animation frame via `usePlaybackPosition`, called in the
   SMALLEST component that renders the moving value — so cue boundaries are
   frame-exact. End of media is a one-shot timer at the known remaining time

@@ -689,7 +689,7 @@ export function useTimeline(): TimelineView {
 
 /**
  * The overlay track's edited cues, for `PanelVideo`'s `overlayCues` — the
- * panel finds the showing cue at the live position per animation frame.
+ * panel finds the active cues at the live position per animation frame.
  *
  * @returns The overlay stream's cues; empty while subtitles are off.
  */

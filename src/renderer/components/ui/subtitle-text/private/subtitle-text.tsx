@@ -9,10 +9,16 @@ export type SubtitleTextProps = {
   text: string;
   /** Extra classes for the wrapping span. */
   className?: string;
+  /** Applies cue font faces and sizes in the video overlay. */
+  useCueFont?: boolean;
 };
 
 /** One run, wrapped in the elements its styles call for. */
-function renderRun(run: SubtitleTextRun, key: number): ReactNode {
+function renderRun(
+  run: SubtitleTextRun,
+  key: number,
+  useCueFont: boolean
+): ReactNode {
   let node: ReactNode = run.text;
   if (run.italic) {
     node = <em>{node}</em>;
@@ -23,16 +29,28 @@ function renderRun(run: SubtitleTextRun, key: number): ReactNode {
   if (run.underline) {
     node = <u>{node}</u>;
   }
-  if (run.color !== undefined) {
-    node = <span style={{ color: run.color }}>{node}</span>;
+  if (run.strikeout) {
+    node = <s>{node}</s>;
   }
-  return <span key={key}>{node}</span>;
+  return (
+    <span
+      key={key}
+      style={{
+        color: run.color,
+        fontFamily: useCueFont ? run.fontFamily : undefined,
+        fontSize: useCueFont ? run.fontSize : undefined,
+        lineHeight:
+          useCueFont && run.fontSize !== undefined ? 'normal' : undefined,
+      }}
+    >
+      {node}
+    </span>
+  );
 }
 
 /**
- * Cue text as the viewer sees it: SRT's inline tags (`<i>`, `<b>`, `<u>`,
- * `<font color>`) rendered as styling, unknown tags and ASS override
- * blocks dropped — see `parseSubtitleMarkup`. THE way cue text is
+ * Cue text as the viewer sees it, with inline SRT and ASS styling from
+ * `parseSubtitleMarkup`. THE way cue text is
  * displayed (timeline blocks, cue table, preview overlay); the editor's
  * textarea deliberately shows the raw text instead, so the tags can be
  * edited.
@@ -44,10 +62,16 @@ function renderRun(run: SubtitleTextRun, key: number): ReactNode {
  * <SubtitleText text="Run <i>now</i>!" />
  * ```
  */
-export const SubtitleText: FC<SubtitleTextProps> = ({ text, className }) => {
+export const SubtitleText: FC<SubtitleTextProps> = ({
+  text,
+  className,
+  useCueFont = false,
+}) => {
   return (
     <span className={className}>
-      {parseSubtitleMarkup(text).map((run, index) => renderRun(run, index))}
+      {parseSubtitleMarkup(text).map((run, index) =>
+        renderRun(run, index, useCueFont)
+      )}
     </span>
   );
 };

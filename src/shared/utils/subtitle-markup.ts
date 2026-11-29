@@ -18,21 +18,122 @@ export type SubtitleTextRun = {
   bold?: boolean;
   /** Inside a `<u>`. */
   underline?: boolean;
-  /** Inside a `<font color="…">`: the color as written (`#ffcc00`, `yellow`). */
+  /** Inside an `<s>` or a strikeout override. */
+  strikeout?: boolean;
+  /** Foreground color as a CSS color. */
   color?: string;
+  /** Font face and size from a font tag or ASS override. */
+  fontFamily?: string;
+  fontSize?: number;
 };
 
 /** Every recognized tag, or an ASS override block — one match per token. */
 const MARKUP_TOKEN = /<\s*(\/?)\s*([a-zA-Z][\w.-]*)\b([^>]*)>|\{\\[^}]*\}/g;
 
-/** The `color` attribute of a `<font>` tag, quoted or bare. */
-const FONT_COLOR = /\bcolor\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+type FontStyle = Pick<SubtitleTextRun, 'color' | 'fontFamily' | 'fontSize'>;
+type TextStyle = Omit<SubtitleTextRun, 'text'>;
+
+const FONT_ATTRIBUTE =
+  /\b(color|face|size)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+
+/** Reads the formatting ffmpeg emits for ASS fonts in SRT cues. */
+function readFontTag(attributes: string, parent?: FontStyle): FontStyle {
+  const font = { ...parent };
+  for (const [, name, quoted, singleQuoted, bare] of attributes.matchAll(
+    FONT_ATTRIBUTE
+  )) {
+    const value = quoted ?? singleQuoted ?? bare;
+    switch (name?.toLowerCase()) {
+      case 'color':
+        font.color = value;
+        break;
+      case 'face':
+        font.fontFamily = value;
+        break;
+      case 'size': {
+        const size = Number(value);
+        if (Number.isFinite(size) && size > 0) font.fontSize = size;
+        break;
+      }
+    }
+  }
+  return font;
+}
+
+/** Applies inline ASS styling in order. ASS primary colors are stored as BGR. */
+function applyAssStyle(token: string, style: TextStyle): TextStyle {
+  for (const [, tag, value = ''] of token
+    .slice(1, -1)
+    .matchAll(/\([^)]*\)|\\(1c|fn|fs|[biuscr])([^\\()]*)(?!\()/g)) {
+    const argument = value.trim();
+    switch (tag) {
+      case 'b':
+      case 'i':
+      case 'u':
+      case 's': {
+        if (!/^[01]$/.test(argument)) break;
+        const property = {
+          b: 'bold',
+          i: 'italic',
+          u: 'underline',
+          s: 'strikeout',
+        }[tag] as 'bold' | 'italic' | 'underline' | 'strikeout';
+        style[property] = argument === '1';
+        break;
+      }
+      case 'c':
+      case '1c': {
+        if (!argument) {
+          delete style.color;
+          break;
+        }
+        const hex = /^&H([0-9a-f]{1,6})&?$/i.exec(argument)?.[1];
+        if (hex) {
+          const bgr = hex.padStart(6, '0');
+          style.color = `#${bgr.slice(4)}${bgr.slice(2, 4)}${bgr.slice(0, 2)}`;
+        }
+        break;
+      }
+      case 'fn':
+        style.fontFamily = argument || undefined;
+        break;
+      case 'fs': {
+        const size = Number(argument);
+        if (/^\d+(?:\.\d+)?$/.test(argument) && Number.isFinite(size)) {
+          style.fontSize = size || undefined;
+        }
+        break;
+      }
+      case 'r':
+        style = {};
+        break;
+    }
+  }
+  return style;
+}
+
+/** ASS alignment overrides use numeric-keypad positions. */
+export type SubtitleAlignment = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+
+/** Reads the first valid ASS alignment override, defaulting to bottom center. */
+export function subtitleAlignment(text: string): SubtitleAlignment {
+  for (const [token, , htmlTag] of text.matchAll(MARKUP_TOKEN)) {
+    if (htmlTag) continue;
+    // Skip parenthesized arguments, including tags inside transforms.
+    for (const [, alignment] of token.matchAll(
+      /\([^)]*\)|\\an([1-9])(?!\d)/g
+    )) {
+      if (alignment) return Number(alignment) as SubtitleAlignment;
+    }
+  }
+  return 2;
+}
 
 /**
  * Splits cue text into styled runs: the text between tags, each run
  * carrying the styles open at that point. `<i>`, `<b>` and `<u>` nest and
- * count (two opens need two closes); `<font color>` colors until its
- * `</font>`; any other tag and any `{\…}` block is dropped without effect.
+ * count (two opens need two closes). Font attributes and ASS overrides
+ * apply inline. Unrecognized tags are dropped.
  * Line breaks stay inside the runs' text.
  *
  * @param text - A cue's raw text.
@@ -48,18 +149,26 @@ export function parseSubtitleMarkup(text: string): SubtitleTextRun[] {
   let italic = 0;
   let bold = 0;
   let underline = 0;
-  const colors: string[] = [];
+  let strikeout = 0;
+  const fonts: FontStyle[] = [];
+  let assStyle: TextStyle = {};
   let last = 0;
 
   const push = (chunk: string): void => {
     if (chunk === '') return;
-    const color = colors.at(-1);
+    const font = fonts.at(-1);
+    const color = assStyle.color ?? font?.color;
+    const fontFamily = assStyle.fontFamily ?? font?.fontFamily;
+    const fontSize = assStyle.fontSize ?? font?.fontSize;
     runs.push({
       text: chunk,
-      ...(italic > 0 && { italic: true }),
-      ...(bold > 0 && { bold: true }),
-      ...(underline > 0 && { underline: true }),
-      ...(color !== undefined && color !== '' && { color }),
+      ...((assStyle.italic ?? italic > 0) && { italic: true }),
+      ...((assStyle.bold ?? bold > 0) && { bold: true }),
+      ...((assStyle.underline ?? underline > 0) && { underline: true }),
+      ...((assStyle.strikeout ?? strikeout > 0) && { strikeout: true }),
+      ...(color && { color }),
+      ...(fontFamily && { fontFamily }),
+      ...(fontSize !== undefined && { fontSize }),
     });
   };
 
@@ -78,19 +187,19 @@ export function parseSubtitleMarkup(text: string): SubtitleTextRun[] {
       case 'u':
         underline = Math.max(0, underline + (closing ? -1 : 1));
         break;
+      case 's':
+        strikeout = Math.max(0, strikeout + (closing ? -1 : 1));
+        break;
       case 'font': {
         if (closing) {
-          colors.pop();
+          fonts.pop();
           break;
         }
-        const color = FONT_COLOR.exec(match[3] ?? '');
-        colors.push(
-          color?.[1] ?? color?.[2] ?? color?.[3] ?? colors.at(-1) ?? ''
-        );
+        fonts.push(readFontTag(match[3] ?? '', fonts.at(-1)));
         break;
       }
       default:
-        // Unknown tag or an ASS override block: dropped, no style change.
+        if (!name) assStyle = applyAssStyle(match[0], assStyle);
         break;
     }
   }

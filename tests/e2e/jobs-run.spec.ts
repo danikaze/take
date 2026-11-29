@@ -356,10 +356,9 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
   const source = await copyAsset('sample-multitrack.mkv');
   const outputs = path.dirname(source);
   const subtitle = path.join(outputs, 'extra.ara.srt');
-  const arabicSrt = ADDED_SRT.replace('Bonjour.', 'مرحبًا.').replace(
-    'Au revoir.',
-    'وداعًا.'
-  );
+  const arabicSrt = ADDED_SRT.replace('Bonjour.', 'مرحبًا.')
+    .replace('00:00:02,500', '00:00:01,500')
+    .replace('Au revoir.', 'وداعًا.');
   await writeFile(subtitle, arabicSrt);
   // Never run (discarded below): only its extension matters for the drop.
   const audio = path.join(outputs, 'commentary.m4a');
@@ -401,10 +400,27 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
   await expect(subtitles.getByText('وداعًا.', { exact: true })).toBeVisible();
   const save = subtitles.getByRole('button', { name: 'Save', exact: true });
   await expect(save).toBeDisabled();
+  const firstOverlayCue = previewPanel.getByText('مرحبًا.', { exact: true });
+  const secondOverlayCue = previewPanel.getByText('وداعًا.', { exact: true });
+  await subtitles.getByRole('cell', { name: 'وداعًا.', exact: true }).click();
+  await expect(firstOverlayCue).toBeVisible();
+  await expect(secondOverlayCue).toBeVisible();
+  await subtitles
+    .locator('textarea')
+    .fill('{\\an8\\b1\\i1\\u1\\s1\\fnArial\\fs24\\1c&H0000FF&}وداعًا.');
+  await expect(secondOverlayCue).toBeVisible();
+  await expect(secondOverlayCue).toHaveCSS('color', 'rgb(255, 0, 0)');
+  await expect(secondOverlayCue).toHaveCSS('font-size', '24px');
+  await expect(secondOverlayCue).toHaveCSS('font-family', 'Arial');
+  await expect(secondOverlayCue).toHaveCSS('font-weight', '700');
+  await expect(secondOverlayCue).toHaveCSS('font-style', 'italic');
+  const firstCueBox = (await firstOverlayCue.boundingBox())!;
+  const secondCueBox = (await secondOverlayCue.boundingBox())!;
+  expect(secondCueBox.y).toBeLessThan(firstCueBox.y);
+  await subtitles.locator('textarea').fill('وداعًا.');
   await subtitles.getByRole('cell', { name: 'مرحبًا.', exact: true }).click();
-  await expect(
-    previewPanel.getByText('مرحبًا.', { exact: true })
-  ).toBeVisible();
+  await expect(firstOverlayCue).toBeVisible();
+  await expect(secondOverlayCue).toHaveCount(0);
   await subtitles.locator('textarea').fill('مرحبًا بك.');
   await expect(
     previewPanel.getByText('مرحبًا بك.', { exact: true })
@@ -473,7 +489,7 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
     ok: true,
     cues: [
       { start: 600, end: 2100, text: 'مرحبًا بك.' },
-      { start: 2600, end: 4100, text: 'وداعًا.' },
+      { start: 1600, end: 4100, text: 'وداعًا.' },
     ],
   });
 
