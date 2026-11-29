@@ -75,6 +75,7 @@ function settingAtom<K extends RendererSettingKey>(key: K): SettingAtom<K> {
  */
 const settingAtoms = {
   theme: settingAtom('theme'),
+  startupMode: settingAtom('startupMode'),
   recentFileLimit: settingAtom('recentFileLimit'),
   shortJumpSpan: settingAtom('shortJumpSpan'),
   longJumpSpan: settingAtom('longJumpSpan'),

@@ -635,6 +635,15 @@ synchronization (global delay, per-line time and duration edits).
      Files & output → Recent files defaults to 10. It accepts whole numbers
      starting at zero, saves on Enter or blur, and prunes the saved history
      to the new limit. Zero disables history.
+     The same section's **On startup** dropdown defaults to **Resume open
+     file** and also offers **Welcome screen**. Main records the open media
+     path in `resumeFilePath`, independently of recent-file history, and
+     clears it when the file is closed. Quitting with a file open preserves
+     it. The renderer calls `media.restoreOnStartup` before its first render
+     and probes a restored file in the background. Starting on Welcome
+     clears the resume path. When the saved file has disappeared, main logs
+     at info level and clears the path, and startup shows Welcome without a
+     dialog.
      When binary resolution reports missing ffmpeg or ffprobe, Welcome replaces
      its drop area with a warning naming the unavailable tools and a shortcut
      to Settings → Advanced. Welcome ignores file drops in that state.

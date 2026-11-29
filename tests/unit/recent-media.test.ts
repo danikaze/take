@@ -25,7 +25,7 @@ vi.mock('electron-store', async (importOriginal) => {
   };
 });
 
-it('persists successful opens and keeps unavailable entries within the limit', async () => {
+it('persists recent files and restores the open file independently of history', async () => {
   const userData = await createTempDir('recent-media');
   getPath.mockReturnValue(userData);
   const first = join(userData, 'first.mp4');
@@ -33,7 +33,11 @@ it('persists successful opens and keeps unavailable entries within the limit', a
   const missing = join(userData, 'missing.mp4');
   await Promise.all([writeFile(first, ''), writeFile(second, '')]);
 
-  expect((await settingsHandlers.getAll()).recentFileLimit).toBe(10);
+  expect(await settingsHandlers.getAll()).toMatchObject({
+    recentFileLimit: 10,
+    startupMode: 'resume',
+    resumeFilePath: '',
+  });
   for (const path of [first, second, first]) {
     expect(await mediaHandlers.open(path)).toMatchObject({ ok: true });
   }
@@ -58,7 +62,28 @@ it('persists successful opens and keeps unavailable entries within the limit', a
 
   await settingsHandlers.set('recentFileLimit', 0);
   await mediaHandlers.open(second);
-  await mediaHandlers.close();
   expect(await mediaHandlers.listRecent()).toEqual([]);
-  expect((await settingsHandlers.getAll()).recentFilePaths).toEqual([]);
+  const settingsPath = join(userData, 'settings.json');
+  expect(JSON.parse(await readFile(settingsPath, 'utf8'))).toMatchObject({
+    recentFilePaths: [],
+    resumeFilePath: second,
+  });
+  expect(await mediaHandlers.restoreOnStartup()).toMatchObject({
+    path: second,
+  });
+
+  await mediaHandlers.close();
+  expect(await mediaHandlers.restoreOnStartup()).toBeUndefined();
+  expect((await settingsHandlers.getAll()).resumeFilePath).toBe('');
+
+  await mediaHandlers.open(second);
+  await settingsHandlers.set('startupMode', 'welcome');
+  expect(await mediaHandlers.restoreOnStartup()).toBeUndefined();
+  expect((await settingsHandlers.getAll()).resumeFilePath).toBe('');
+
+  await settingsHandlers.set('startupMode', 'resume');
+  await mediaHandlers.open(second);
+  await unlink(second);
+  expect(await mediaHandlers.restoreOnStartup()).toBeUndefined();
+  expect((await settingsHandlers.getAll()).resumeFilePath).toBe('');
 });

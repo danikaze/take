@@ -172,6 +172,8 @@ export type RecentMediaFile = {
 export type MediaApiNamespace = {
   /** Lists remembered media paths, newest first, after checking them on disk. */
   listRecent(): Promise<RecentMediaFile[]>;
+  /** Restores the file left open if enabled and available at startup. */
+  restoreOnStartup(): Promise<FileDescriptor | undefined>;
   /**
    * Opens a media file by its absolute path: main checks it is an existing,
    * readable regular file, describes it (`fs.stat`), and from then on serves
@@ -262,6 +264,7 @@ export type MediaApiNamespace = {
  */
 export const MEDIA_METHOD_NAMES = [
   'listRecent',
+  'restoreOnStartup',
   'open',
   'close',
   'showFolder',

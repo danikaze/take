@@ -42,6 +42,7 @@ export {
   listRecentMediaFiles,
   showMediaFolder,
   openMediaFile,
+  restoreMediaOnStartup,
   prepareMediaAudioProxy,
   prepareStagedAudioProxy,
   probeMediaFile,

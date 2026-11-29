@@ -36,7 +36,7 @@ import type {
   MediaWaveformResult,
 } from '@shared/api';
 import { TEMP_FOLDER_NAME } from '@shared/constants';
-import type { WaveformChannels } from '@shared/media';
+import type { FileDescriptor, WaveformChannels } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 import { parseByteRange } from '@shared/utils/byte-range';
 import { fileBaseName } from '@shared/utils/file-path';
@@ -54,6 +54,8 @@ import { findStagedAddStream } from './jobs';
  * arbitrary file by building a URL for it. `undefined` until a file opens.
  */
 let openPath: string | undefined;
+/** A close invalidates file checks that are still in flight. */
+let closeGeneration = 0;
 
 /**
  * Aborts every outstanding query about the open file — the running probe,
@@ -196,6 +198,39 @@ async function describeMediaFile(path: string): Promise<MediaOpenResult> {
   }
 }
 
+/** Persists the current file independently of recent-file history. */
+function rememberOpenPath(path: string): void {
+  try {
+    if (readSetting('resumeFilePath') !== path) {
+      writeSetting('resumeFilePath', path);
+    }
+  } catch (error) {
+    log.warn('Could not save the file to resume:', error);
+  }
+}
+
+/** Makes a validated file available to the renderer and remembers it. */
+function acceptOpenFile(file: FileDescriptor): void {
+  forgetOpenFile();
+  openPath = file.path;
+  openQueries = new AbortController();
+  rememberOpenPath(file.path);
+  log.info(`Opened ${file.path}`);
+  try {
+    const limit = readSetting('recentFileLimit');
+    if (limit > 0) {
+      const history = readSetting('recentFilePaths');
+      const paths = [
+        file.path,
+        ...history.filter((item) => item !== file.path),
+      ];
+      writeSetting('recentFilePaths', paths.slice(0, limit));
+    }
+  } catch (error) {
+    log.warn('Could not save recent files:', error);
+  }
+}
+
 /**
  * Implementations of the `media` API namespace (contract in
  * `src/shared/api/media.ts`): main's knowledge of the open file. Thin by
@@ -219,26 +254,39 @@ export const mediaHandlers: AppApi['media'] = {
     );
   },
 
+  async restoreOnStartup() {
+    const path = readSetting('resumeFilePath');
+    if (readSetting('startupMode') === 'welcome' || !isAbsolute(path)) {
+      if (openPath !== undefined) forgetOpenFile();
+      rememberOpenPath('');
+      return undefined;
+    }
+
+    const result = await describeMediaFile(path);
+    if (result.ok) {
+      acceptOpenFile(result.file);
+      return result.file;
+    }
+
+    if (openPath !== undefined) forgetOpenFile();
+    rememberOpenPath('');
+    if (result.error.kind === 'not-found') {
+      log.info(`Could not resume ${path}: the file no longer exists`);
+    } else {
+      log.warn(`Could not resume ${path}: ${result.error.message}`);
+    }
+    return undefined;
+  },
+
   async open(path) {
     assertMediaPath(path);
+    const closesBefore = closeGeneration;
     const result = await describeMediaFile(path);
+    if (closesBefore !== closeGeneration) return result;
     // Only a successful open replaces the open file: a failed one leaves the
     // renderer on the previous file, which must stay served and probed.
     if (result.ok) {
-      forgetOpenFile();
-      openPath = path;
-      openQueries = new AbortController();
-      log.info(`Opened ${path}`);
-      try {
-        const limit = readSetting('recentFileLimit');
-        if (limit > 0) {
-          const history = readSetting('recentFilePaths');
-          const paths = [path, ...history.filter((item) => item !== path)];
-          writeSetting('recentFilePaths', paths.slice(0, limit));
-        }
-      } catch (error) {
-        log.warn('Could not save recent files:', error);
-      }
+      acceptOpenFile(result.file);
     } else {
       log.warn(
         `Could not open ${path} (${result.error.kind}): ${result.error.message}`
@@ -248,10 +296,12 @@ export const mediaHandlers: AppApi['media'] = {
   },
 
   async close() {
+    closeGeneration += 1;
     if (openPath !== undefined) {
       log.info(`Closed ${openPath}`);
     }
     forgetOpenFile();
+    rememberOpenPath('');
   },
 
   async showFolder() {

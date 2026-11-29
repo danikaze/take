@@ -5,6 +5,7 @@ import { loadFfmpegStatus } from '@renderer/state/ffmpeg';
 import { loadJobs } from '@renderer/state/jobs';
 import { loadLogs, log, logUncaughtErrors } from '@renderer/state/logs';
 import { loadSettings } from '@renderer/state/settings';
+import { restoreWorkspaceOnStartup } from '@renderer/state/workspace';
 
 import App from './app';
 import { AppConstantsProvider } from './shared/app-constants';
@@ -46,6 +47,9 @@ await Promise.all([
     log.error('Failed to load the initial job list', error);
   }),
 ]);
+await restoreWorkspaceOnStartup().catch((error: unknown) => {
+  log.error('Failed to restore the workspace at startup:', error);
+});
 
 createRoot(rootElement).render(
   <StrictMode>

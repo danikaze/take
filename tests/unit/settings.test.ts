@@ -29,6 +29,7 @@ describe('isMainOwnedSettingKey', () => {
       'ffmpegPath',
       'ffprobePath',
       'recentFilePaths',
+      'resumeFilePath',
     ]);
     for (const key of MAIN_OWNED_SETTING_KEYS) {
       expect(isSettingKey(key)).toBe(true);

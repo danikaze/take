@@ -25,6 +25,9 @@ export const THEME_NAMES = ['light', 'dark', 'system'] as const;
 /** The app's color theme: a fixed one, or `system` following the OS. */
 export type ThemeName = (typeof THEME_NAMES)[number];
 
+export const STARTUP_MODES = ['welcome', 'resume'] as const;
+export type StartupMode = (typeof STARTUP_MODES)[number];
+
 /** Warning modes for overlapping cues in the Subtitles table. */
 export const OVERLAP_WARNINGS = ['never', 'same-language', 'always'] as const;
 export type OverlapWarning = (typeof OVERLAP_WARNINGS)[number];
@@ -136,6 +139,10 @@ export const MIN_JUMP_SPAN: Seconds = 1;
 export type AppSettings = {
   /** Color theme, applied as the `dark` class on the document root. */
   theme: ThemeName;
+  /** Whether startup opens Welcome or resumes the file left open. */
+  startupMode: StartupMode;
+  /** Main-owned path of the file left open; empty when there is none. */
+  resumeFilePath: string;
   /** Maximum number of recent media files to remember; zero disables history. */
   recentFileLimit: number;
   /** Main-owned history of opened media paths, newest first. */
@@ -205,6 +212,8 @@ export type SettingKey = keyof AppSettings;
 /** Default value of every setting — what a fresh install starts with. */
 export const SETTING_DEFAULTS: AppSettings = {
   theme: 'light',
+  startupMode: 'resume',
+  resumeFilePath: '',
   recentFileLimit: 10,
   recentFilePaths: [],
   shortJumpSpan: 5,
@@ -239,6 +248,7 @@ export const MAIN_OWNED_SETTING_KEYS = [
   'ffmpegPath',
   'ffprobePath',
   'recentFilePaths',
+  'resumeFilePath',
 ] as const satisfies readonly SettingKey[];
 
 /**
@@ -363,6 +373,8 @@ const SETTING_VALIDATORS: {
   readonly [K in SettingKey]: (value: unknown) => value is AppSettings[K];
 } = {
   theme: isOneOf(THEME_NAMES),
+  startupMode: isOneOf(STARTUP_MODES),
+  resumeFilePath: isString,
   recentFileLimit: (value): value is number =>
     typeof value === 'number' && Number.isSafeInteger(value) && value >= 0,
   recentFilePaths: (value): value is string[] =>

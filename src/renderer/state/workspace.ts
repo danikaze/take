@@ -16,6 +16,7 @@ import {
   readMediaWaveform,
   readStagedWaveform,
   readStagedSubtitles,
+  restoreMediaOnStartup,
   showAddStreamDialog,
   showMediaFolder as showMediaFolderApi,
   showOpenMediaDialog,
@@ -1185,8 +1186,7 @@ async function loadDemoMedia(): Promise<void> {
 async function loadMediaPath(path: string): Promise<void> {
   const closesBefore = closeGeneration;
   const opened = await openMediaFile(path);
-  // Closed (or switched to the demo) while the open was in flight: main has
-  // already forgotten the file it just accepted, so stop here.
+  // A close or demo switch supersedes an open that was still in flight.
   if (closeGeneration !== closesBefore) {
     log.debug(`Dropped the open of ${path}: the workspace closed meanwhile`);
     return;
@@ -1198,9 +1198,15 @@ async function loadMediaPath(path: string): Promise<void> {
     });
     return;
   }
+  await loadOpenedMedia(opened.file);
+}
+
+/** Displays an accepted file immediately, then hydrates its streams. */
+async function loadOpenedMedia(file: FileDescriptor): Promise<void> {
+  const { path } = file;
   resetWorkspace(
     {
-      file: opened.file,
+      file,
       streams: [],
       cuesByStream: new Map(),
       probe: { status: 'loading' },
@@ -1219,6 +1225,15 @@ async function loadMediaPath(path: string): Promise<void> {
   // The proxy before the waveform: a silent preview is the louder gap.
   ensureAudioProxy();
   ensureWaveform();
+}
+
+/** Restores the initial workspace before first paint and probes in the background. */
+export async function restoreWorkspaceOnStartup(): Promise<void> {
+  const file = await restoreMediaOnStartup();
+  if (!file) return;
+  void loadOpenedMedia(file).catch((error: unknown) => {
+    log.error('Failed to load streams for the resumed file:', error);
+  });
 }
 
 /**

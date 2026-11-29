@@ -8,6 +8,83 @@ import { assetPath } from './drop';
 import { createUserDataDir, launchArgs } from './launch';
 import { createTempDir } from './temp-dir';
 
+test('resumes the open file with history disabled, until it is closed', async () => {
+  const userDataDir = await createUserDataDir({ recentFileLimit: 0 });
+  const args = launchArgs(userDataDir);
+  const app = await electron.launch({ args });
+  try {
+    const window = await app.firstWindow();
+    await openFromPicker(app, window, assetPath('sample-h264.mp4'));
+    await expect(
+      window.getByRole('button', { name: 'Close file' })
+    ).toBeVisible();
+  } finally {
+    await app.close();
+  }
+
+  const restarted = await electron.launch({ args });
+  try {
+    const window = await restarted.firstWindow();
+    const closeFile = window.getByRole('button', { name: 'Close file' });
+    await expect(closeFile).toBeVisible();
+    await closeFile.click();
+    await expect(window.getByRole('heading', { name: 'Take' })).toBeVisible();
+  } finally {
+    await restarted.close();
+  }
+
+  const afterClose = await electron.launch({ args });
+  try {
+    const window = await afterClose.firstWindow();
+    await expect(window.getByRole('heading', { name: 'Take' })).toBeVisible();
+  } finally {
+    await afterClose.close();
+  }
+});
+
+test('falls back to Welcome for a missing file and supports choosing Welcome', async () => {
+  const mediaDir = await createTempDir('resume-missing');
+  const path = join(mediaDir, 'missing.mp4');
+  const userDataDir = await createUserDataDir({
+    resumeFilePath: path,
+    recentFilePaths: [path],
+  });
+  const args = launchArgs(userDataDir);
+  const app = await electron.launch({ args });
+  try {
+    const window = await app.firstWindow();
+    await expect(window.getByRole('heading', { name: 'Take' })).toBeVisible();
+    await expect(window.getByRole('dialog')).toHaveCount(0);
+    await expect(
+      window.getByRole('button', { name: /missing\.mp4/ })
+    ).toBeDisabled();
+
+    await openFromPicker(app, window, assetPath('sample-h264.mp4'));
+    await window
+      .getByRole('navigation', { name: 'Screens' })
+      .getByRole('button', { name: 'Settings' })
+      .click();
+    const startup = window.getByRole('button', { name: 'On startup' });
+    await expect(startup).toHaveText('Resume open file');
+    await startup.click();
+    await window.getByRole('option', { name: 'Welcome screen' }).click();
+    await expect(startup).toHaveText('Welcome screen');
+    await expect(
+      window.getByRole('button', { name: 'Close file' })
+    ).toBeVisible();
+  } finally {
+    await app.close();
+  }
+
+  const restarted = await electron.launch({ args });
+  try {
+    const window = await restarted.firstWindow();
+    await expect(window.getByRole('heading', { name: 'Take' })).toBeVisible();
+  } finally {
+    await restarted.close();
+  }
+});
+
 test('scrolls recent files without scrolling Welcome', async () => {
   const mediaDir = await createTempDir('welcome-scroll');
   const recentFilePaths = Array.from({ length: 20 }, (_, index) =>
