@@ -145,10 +145,7 @@ export const WorkspaceScreen: FC<WorkspaceScreenProps> = ({ media }) => {
   };
 
   return (
-    <section
-      {...dropHandlers}
-      className="relative flex h-full min-h-0 flex-col"
-    >
+    <section {...dropHandlers} className="flex h-full min-h-0 flex-col">
       <WorkspaceToolbar
         onPresetChange={setPreset}
         visiblePanels={visiblePanels}
@@ -166,7 +163,7 @@ export const WorkspaceScreen: FC<WorkspaceScreenProps> = ({ media }) => {
               )
             : 'minmax(0, 1fr)',
         }}
-        className="screen-body grid flex-1 overflow-auto"
+        className="screen-body relative grid flex-1 overflow-auto"
       >
         {LAYOUT_PANELS.filter((panel) => panel !== 'timeline').map((panel) => {
           const index = columns.indexOf(panel);
@@ -208,28 +205,30 @@ export const WorkspaceScreen: FC<WorkspaceScreenProps> = ({ media }) => {
             <WorkspaceTimeline />
           </div>
         )}
-      </div>
-      {isDragOver && (
-        <div
-          className={clsx(
-            'pointer-events-none absolute inset-2 z-10',
-            'flex items-center justify-center',
-            'rounded-xl border-2 border-dashed border-accent bg-accent/10'
-          )}
-        >
-          <span
+        {isDragOver && (
+          <div
             className={clsx(
-              'flex flex-col items-center gap-0.5 rounded-md px-3 py-1.5',
-              'border border-line bg-panel shadow-lg'
+              'pointer-events-none absolute inset-0 z-10 col-span-full row-span-full',
+              'flex items-center justify-center',
+              'rounded-lg border-2 border-dashed border-accent bg-accent/10'
             )}
           >
-            <span className="text-sm font-semibold text-ink">Drop to open</span>
-            <span className="text-xs text-ink-soft">
-              Subtitle and audio files are added as streams
+            <span
+              className={clsx(
+                'flex flex-col items-center gap-0.5 rounded-md px-3 py-1.5',
+                'border border-line bg-panel shadow-lg'
+              )}
+            >
+              <span className="text-sm font-semibold text-ink">
+                Drop to open
+              </span>
+              <span className="text-xs text-ink-soft">
+                Subtitle and audio files are added as streams
+              </span>
             </span>
-          </span>
-        </div>
-      )}
+          </div>
+        )}
+      </div>
       <UnsupportedFileDialog />
     </section>
   );

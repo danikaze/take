@@ -1,7 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { FC } from 'react';
-import { DndProvider, useDrag, useDrop } from 'react-dnd';
-import { HTML5Backend } from 'react-dnd-html5-backend';
+import { useDrag, useDrop } from 'react-dnd';
 
 import {
   SettingsGroup,
@@ -183,25 +182,23 @@ const PreferredLanguageOrder: FC = () => {
     >
       <div className="flex w-64 min-w-0 flex-col items-start gap-2 text-xs">
         {order.length > 0 ? (
-          <DndProvider backend={HTML5Backend}>
-            <ol
-              aria-label={PREFERRED_LANGUAGES_ROW}
-              className="w-full rounded-md border border-line p-1"
-            >
-              {order.map((code, index) => (
-                <PreferredLanguageRow
-                  key={code}
-                  code={code}
-                  previous={order[index - 1]}
-                  next={order[index + 1]}
-                  onReorder={reorder}
-                  onRemove={(removed) =>
-                    setOrder(order.filter((language) => language !== removed))
-                  }
-                />
-              ))}
-            </ol>
-          </DndProvider>
+          <ol
+            aria-label={PREFERRED_LANGUAGES_ROW}
+            className="w-full rounded-md border border-line p-1"
+          >
+            {order.map((code, index) => (
+              <PreferredLanguageRow
+                key={code}
+                code={code}
+                previous={order[index - 1]}
+                next={order[index + 1]}
+                onReorder={reorder}
+                onRemove={(removed) =>
+                  setOrder(order.filter((language) => language !== removed))
+                }
+              />
+            ))}
+          </ol>
         ) : (
           <p className="text-ink-soft">Add a language to enable Organize.</p>
         )}

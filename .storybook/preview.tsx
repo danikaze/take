@@ -1,4 +1,6 @@
 import type { Decorator, Preview } from '@storybook/react-vite';
+import { DndProvider } from 'react-dnd';
+import { HTML5Backend } from 'react-dnd-html5-backend';
 
 import '@renderer/assets/main.css';
 import {
@@ -47,8 +49,14 @@ const withAppConstants: Decorator = (Story, context) => (
   </AppConstantsProvider>
 );
 
+const withDragDrop: Decorator = (Story) => (
+  <DndProvider backend={HTML5Backend} context={window}>
+    <Story />
+  </DndProvider>
+);
+
 const preview: Preview = {
-  decorators: [withTheme, withAppConstants],
+  decorators: [withTheme, withAppConstants, withDragDrop],
   globalTypes: {
     platform: {
       description: 'Platform behind useAppConstants (⌘ vs Ctrl labels)',

@@ -1,4 +1,6 @@
 import { StrictMode } from 'react';
+import { DndProvider } from 'react-dnd';
+import { HTML5Backend } from 'react-dnd-html5-backend';
 import { createRoot } from 'react-dom/client';
 
 import { loadFfmpegStatus } from '@renderer/state/ffmpeg';
@@ -54,7 +56,10 @@ await restoreWorkspaceOnStartup().catch((error: unknown) => {
 createRoot(rootElement).render(
   <StrictMode>
     <AppConstantsProvider>
-      <App />
+      {/* Keep one manager per window, including while a native file drag outlives a panel. */}
+      <DndProvider backend={HTML5Backend} context={window}>
+        <App />
+      </DndProvider>
     </AppConstantsProvider>
   </StrictMode>
 );

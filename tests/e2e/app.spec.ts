@@ -602,17 +602,46 @@ test('confirms before discarding unsaved changes on open, drop, and close', asyn
   // A supported drop: the hint shows while the drag hovers the workspace;
   // dropping asks, naming both files; confirming loads the new file with a
   // clean slate (the staged job is discarded — its status-bar count gone).
+  await window.getByRole('button', { name: 'Video + Streams' }).click();
   const dataTransfer = await createFileDataTransfer(
     preview,
     assetPath('sample-h264.mp4')
   );
+  const dragErrors: string[] = [];
+  window.on('pageerror', (error) => dragErrors.push(error.message));
   await preview.dispatchEvent('dragenter', { dataTransfer });
   await expect(window.getByText('Drop to open')).toBeVisible();
   await expect(
     window.getByText('Subtitle and audio files are added as streams')
   ).toBeVisible();
+  const outline = window
+    .locator('.border-dashed')
+    .filter({ hasText: 'Drop to open' });
+  const previewPanel = preview.locator('xpath=ancestor::section[1]');
+  const streamsPanel = window
+    .getByRole('heading', { name: 'Streams' })
+    .locator('xpath=ancestor::section[1]');
+  const left = (await previewPanel.boundingBox())!;
+  const right = (await streamsPanel.boundingBox())!;
+  expect(await outline.boundingBox()).toEqual({
+    x: left.x,
+    y: left.y,
+    width: right.x + right.width - left.x,
+    height: left.height,
+  });
+  // Remounting the stream rows while a native drag is active must reuse the backend.
+  const streamsToggle = window
+    .getByRole('group', { name: 'Workspace panels' })
+    .getByRole('button', { name: 'Streams' });
+  await expect(streamsToggle).toHaveAttribute('aria-pressed', 'true');
+  await streamsToggle.dispatchEvent('click');
+  await expect(streamsToggle).toHaveAttribute('aria-pressed', 'false');
+  await streamsToggle.dispatchEvent('click');
+  await expect(streamsToggle).toHaveAttribute('aria-pressed', 'true');
   await preview.dispatchEvent('dragleave', { dataTransfer });
   await expect(window.getByText('Drop to open')).toHaveCount(0);
+  await expect(staged).toBeVisible();
+  expect(dragErrors).toEqual([]);
   await dropAsset(preview, 'sample-h264.mp4');
   await expect(dialog).toContainText('sample.mkv');
   await expect(dialog).toContainText('sample-h264.mp4');

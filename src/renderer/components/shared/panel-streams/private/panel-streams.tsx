@@ -1,7 +1,5 @@
 import { useState } from 'react';
 import type { FC } from 'react';
-import { DndProvider } from 'react-dnd';
-import { HTML5Backend } from 'react-dnd-html5-backend';
 
 import { StreamListItem } from '@renderer/components/shared/stream-list-item';
 import type {
@@ -334,87 +332,85 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
             No streams match the current filter.
           </p>
         ) : (
-          <DndProvider backend={HTML5Backend}>
-            {/* CSS order previews the move while the native drag source keeps its DOM position. */}
-            <StreamDropList
-              onDragToSlot={(from, slot, commit) => {
-                const to = visible[slot]?.stream.index;
+          // CSS order previews the move while the native drag source keeps its DOM position.
+          <StreamDropList
+            onDragToSlot={(from, slot, commit) => {
+              const to = visible[slot]?.stream.index;
+              if (
+                to === undefined ||
+                moveStreamRows(visible, selectedIndices, from, to) === visible
+              ) {
+                setDrag(undefined);
+              } else if (commit) {
+                onReorderStreams?.(from, to);
+              } else {
+                setDrag((current) =>
+                  current?.from === from && current.to === to
+                    ? current
+                    : { from, to }
+                );
+              }
+            }}
+          >
+            {visible.map(
+              ({ stream, staged, extractBlocked, duplicateOf }, index) => {
+                const position = positions.get(stream.index) ?? index;
+                const row: StreamListItemProps = {
+                  stream,
+                  staged,
+                  selected: selectedIndices.includes(stream.index),
+                  secondaryTrack: stream.index === secondarySubtitleIndex,
+                  onSelect: (event) =>
+                    onSelectStream?.(stream.index, event.ctrlKey),
+                  onEdit: onEditStream
+                    ? () => onEditStream(stream.index)
+                    : undefined,
+                  onExtract: onExtractStream
+                    ? (start) => onExtractStream(stream.index, start)
+                    : undefined,
+                  extractBlocked,
+                  duplicateOf,
+                  onRemove: onRemoveStream
+                    ? () => onRemoveStream(stream.index)
+                    : undefined,
+                };
                 if (
-                  to === undefined ||
-                  moveStreamRows(visible, selectedIndices, from, to) === visible
+                  onReorderStreams &&
+                  !staged &&
+                  !stream.readonly &&
+                  stream.type !== 'attachment'
                 ) {
-                  setDrag(undefined);
-                } else if (commit) {
-                  onReorderStreams?.(from, to);
-                } else {
-                  setDrag((current) =>
-                    current?.from === from && current.to === to
-                      ? current
-                      : { from, to }
+                  const peers = visible.filter(
+                    (item) =>
+                      !item.staged &&
+                      !item.stream.readonly &&
+                      item.stream.type === stream.type
                   );
-                }
-              }}
-            >
-              {visible.map(
-                ({ stream, staged, extractBlocked, duplicateOf }, index) => {
-                  const position = positions.get(stream.index) ?? index;
-                  const row: StreamListItemProps = {
-                    stream,
-                    staged,
-                    selected: selectedIndices.includes(stream.index),
-                    secondaryTrack: stream.index === secondarySubtitleIndex,
-                    onSelect: (event) =>
-                      onSelectStream?.(stream.index, event.ctrlKey),
-                    onEdit: onEditStream
-                      ? () => onEditStream(stream.index)
-                      : undefined,
-                    onExtract: onExtractStream
-                      ? (start) => onExtractStream(stream.index, start)
-                      : undefined,
-                    extractBlocked,
-                    duplicateOf,
-                    onRemove: onRemoveStream
-                      ? () => onRemoveStream(stream.index)
-                      : undefined,
-                  };
-                  if (
-                    onReorderStreams &&
-                    !staged &&
-                    !stream.readonly &&
-                    stream.type !== 'attachment'
-                  ) {
-                    const peers = visible.filter(
-                      (item) =>
-                        !item.staged &&
-                        !item.stream.readonly &&
-                        item.stream.type === stream.type
+                  if (peers.length > 1) {
+                    const peerPosition = peers.findIndex(
+                      (item) => item.stream.index === stream.index
                     );
-                    if (peers.length > 1) {
-                      const peerPosition = peers.findIndex(
-                        (item) => item.stream.index === stream.index
-                      );
-                      return (
-                        <SortableStreamRow
-                          key={stream.index}
-                          {...row}
-                          position={position}
-                          onDragEnd={() => setDrag(undefined)}
-                          onReorder={onReorderStreams}
-                          previous={peers[peerPosition - 1]?.stream.index}
-                          next={peers[peerPosition + 1]?.stream.index}
-                        />
-                      );
-                    }
+                    return (
+                      <SortableStreamRow
+                        key={stream.index}
+                        {...row}
+                        position={position}
+                        onDragEnd={() => setDrag(undefined)}
+                        onReorder={onReorderStreams}
+                        previous={peers[peerPosition - 1]?.stream.index}
+                        next={peers[peerPosition + 1]?.stream.index}
+                      />
+                    );
                   }
-                  return (
-                    <div key={stream.index} style={{ order: position }}>
-                      <StreamListItem {...row} />
-                    </div>
-                  );
                 }
-              )}
-            </StreamDropList>
-          </DndProvider>
+                return (
+                  <div key={stream.index} style={{ order: position }}>
+                    <StreamListItem {...row} />
+                  </div>
+                );
+              }
+            )}
+          </StreamDropList>
         )}
       </div>
     </Card>

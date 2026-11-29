@@ -545,7 +545,8 @@ synchronization (global delay, per-line time and duration edits).
      dropped file in BOTH states — consistent with the top bar's
      `Open media…`, which was always available: the loaded state keeps its
      panels rendered, takes the drop over the whole screen, and shows a
-     "Drop to open" overlay while a FILE drag hovers it (only drags carrying
+     "Drop to open" overlay aligned with the grid's outer panel edges below
+     the layout toolbar while a FILE drag hovers it (only drags carrying
      files count; the highlight follows an enter/leave depth counter, since
      every child fires its own pair). One hook gates both states —
      `useFileDrop` (`screens/workspace-screen/private/`), owning the
@@ -2552,6 +2553,11 @@ itself once the extension's service worker registers.
   implemented.
 
 ## UI architecture (renderer)
+
+The renderer root provides one window-scoped React DnD HTML5 manager for
+Streams and Settings reordering. Keep the provider above the screens so a
+native file drag can outlive a panel without creating a second backend.
+Storybook provides the same context through its preview decorator.
 
 Workspace, Jobs, Settings, and Logs use the full available width and share
 the Workspace inset and gap through `screen-body`. Use `Card` for panel
