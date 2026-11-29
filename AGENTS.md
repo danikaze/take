@@ -651,23 +651,16 @@ synchronization (global delay, per-line time and duration edits).
    "bundle via extraResources" idea: binaries are RESOLVED at runtime, never
    shipped in the installers, so the app never distributes ffmpeg — GPL
    conveyance stays with the builder/user, and GPL full-codec builds are fine
-   since we spawn a separate process, never link). **Decisions taken 2026-09
-   and revised 2026-11:** (1) resolved at runtime, never shipped; (2) three
-   sources, all kept — (a) a system install, auto-detected, (b) the
-   app-managed download, the DEFAULT OFFER for end users, (c) a user-picked
-   binary — and the stored setting is a PATH per binary, never a version:
-   main probes `<path> -version` at launch and before each use, that probe
-   IS the validation, and the Settings UI DERIVES the active mode from the
-   path (inside the managed folder → managed; equal to a detection
-   candidate → system; else custom); a rotted path fails its probe and lands
-   in 4.6's degraded flow — it never silently falls back to detection; (3)
-   `ffmpeg` and `ffprobe` are ONE set from day one (the media probe needs
-   ffprobe); (4) the managed installer queries providers live. A Take-verified
-   list is optional and can offer tested builds for recovery alongside live
-   results (see 4.2, revised 2026-11). The resolver core landed in 2026-09.
-   The custom-path picker, managed download, and progress events are implemented.
-   - 4.1 **Three-way source setting** (Settings → Advanced + the first-run
-     dialog): (a) ✅ the system-installed ffmpeg — auto-detected best-effort
+   since we spawn a separate process, never link). Take selects a complete
+   pair from either the system or its own download. System detection and
+   manual path selection only read and probe local binaries. The managed
+   installer queries providers live and changes files only under Take's
+   user-data directory.
+   - 4.1 ✅ **Settings → FFmpeg** shows separately detected system versions,
+     any manually picked system paths, and Take's managed versions. The
+     source dropdown selects the pair the app uses. An incomplete pair is
+     unavailable. **Detect again** refreshes system availability. System
+     installs are auto-detected best-effort
      by `detectSystem` (`src/main/binaries`): the platform's known install
      directories (macOS `/opt/homebrew/bin`, `/usr/local/bin`,
      `/opt/local/bin`; Linux `/usr/bin`, `/usr/local/bin`, `/snap/bin`;
@@ -683,12 +676,11 @@ synchronization (global delay, per-line time and duration edits).
      passes as `ffmpeg`); candidates come back WITH their versions, best
      location first, and a found path is kept as found
      (`/opt/homebrew/bin/ffmpeg`, a symlink — never its Cellar realpath,
-     which changes on every brew upgrade). While no path is configured the
-     first candidate is used (`source: 'detected'`) — owner-confirmed, so
-     development needs zero setup. (b) ✅ the app-managed download is the
-     preferred option in the installer. (c) ✅ **Use existing tools** opens
-     a native file picker for each binary and saves both after they pass
-     validation. Settings → Advanced shows the active paths and source.
+     which changes on every brew upgrade). Auto-detection prefers a pair
+     from the same directory when available. **Use existing tools** opens
+     a native file picker for each binary and saves both after validation
+     as an explicit system selection. **Use detected system tools** removes
+     that override when a complete detected pair is available.
    - 4.2 ✅ **Managed download** goes to `app.getPath('userData')/bin/…`,
      alongside `settings.json`, under a platform and architecture subfolder.
      `FfmpegInstallDialog` is a floating modal with a horizontal indicator
@@ -722,39 +714,29 @@ synchronization (global delay, per-line time and duration edits).
         all archive sizes are known, and show indeterminate progress otherwise.
         Main logs archive download starts, final byte counts or failures,
         checksum verification, extraction, executable validation, and
-        activation or cancellation.
+        registration or cancellation.
         Keep verification, extraction, and installation in this step.
         Verify each archive against the expected SHA-256 from the provider's
         release metadata, or Take's recorded hash for a Take-verified build,
         before extraction. Set execute permissions on macOS and Linux. Stage
-        and probe both executables from the same build, then activate them
-        by saving both absolute paths together. Handle cancellation and offline
-        failures without changing the active paths.
+        and probe both executables from the same build, then save the
+        managed paths together. **Install and use** in setup selects the
+        managed pair after successful validation. **Install…** or **Check
+        for updates…** in Settings preserves the source choice. Cancellation
+        and installation errors preserve the prior configuration.
      4. **Result.** Keep the dialog open on success until the user clicks
         **Done**. On failure, show the error and offer **Retry** for the same
         build or **Back** to version selection.
         If a failure suggests an incompatibility with the managed build, offer
         a Take-verified build when available, or an earlier stable release
         listed by the provider. The user chooses whether to switch.
-   - 4.3 ✅ **The stored setting is ONLY a path per binary — never a version.**
-     Main derives version/license by PROBING the configured binary
-     (`spawn <path> -version`, args array, never a shell string) and that
-     probe IS the validation: it proves the path exists, executes, and is
-     actually ffmpeg (also for user-picked files). Re-probed at every launch
-     and before each job — paths rot (deleted file, brew upgrade). No
-     configured path (or a failed probe) → version `undefined`.
-     LANDED as `ffmpegPath`/`ffprobePath` (`AppSettings`, `''` = unset), the
-     first MAIN-OWNED keys (`MAIN_OWNED_SETTING_KEYS`, `@shared/api`): only
-     `ffmpeg.setPaths` writes them, after probing — `settings.set` rejects
-     them at runtime AND its type excludes them, and the renderer's
-     `useSetting`/`readSetting`/`writeSetting` are typed over
-     `RendererSettingKey`, so a `useSetting('ffmpegPath')` fails to compile
-     (the renderer's view of the binaries is `ffmpeg.getStatus()`, never the
-     cached path). The probe is layer A's `probeBinaryVersion`; the resolver
-     (`createBinaryResolver`, `src/main/binaries`) re-probes on every
-     `resolve()`. Main reads the keys directly through its own
-     `src/main/settings` module (the store split out of `api/settings.ts`,
-     as 5.1 B asked).
+   - 4.3 ✅ **FFmpeg configuration.** Main owns `ffmpegConfiguration` in
+     `AppSettings`. It stores the source choice, both managed paths,
+     any explicit system paths, and the identity of the last usable
+     selected system pair (paths and probed versions). The old
+     `ffmpegPath`/`ffprobePath` fields are migration inputs. Main probes
+     binaries with `-version` and keeps the active pair and both
+     installation statuses in its resolver snapshot.
    - 4.4 **Scope: ONE set from day one** (REVISED 2026-09 from "`ffmpeg`
      first" — decision (3) above: `BINARY_NAMES = ['ffmpeg', 'ffprobe']`,
      and every type, setting, status entry and detection result is per
@@ -764,7 +746,10 @@ synchronization (global delay, per-line time and duration edits).
      `src/main/api/ffmpeg.ts`): `getStatus()` — the per-binary snapshot
      `{ source: 'configured' | 'detected' | 'none', path?, version?, error? }`
      (`FfmpegStatus`), awaiting the launch resolution so it is never a
-     placeholder; `detectSystem()` — re-detects AND re-resolves (so "Detect
+     placeholder; `getResolution()` — the active pair, source preference,
+     managed pair, configured system pair, detected system pair, and the
+     startup notice flag; `selectSource()` — validates the chosen pair
+     before saving the preference; `detectSystem()` — re-detects and re-resolves (so "Detect
      again" is the one refresh action), returning the candidates;
      `setPaths(paths)` — probe-validated with a RESULT UNION
      (`SetPathsResult`, 5.6's rule): every non-empty path is probed first
@@ -779,7 +764,7 @@ synchronization (global delay, per-line time and duration edits).
      (owner decision 2026-09): the About screen's build block lists what
      THIS build ships, a runtime-resolved, user-changeable binary isn't
      that, and a fetch-once `getInfo` field would have gone stale the moment
-     the user configured a path; Settings → Advanced is the binaries' one
+     the user configured a path; Settings → FFmpeg is the binaries' one
      home, and `AppInfo` keeps only `isPackaged`.
      The installer adds `listBuilds`, `installBuild`, `cancelInstall`,
      and `chooseExisting`. Main retains the download metadata and the
@@ -787,30 +772,18 @@ synchronization (global delay, per-line time and duration edits).
      snapshot of the phase and aggregate byte counts. The run card offers
      to choose an earlier release for likely managed-build incompatibilities.
      A Take-curated list remains optional and has no entries yet.
-   - 4.6 ⏳ **First-run / degraded flow** — FIRST SLICE ✅ (the status-bar
-     warning + the Advanced section): `state/ffmpeg.ts` mirrors the
-     snapshot (the push shape: `loadFfmpegStatus()` subscribes, then
-     hydrates; started from `main.tsx` but deliberately NOT awaited by the
-     render gate — its first answer waits for main's launch resolution,
-     and a slow login shell must not delay the first paint; the atom is
-     `undefined` until then, so no false warning flashes). While any binary
-     lacks a version the status bar swaps the jobs summary for a clickable
-     `ffmpeg not available · set up` warning (`formatFfmpegWarning`,
-     `@shared/utils/format`; `AppStatusBar`'s `warning`/`onWarningClick`
-     props). The Advanced section shows each binary's version, source tag
-     and path, or its probe error, plus a "Detect again" row. SECOND SLICE ✅ (with 5.6's
-     probe, 2026-09-25): the Streams panel's skeleton — with no ffprobe,
-     `media.probe` answers `binary-unavailable` and the panel renders its
-     header with "`ffprobe` is not available…" and a "Set up ffmpeg" button
-     opening Settings → Advanced (`PanelStreams`' `probeError`/
-     `onSetUpFfmpeg`; e2e-covered on ANY machine by seeding the user-data
-     dir with bogus binary paths, `createUserDataDir(seed)`). The
-     Subtitles/Timeline skeletons follow with the cue reads. THIRD SLICE ✅
-     (managed setup): the dialog opens once per launch
-     after detection if either tool is unavailable, and the Welcome warning
-     and bottom status-bar warning reopen that same modal over the current
-     screen. It is dismissible into degraded mode. Settings → Advanced
-     also opens the dialog to install or switch builds.
+   - 4.6 ✅ **Startup and setup.** Take waits for FFmpeg resolution before
+     attempting to resume media. A system pair that changed since last
+     use is logged at info level and brings up Welcome with the new
+     versions, preserving the file to resume and remembering the newly
+     detected pair for the next launch. When a previously working manual
+     system pair is missing and a detected pair exists, Take uses the
+     detected system pair and follows the same startup flow. An
+     unavailable selected pair opens Welcome and the setup dialog.
+     Media work requires a complete selected pair. Setup offers available
+     pairs independently of the live download catalog. Welcome and the
+     status-bar warning can reopen setup, and Streams links to
+     Settings → FFmpeg if tools become unavailable with a file open.
    - 4.7 ✅ **Prerequisite already landed (3.17): settings live on disk** in
      main's `electron-store` file, so the configured ffmpeg path becomes just
      another `AppSettings` key that main reads directly — no renderer round

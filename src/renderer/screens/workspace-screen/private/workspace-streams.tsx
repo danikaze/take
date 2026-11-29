@@ -9,7 +9,7 @@ import { useStreamsPanel } from '@renderer/state/workspace';
  * The Streams panel, wired: `PanelStreams` fed by the workspace's stream
  * rows (pristine streams + staged marks derived from the active jobs), the
  * probe's state (loading while ffprobe runs, the failure copy when it
- * couldn't — with "Set up ffmpeg" leading to Settings → Advanced when no
+ * couldn't — with "Set up ffmpeg" leading to Settings → FFmpeg when no
  * ffprobe resolves, roadmap 4.6) and the staging actions. `onEditStream`
  * is deliberately not wired: metadata editing arrives with its action
  * (roadmap step 6). The Add picker is available when the probe can supply
@@ -35,9 +35,7 @@ export const WorkspaceStreams: FC = () => {
       probeError={
         panel.probe.status === 'failed' ? panel.probe.error.kind : undefined
       }
-      onSetUpFfmpeg={() =>
-        navigate({ screen: 'settings', section: 'advanced' })
-      }
+      onSetUpFfmpeg={() => navigate({ screen: 'settings', section: 'ffmpeg' })}
       filter={panel.filter}
       selectedIndices={panel.selectedIndices}
       secondarySubtitleIndex={panel.secondarySubtitleIndex}

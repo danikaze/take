@@ -1,16 +1,4 @@
-/**
- * Contract of the `ffmpeg` API namespace: the renderer's window onto main's
- * binary RESOLUTION (roadmap step 4) — which `ffmpeg`/`ffprobe` the app will
- * spawn, where they came from, and whether they answered a version probe.
- * Nothing here runs media operations; those are the `media` queries and the
- * `jobs` (roadmap 5). Implementations live in `src/main/api/ffmpeg.ts` over
- * the resolver in `src/main/binaries`.
- *
- * The stored setting is a PATH per binary, never a version (roadmap 4.3):
- * main probes `<path> -version` at launch and on demand, and that probe IS
- * the validation. An empty path means "auto": the first system install
- * detection finds is used.
- */
+/** FFmpeg installation, source selection, and runtime resolution. */
 import { isOneOf } from '@shared/utils/one-of';
 
 import type {
@@ -37,9 +25,8 @@ export type BinaryName = (typeof BINARY_NAMES)[number];
 export const isBinaryName = isOneOf(BINARY_NAMES);
 
 /**
- * The configured path of each binary — the `ffmpegPath`/`ffprobePath`
- * settings as one object. `''` = unset (auto-detect); anything else must be
- * an absolute path.
+ * The configured path of each binary. A non-empty path is absolute.
+ * An empty system path uses auto-detection.
  */
 export type BinaryPaths = Record<BinaryName, string>;
 
@@ -107,11 +94,8 @@ export type BinaryStatus = {
 };
 
 /**
- * The full resolution snapshot, one entry per binary — the renderer's ONLY
- * view of the binaries (Settings → Advanced shows it; the About screen
- * deliberately lists no ffmpeg row). The app is usable only while
- * {@link isFfmpegReady} — otherwise the shell shows the degraded flow
- * (roadmap 4.6).
+ * Status of one pair of binaries. The app runs media commands when the
+ * active pair passes {@link isFfmpegReady}.
  */
 export type FfmpegStatus = Record<BinaryName, BinaryStatus>;
 
@@ -145,10 +129,42 @@ export type DetectedBinary = {
   version: string;
 };
 
+export const FFMPEG_SOURCES = ['managed', 'system'] as const;
+export type FfmpegSource = (typeof FFMPEG_SOURCES)[number];
+export const isFfmpegSource = isOneOf(FFMPEG_SOURCES);
+
+export type FfmpegConfiguration = {
+  source: FfmpegSource;
+  managedPaths: BinaryPaths;
+  systemPaths: BinaryPaths;
+  lastSystemPair: string;
+};
+
+export function isFfmpegConfiguration(
+  value: unknown
+): value is FfmpegConfiguration {
+  if (typeof value !== 'object' || value === null) return false;
+  const config = value as Partial<FfmpegConfiguration>;
+  return (
+    isFfmpegSource(config.source) &&
+    isBinaryPaths(config.managedPaths) &&
+    isBinaryPaths(config.systemPaths) &&
+    typeof config.lastSystemPair === 'string'
+  );
+}
+
+export type FfmpegResolution = {
+  source: FfmpegSource;
+  active: FfmpegStatus;
+  managed: FfmpegStatus;
+  system: FfmpegStatus;
+  detected: FfmpegStatus;
+  systemChangedOnStartup: boolean;
+};
+
 /**
  * What `ffmpeg.detectSystem` found: per binary, every candidate that
- * answered the probe, best location first — the first is what resolution
- * uses while no path is configured.
+ * answered the probe, best location first.
  */
 export type SystemDetection = Record<BinaryName, readonly DetectedBinary[]>;
 
@@ -178,6 +194,8 @@ export type FfmpegApiNamespace = {
    * re-resolution in flight), so the answer is never a placeholder.
    */
   getStatus(): Promise<FfmpegStatus>;
+  getResolution(): Promise<FfmpegResolution>;
+  selectSource(source: FfmpegSource, useDetection?: boolean): Promise<boolean>;
   /**
    * Looks for system installs again (known locations, then a login-shell
    * lookup — roadmap 4.1 a) and RE-RESOLVES: configured paths are
@@ -185,19 +203,13 @@ export type FfmpegApiNamespace = {
    * snapshot arrives as `ffmpeg.statusChanged`; the candidates are returned.
    */
   detectSystem(): Promise<SystemDetection>;
-  /**
-   * Configures the binary paths — `''` returns a binary to auto-detection.
-   * Every non-empty path is probed FIRST: a path that is missing, not
-   * executable, not ffmpeg/ffprobe, or the other binary of the pair is
-   * reported in the result and nothing is stored. When every path passes,
-   * both settings are written and the snapshot re-resolved. A non-absolute
-   * path, or anything that isn't a {@link BinaryPaths}, is a contract
-   * violation and throws. This is the ONLY way the path settings change:
-   * `settings.set` rejects them (see `MAIN_OWNED_SETTING_KEYS`).
-   */
+  /** Probe and select an external pair. Empty paths revert to system detection. */
   setPaths(paths: BinaryPaths): Promise<SetPathsResult>;
   listBuilds(): Promise<FfmpegBuildCatalog>;
-  installBuild(id: string): Promise<FfmpegInstallResult>;
+  installBuild(
+    id: string,
+    useInstalled?: boolean
+  ): Promise<FfmpegInstallResult>;
   cancelInstall(): Promise<void>;
   chooseExisting(): Promise<SetPathsResult | undefined>;
 };
@@ -209,6 +221,8 @@ export type FfmpegApiNamespace = {
  */
 export const FFMPEG_METHOD_NAMES = [
   'getStatus',
+  'getResolution',
+  'selectSource',
   'detectSystem',
   'setPaths',
   'listBuilds',
@@ -223,7 +237,7 @@ export const FFMPEG_METHOD_NAMES = [
  */
 export type FfmpegApiEvents = {
   /** The resolution changed — at launch, after `detectSystem`/`setPaths`. */
-  'ffmpeg.statusChanged': FfmpegStatus;
+  'ffmpeg.statusChanged': FfmpegResolution;
   'ffmpeg.installProgress': FfmpegInstallProgress;
 };
 

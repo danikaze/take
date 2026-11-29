@@ -19,6 +19,9 @@ import {
 import type { Seconds } from '@shared/types';
 import { isOneOf } from '@shared/utils/one-of';
 
+import { isFfmpegConfiguration } from './ffmpeg';
+import type { FfmpegConfiguration } from './ffmpeg';
+
 /** The selectable color themes (see {@link ThemeName}). */
 export const THEME_NAMES = ['light', 'dark', 'system'] as const;
 
@@ -193,17 +196,11 @@ export type AppSettings = {
    * whatever this says (roadmap 7).
    */
   fileLogLevel: LogThreshold;
-  /**
-   * Absolute path of the `ffmpeg` binary main spawns; `''` = unset, so the
-   * first system install detection finds is used (roadmap 4.1/4.3). MAIN-
-   * OWNED (see {@link MAIN_OWNED_SETTING_KEYS}): written only by
-   * `ffmpeg.setPaths` after a successful probe — never through
-   * `settings.set` — and read by main directly. The renderer's view of the
-   * resolved binaries is `ffmpeg.getStatus()`, not this value.
-   */
+  /** Legacy executable paths read when migrating to ffmpegConfiguration. */
   ffmpegPath: string;
-  /** Absolute path of the `ffprobe` binary; same rules as {@link AppSettings.ffmpegPath}. */
   ffprobePath: string;
+  /** Main-owned source preference, installation paths, and last used system pair. */
+  ffmpegConfiguration: FfmpegConfiguration | null;
 };
 
 /** A persisted setting's key. */
@@ -233,6 +230,7 @@ export const SETTING_DEFAULTS: AppSettings = {
   fileLogLevel: 'warn',
   ffmpegPath: '',
   ffprobePath: '',
+  ffmpegConfiguration: null,
 };
 
 /** Every setting key, in {@link SETTING_DEFAULTS} order. */
@@ -247,6 +245,7 @@ export const SETTING_KEYS = Object.keys(
 export const MAIN_OWNED_SETTING_KEYS = [
   'ffmpegPath',
   'ffprobePath',
+  'ffmpegConfiguration',
   'recentFilePaths',
   'resumeFilePath',
 ] as const satisfies readonly SettingKey[];
@@ -407,6 +406,8 @@ const SETTING_VALIDATORS: {
   fileLogLevel: isLogThreshold,
   ffmpegPath: isString,
   ffprobePath: isString,
+  ffmpegConfiguration: (value): value is AppSettings['ffmpegConfiguration'] =>
+    value === null || isFfmpegConfiguration(value),
 };
 
 /**

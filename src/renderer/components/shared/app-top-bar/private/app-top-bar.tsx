@@ -23,6 +23,7 @@ export type AppTopBarProps = {
   file?: FileDescriptor;
   /** Called when the "Open media…" button is clicked. */
   onOpenMedia: () => void;
+  openMediaDisabled?: boolean;
   /** Called when the file chip's close button is clicked. */
   onCloseFile?: () => void;
 };
@@ -39,6 +40,7 @@ export const AppTopBar: FC<AppTopBarProps> = ({
   title,
   file,
   onOpenMedia,
+  openMediaDisabled,
   onCloseFile,
 }) => {
   return (
@@ -68,7 +70,7 @@ export const AppTopBar: FC<AppTopBarProps> = ({
         </span>
       )}
       <span className="grow" />
-      <Button size="sm" onClick={onOpenMedia}>
+      <Button size="sm" disabled={openMediaDisabled} onClick={onOpenMedia}>
         <OpenMediaIcon size={13} />
         Open media…
       </Button>

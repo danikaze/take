@@ -26,12 +26,10 @@ export const InstallStep: FC<{ children: ReactNode; actions?: ReactNode }> = ({
   </>
 );
 
-export const FetchingBuilds: FC<{ onChooseExisting: () => void }> = ({
-  onChooseExisting,
+export const FetchingBuilds: FC<{ existingActions?: ReactNode }> = ({
+  existingActions,
 }) => (
-  <InstallStep
-    actions={<Button onClick={onChooseExisting}>Use existing tools</Button>}
-  >
+  <InstallStep actions={existingActions}>
     <div role="status" className="flex items-center gap-2">
       <Spinner size={16} /> Retrieving latest versions
     </div>
@@ -43,7 +41,8 @@ type SelectionProps = {
   selected?: string;
   currentVersion?: string;
   onInstall: (build: FfmpegBuild) => void;
-  onChooseExisting: () => void;
+  existingActions?: ReactNode;
+  installAndUse: boolean;
   onRefresh: () => void;
 };
 
@@ -74,7 +73,8 @@ export const ChooseBuild: FC<SelectionProps> = ({
   selected,
   currentVersion,
   onInstall,
-  onChooseExisting,
+  existingActions,
+  installAndUse,
   onRefresh,
 }) => {
   const [id, setId] = useState(selected);
@@ -105,7 +105,7 @@ export const ChooseBuild: FC<SelectionProps> = ({
     <InstallStep
       actions={
         <>
-          <Button onClick={onChooseExisting}>Use existing tools</Button>
+          {existingActions}
           <Button onClick={onRefresh}>Refresh</Button>
           <Button
             variant="primary"
@@ -116,7 +116,7 @@ export const ChooseBuild: FC<SelectionProps> = ({
               }
             }}
           >
-            {action}
+            {installAndUse ? 'Install and use' : action}
           </Button>
         </>
       }
@@ -129,8 +129,7 @@ export const ChooseBuild: FC<SelectionProps> = ({
           </p>
           {buildsByGroup.newer.length === 0 && (
             <p className="text-xs text-ink-soft">
-              You can keep using the installed version without downloading
-              anything.
+              You can keep the installed version without downloading anything.
             </p>
           )}
         </div>
@@ -248,14 +247,16 @@ export const InstallProgress: FC<{
 export const InstallResult: FC<{
   build?: FfmpegBuild;
   error?: string;
+  existingActions?: ReactNode;
   onRetry: (build: FfmpegBuild) => void;
   onBack: () => void;
   onClose: () => void;
-}> = ({ build, error, onRetry, onBack, onClose }) => (
+}> = ({ build, error, existingActions, onRetry, onBack, onClose }) => (
   <InstallStep
     actions={
       error ? (
         <>
+          {existingActions}
           <Button onClick={onBack}>Back</Button>
           {build && (
             <Button variant="primary" onClick={() => onRetry(build)}>

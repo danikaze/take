@@ -7,6 +7,7 @@ import { AppTopBar } from '@renderer/components/shared/app-top-bar';
 import { DiscardChangesDialog } from '@renderer/components/shared/discard-changes-dialog';
 import { FfmpegInstallDialog } from '@renderer/components/shared/ffmpeg-install-dialog';
 import { OpenMediaErrorDialog } from '@renderer/components/shared/open-media-error-dialog';
+import { Button } from '@renderer/components/ui/button';
 import { AboutScreen } from '@renderer/screens/about-screen';
 import { JobsScreen } from '@renderer/screens/jobs-screen';
 import { LogsScreen } from '@renderer/screens/logs-screen';
@@ -14,7 +15,11 @@ import { SettingsScreen } from '@renderer/screens/settings-screen';
 import { WelcomeScreen } from '@renderer/screens/welcome-screen';
 import { WorkspaceScreen } from '@renderer/screens/workspace-screen';
 import { useAppConstants } from '@renderer/shared/app-constants';
-import { useFfmpegAvailability, useFfmpegStatus } from '@renderer/state/ffmpeg';
+import {
+  useFfmpegAvailability,
+  useFfmpegResolution,
+  useFfmpegStatus,
+} from '@renderer/state/ffmpeg';
 import {
   backToFfmpegSelection,
   cancelInstall,
@@ -24,6 +29,8 @@ import {
   openFfmpegInstaller,
   refreshFfmpegBuilds,
   useFfmpegInstallStep,
+  useInstallAndUse,
+  selectInstalledFfmpeg,
 } from '@renderer/state/ffmpeg-install';
 import { useJobsSummary } from '@renderer/state/jobs';
 import { useNavigation } from '@renderer/state/navigation';
@@ -35,7 +42,7 @@ import {
   useMediaOpenFailure,
   usePendingMediaRequest,
 } from '@renderer/state/workspace';
-import type { FfmpegStatus } from '@shared/api';
+import { BINARY_NAMES, isFfmpegReady } from '@shared/api';
 import { fileBaseName } from '@shared/utils/file-path';
 import { formatFfmpegWarning, formatJobsStatus } from '@shared/utils/format';
 
@@ -113,6 +120,7 @@ const App: FC = () => {
         title={productName}
         file={media?.file}
         onOpenMedia={() => void pickAndOpenMedia()}
+        openMediaDisabled={ffmpegAvailability !== 'ready'}
         onCloseFile={closeFile}
       />
       <div className="flex min-h-0 grow">
@@ -141,7 +149,7 @@ const App: FC = () => {
         warning={ffmpegWarning}
         onWarningClick={openFfmpegInstaller}
       />
-      <AppFfmpegInstaller status={ffmpegStatus} />
+      <AppFfmpegInstaller />
       {pendingRequest.request && media && (
         <DiscardChangesDialog
           open
@@ -170,14 +178,42 @@ const App: FC = () => {
   );
 };
 
-const AppFfmpegInstaller: FC<{ status?: FfmpegStatus }> = ({ status }) => {
+const AppFfmpegInstaller: FC = () => {
+  const resolution = useFfmpegResolution();
   const ffmpegInstallStep = useFfmpegInstallStep();
+  const installAndUse = useInstallAndUse();
+  const managed = resolution?.managed;
   const currentVersion =
-    status?.ffmpeg.managed &&
-    status.ffprobe.managed &&
-    status.ffmpeg.version === status.ffprobe.version
-      ? status.ffmpeg.version
+    managed?.ffmpeg.version === managed?.ffprobe.version
+      ? managed?.ffmpeg.version
       : undefined;
+  const hasOverride =
+    resolution &&
+    BINARY_NAMES.some(
+      (name) => resolution.system[name].source === 'configured'
+    );
+  const existingActions = installAndUse && (
+    <>
+      {resolution && isFfmpegReady(resolution.system) && (
+        <Button onClick={() => void selectInstalledFfmpeg('system')}>
+          Use system tools
+        </Button>
+      )}
+      {hasOverride && isFfmpegReady(resolution.detected) && (
+        <Button onClick={() => void selectInstalledFfmpeg('detected')}>
+          Use detected system tools
+        </Button>
+      )}
+      {managed && isFfmpegReady(managed) && (
+        <Button onClick={() => void selectInstalledFfmpeg('managed')}>
+          Use Take’s tools
+        </Button>
+      )}
+      <Button onClick={() => void chooseExistingFfmpeg()}>
+        Use existing tools
+      </Button>
+    </>
+  );
   return (
     <FfmpegInstallDialog
       state={ffmpegInstallStep}
@@ -187,7 +223,8 @@ const AppFfmpegInstaller: FC<{ status?: FfmpegStatus }> = ({ status }) => {
       onCancel={() => void cancelInstall()}
       onBack={backToFfmpegSelection}
       onRefresh={refreshFfmpegBuilds}
-      onChooseExisting={() => void chooseExistingFfmpeg()}
+      existingActions={existingActions}
+      installAndUse={installAndUse}
     />
   );
 };

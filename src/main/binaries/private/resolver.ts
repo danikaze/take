@@ -1,15 +1,17 @@
-import { isAbsolute, relative, sep } from 'node:path';
+import { dirname, isAbsolute, relative, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { probeBinaryVersion } from '@main/ffmpeg';
 import type { BinaryVersionResult } from '@main/ffmpeg';
 import { log } from '@main/logs';
-import { BINARY_NAMES } from '@shared/api';
+import { BINARY_NAMES, isFfmpegReady } from '@shared/api';
 import type {
-  BinaryError,
   BinaryName,
   BinaryPaths,
   BinaryStatus,
-  FfmpegStatus,
+  FfmpegConfiguration,
+  FfmpegResolution,
+  FfmpegSource,
   SetPathsResult,
   SystemDetection,
 } from '@shared/api';
@@ -18,261 +20,312 @@ import type { Unsubscribe } from '@shared/utils/emitter';
 
 import { detectSystem } from './detect-system';
 
-/** The resolver's events (see {@link BinaryResolver.on}). */
-export type BinaryResolverEvents = {
-  /** The snapshot changed — the payload is the FULL new {@link FfmpegStatus}. */
-  changed: FfmpegStatus;
-};
+export type BinaryResolverEvents = { changed: FfmpegResolution };
 
-/** Options of {@link createBinaryResolver}. */
 export type BinaryResolverOptions = {
-  /** Reads the configured paths (the `ffmpegPath`/`ffprobePath` settings). */
-  readPaths: () => BinaryPaths;
-  /** Persists the configured paths — called ONLY after every path probed fine. */
-  writePaths: (paths: BinaryPaths) => void;
-  /** Take's per-platform download directory, when supplied by main. */
-  managedDirectory?: string;
-  /** The probe. Defaults to layer A's; injectable for tests. */
-  probe?: (
-    path: string,
-    options: { signal?: AbortSignal }
-  ) => Promise<BinaryVersionResult>;
-  /** System detection. Defaults to the real one; injectable for tests. */
+  readConfiguration: () => FfmpegConfiguration | null;
+  writeConfiguration: (config: FfmpegConfiguration) => void;
+  readLegacyPaths: () => BinaryPaths;
+  managedDirectory: string;
+  probe?: (path: string) => Promise<BinaryVersionResult>;
   detect?: () => Promise<SystemDetection>;
 };
 
-/**
- * Main's knowledge of WHICH `ffmpeg`/`ffprobe` to spawn (roadmap step 4):
- * the configured path when one is stored, else the first system install
- * detection finds, each probed for its version — and re-probed on every
- * resolution, because paths rot (a deleted file, a brew upgrade). A
- * configured path that fails stays configured and reports its error; it
- * never silently falls back to detection, so the user sees what broke.
- */
 export type BinaryResolver = {
-  /**
-   * The current snapshot — awaiting the launch resolution, or any
-   * resolution in flight, so the answer is never the placeholder.
-   *
-   * @returns The resolved {@link FfmpegStatus}.
-   */
-  current(): Promise<FfmpegStatus>;
-  /**
-   * Resolves again from the stored paths: re-probes configured binaries,
-   * re-detects for unconfigured ones. Emits `changed` when the snapshot
-   * differs. Called while a resolution is in flight, it runs AFTER it —
-   * so a call made right after a settings write always sees the write.
-   *
-   * @returns The new snapshot.
-   */
-  resolve(): Promise<FfmpegStatus>;
-  /**
-   * Runs system detection, then resolves with what it found (one detection
-   * pass, not two).
-   *
-   * @returns The candidates detection found.
-   */
+  current(): Promise<FfmpegResolution['active']>;
+  resolution(): Promise<FfmpegResolution>;
+  resolve(): Promise<FfmpegResolution>;
   detect(): Promise<SystemDetection>;
-  /**
-   * Configures the paths — see `ffmpeg.setPaths` in the contract: probes
-   * first, writes only when every non-empty path passed, then resolves.
-   * A non-empty path that isn't absolute throws (contract violation).
-   *
-   * @param paths - The new paths (`''` = auto-detect).
-   * @returns The new snapshot, or the failure of each rejected path.
-   */
   setPaths(paths: BinaryPaths): Promise<SetPathsResult>;
-  /**
-   * Listens for {@link BinaryResolverEvents}.
-   *
-   * @typeParam K - The event name.
-   * @param name - The event.
-   * @param listener - Called with each payload.
-   * @returns A function that stops listening.
-   */
+  registerManaged(
+    paths: BinaryPaths,
+    useInstalled: boolean
+  ): Promise<SetPathsResult>;
+  selectSource(source: FfmpegSource, useDetection?: boolean): Promise<boolean>;
   on<K extends keyof BinaryResolverEvents>(
     name: K,
     listener: (payload: BinaryResolverEvents[K]) => void
   ): Unsubscribe;
 };
 
-/** The snapshot before anything resolved: nothing known about either binary. */
-const UNRESOLVED: FfmpegStatus = {
-  ffmpeg: { source: 'none' },
-  ffprobe: { source: 'none' },
-};
+const EMPTY_PATHS: BinaryPaths = { ffmpeg: '', ffprobe: '' };
+const NO_BINARY: BinaryStatus = { source: 'none' };
 
-/** Whether two snapshots say the same thing (so `changed` fires only on real change). */
-function sameStatus(a: FfmpegStatus, b: FfmpegStatus): boolean {
-  return BINARY_NAMES.every((name) => {
-    const x = a[name];
-    const y = b[name];
-    return (
-      x.source === y.source &&
-      x.managed === y.managed &&
-      x.path === y.path &&
-      x.version === y.version &&
-      x.error?.kind === y.error?.kind &&
-      x.error?.message === y.error?.message
-    );
-  });
-}
-
-/**
- * Probes `path` expecting it to be `name`: the probe's own failure, or
- * `wrong-binary` when the banner names the other one.
- */
-async function probeAs(
-  probe: NonNullable<BinaryResolverOptions['probe']>,
-  name: BinaryName,
-  path: string
-): Promise<{ version: string } | { error: BinaryError }> {
-  const result = await probe(path, {});
-  if (!result.ok) return { error: result.error };
-  if (result.value.name !== name) {
-    return {
-      error: {
-        kind: 'wrong-binary',
-        message: `${path} is ${result.value.name}, not ${name}`,
-      },
-    };
-  }
-  return { version: result.value.version };
-}
-
-/**
- * Creates the {@link BinaryResolver}. One per process, wired by
- * `src/main/api/ffmpeg.ts` to the settings module and the `statusChanged`
- * push event.
- *
- * @param options - The settings accessors and the test seams.
- * @returns A resolver holding the `UNRESOLVED` placeholder until its first `resolve()`.
- * @example
- * ```ts
- * const resolver = createBinaryResolver({
- *   readPaths: () => ({ ffmpeg: readSetting('ffmpegPath'), ffprobe: readSetting('ffprobePath') }),
- *   writePaths: ({ ffmpeg, ffprobe }) => { writeSetting('ffmpegPath', ffmpeg); writeSetting('ffprobePath', ffprobe); },
- * });
- * resolver.on('changed', (status) => emitApiEvent('ffmpeg.statusChanged', status));
- * void resolver.resolve();
- * ```
- */
 export function createBinaryResolver(
   options: BinaryResolverOptions
 ): BinaryResolver {
   const probe = options.probe ?? probeBinaryVersion;
   const detect = options.detect ?? (() => detectSystem());
   const emitter = createEmitter<BinaryResolverEvents>();
+  let snapshot: FfmpegResolution | undefined;
+  let pending: Promise<unknown> | undefined;
+  let detection: SystemDetection | undefined;
 
-  let status = UNRESOLVED;
-  let resolvedOnce = false;
-  let inFlight: Promise<FfmpegStatus> | undefined;
-
-  /** One binary's resolution from its configured path, or from detection. */
-  async function resolveBinary(
-    name: BinaryName,
-    configured: string,
-    detection: SystemDetection | undefined
-  ): Promise<BinaryStatus> {
-    if (configured !== '') {
-      const probed = await probeAs(probe, name, configured);
-      const insideManagedDirectory = options.managedDirectory
-        ? relative(options.managedDirectory, configured)
-        : '';
-      const managed =
-        insideManagedDirectory !== '' &&
-        insideManagedDirectory !== '..' &&
-        !insideManagedDirectory.startsWith(`..${sep}`) &&
-        !isAbsolute(insideManagedDirectory);
-      return {
-        source: 'configured',
-        path: configured,
-        ...(managed ? { managed: true } : {}),
-        ...probed,
-      };
-    }
-    const found = detection?.[name][0];
-    if (!found) return { source: 'none' };
-    return { source: 'detected', path: found.path, version: found.version };
-  }
-
-  /** One full pass: read the paths, detect if anything is unconfigured, probe. */
-  async function pass(detection?: SystemDetection): Promise<FfmpegStatus> {
-    const paths = options.readPaths();
-    const needsDetection = BINARY_NAMES.some((name) => paths[name] === '');
-    const found =
-      detection ??
-      (needsDetection
-        ? await detect().catch((error: unknown) => {
-            log.error('System detection of ffmpeg failed:', error);
-            return undefined;
-          })
-        : undefined);
-    const [ffmpeg, ffprobe] = await Promise.all(
-      BINARY_NAMES.map((name) => resolveBinary(name, paths[name], found))
-    );
-    const next: FfmpegStatus = {
-      ffmpeg: ffmpeg ?? { source: 'none' },
-      ffprobe: ffprobe ?? { source: 'none' },
-    };
-    resolvedOnce = true;
-    if (!sameStatus(status, next)) {
-      status = next;
-      emitter.emit('changed', next);
-    }
-    return status;
-  }
-
-  /** Queues a pass after any in-flight one, so it sees every write made before the call. */
-  function schedule(detection?: SystemDetection): Promise<FfmpegStatus> {
-    const run = (inFlight ?? Promise.resolve()).then(
-      () => pass(detection),
-      () => pass(detection)
-    );
-    inFlight = run;
+  function enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const run = (pending ?? Promise.resolve()).then(operation, operation);
+    pending = run;
     const clear = (): void => {
-      if (inFlight !== run) return;
-      inFlight = undefined;
+      if (pending === run) pending = undefined;
     };
     void run.then(clear, clear);
     return run;
   }
 
-  return {
-    current: () =>
-      inFlight ?? (resolvedOnce ? Promise.resolve(status) : schedule()),
+  function isManaged(path: string): boolean {
+    if (!isAbsolute(path)) return false;
+    const child = relative(options.managedDirectory, path);
+    return (
+      child !== '' &&
+      child !== '..' &&
+      !child.startsWith(`..${sep}`) &&
+      !isAbsolute(child)
+    );
+  }
 
-    resolve: () => schedule(),
+  function readConfiguration(): FfmpegConfiguration {
+    const stored = options.readConfiguration();
+    if (stored) return stored;
+    const legacy = options.readLegacyPaths();
+    const wasManaged = BINARY_NAMES.every((name) => isManaged(legacy[name]));
+    return {
+      source: wasManaged ? 'managed' : 'system',
+      managedPaths: wasManaged ? legacy : EMPTY_PATHS,
+      systemPaths: wasManaged ? EMPTY_PATHS : legacy,
+      lastSystemPair: '',
+    };
+  }
 
-    async detect() {
-      const detection = await detect();
-      await schedule(detection);
-      return detection;
-    },
+  async function probePath(
+    name: BinaryName,
+    path: string,
+    managed = false
+  ): Promise<BinaryStatus> {
+    if (!path) return NO_BINARY;
+    const result = await probe(path);
+    const status: BinaryStatus = {
+      source: 'configured',
+      path,
+      ...(managed ? { managed: true } : {}),
+    };
+    if (!result.ok) return { ...status, error: result.error };
+    if (result.value.name !== name) {
+      return {
+        ...status,
+        error: {
+          kind: 'wrong-binary',
+          message: `${path} is ${result.value.name}, not ${name}`,
+        },
+      };
+    }
+    return { ...status, version: result.value.version };
+  }
 
-    async setPaths(paths) {
-      for (const name of BINARY_NAMES) {
-        const candidate = paths[name];
-        if (candidate !== '' && !isAbsolute(candidate)) {
-          throw new Error(
-            `Invalid ${name} path: ${JSON.stringify(candidate)} is not absolute`
-          );
-        }
-      }
-      const errors: Partial<Record<BinaryName, BinaryError>> = {};
-      await Promise.all(
-        BINARY_NAMES.map(async (name) => {
-          if (paths[name] === '') return;
-          const probed = await probeAs(probe, name, paths[name]);
-          if (!('error' in probed)) return;
-          errors[name] = probed.error;
-        })
+  async function probePair(
+    paths: BinaryPaths,
+    managed = false
+  ): Promise<FfmpegResolution['active']> {
+    const [ffmpeg, ffprobe] = await Promise.all([
+      probePath('ffmpeg', paths.ffmpeg, managed),
+      probePath('ffprobe', paths.ffprobe, managed),
+    ]);
+    return { ffmpeg, ffprobe };
+  }
+
+  async function refreshDetection(): Promise<SystemDetection> {
+    try {
+      const found = await detect();
+      return {
+        ffmpeg: found.ffmpeg.filter(({ path }) => !isManaged(path)),
+        ffprobe: found.ffprobe.filter(({ path }) => !isManaged(path)),
+      };
+    } catch (error) {
+      log.error('System detection of ffmpeg failed:', error);
+      return { ffmpeg: [], ffprobe: [] };
+    }
+  }
+
+  function detectedPair(found: SystemDetection): FfmpegResolution['detected'] {
+    const ffmpeg =
+      found.ffmpeg.find(({ path }) =>
+        found.ffprobe.some(
+          (candidate) => dirname(candidate.path) === dirname(path)
+        )
+      ) ?? found.ffmpeg[0];
+    const ffprobe =
+      found.ffprobe.find(
+        ({ path }) => ffmpeg && dirname(path) === dirname(ffmpeg.path)
+      ) ?? found.ffprobe[0];
+    return {
+      ffmpeg: ffmpeg ? { ...ffmpeg, source: 'detected' } : NO_BINARY,
+      ffprobe: ffprobe ? { ...ffprobe, source: 'detected' } : NO_BINARY,
+    };
+  }
+
+  function publish(next: FfmpegResolution): FfmpegResolution {
+    if (!isDeepStrictEqual(snapshot, next)) {
+      snapshot = next;
+      emitter.emit('changed', next);
+    }
+    return snapshot ?? next;
+  }
+
+  function apply(
+    config: FfmpegConfiguration,
+    managed: FfmpegResolution['managed'],
+    system: FfmpegResolution['system'],
+    detected: FfmpegResolution['detected']
+  ): FfmpegResolution {
+    const lastSystemPair =
+      config.source === 'system' && isFfmpegReady(system)
+        ? JSON.stringify(
+            BINARY_NAMES.map((name) => [
+              system[name].path,
+              system[name].version,
+            ])
+          )
+        : config.lastSystemPair;
+    const systemChangedOnStartup =
+      snapshot?.systemChangedOnStartup ??
+      (config.source === 'system' &&
+        config.lastSystemPair !== '' &&
+        lastSystemPair !== config.lastSystemPair);
+
+    const nextConfig = { ...config, lastSystemPair };
+    if (!isDeepStrictEqual(options.readConfiguration(), nextConfig)) {
+      options.writeConfiguration(nextConfig);
+    }
+    if (!snapshot && systemChangedOnStartup) {
+      log.info(
+        `System FFmpeg installation changed at startup. Using ffmpeg ${system.ffmpeg.version} and ffprobe ${system.ffprobe.version}.`
       );
-      if (Object.keys(errors).length > 0) return { ok: false, errors };
-      options.writePaths({ ffmpeg: paths.ffmpeg, ffprobe: paths.ffprobe });
-      return { ok: true, status: await schedule() };
-    },
+    }
+    return publish({
+      source: config.source,
+      active: config.source === 'managed' ? managed : system,
+      managed,
+      system,
+      detected,
+      systemChangedOnStartup,
+    });
+  }
 
+  async function resolve(refresh = false): Promise<FfmpegResolution> {
+    const config = readConfiguration();
+    const [found, managed, external] = await Promise.all([
+      refresh || !detection ? refreshDetection() : detection,
+      probePair(config.managedPaths, true),
+      probePair(config.systemPaths),
+    ]);
+    detection = found;
+    const detected = detectedPair(found);
+    const system = {
+      ffmpeg: config.systemPaths.ffmpeg ? external.ffmpeg : detected.ffmpeg,
+      ffprobe: config.systemPaths.ffprobe ? external.ffprobe : detected.ffprobe,
+    };
+    if (
+      !snapshot &&
+      config.source === 'system' &&
+      config.lastSystemPair &&
+      !isFfmpegReady(system) &&
+      isFfmpegReady(detected)
+    ) {
+      return apply(
+        { ...config, systemPaths: EMPTY_PATHS },
+        managed,
+        detected,
+        detected
+      );
+    }
+    return apply(config, managed, system, detected);
+  }
+
+  async function updatePaths(
+    paths: BinaryPaths,
+    managed: boolean,
+    select: boolean
+  ): Promise<SetPathsResult> {
+    for (const name of BINARY_NAMES) {
+      const path = paths[name];
+      if ((!path && managed) || (path && !isAbsolute(path))) {
+        throw new Error(`Invalid ${name} path: "${path}" is not absolute`);
+      }
+      if (path && isManaged(path) !== managed) {
+        throw new Error(`Invalid location for ${name}: ${path}`);
+      }
+    }
+    const pair = await probePair(paths, managed);
+    const errors: Extract<SetPathsResult, { ok: false }>['errors'] = {};
+    for (const name of BINARY_NAMES) {
+      const error = pair[name].error;
+      if (error) errors[name] = error;
+    }
+    if (Object.keys(errors).length > 0) return { ok: false, errors };
+
+    const current = snapshot ?? (await resolve());
+    const config = readConfiguration();
+    const next = managed
+      ? {
+          ...config,
+          managedPaths: paths,
+          source: select ? ('managed' as const) : config.source,
+        }
+      : { ...config, systemPaths: paths, source: 'system' as const };
+    const resolved = managed
+      ? apply(next, pair, current.system, current.detected)
+      : apply(
+          next,
+          current.managed,
+          {
+            ffmpeg: paths.ffmpeg ? pair.ffmpeg : current.detected.ffmpeg,
+            ffprobe: paths.ffprobe ? pair.ffprobe : current.detected.ffprobe,
+          },
+          current.detected
+        );
+    return { ok: true, status: resolved.active };
+  }
+
+  async function resolution(): Promise<FfmpegResolution> {
+    while (pending) {
+      try {
+        await pending;
+      } catch (error) {
+        if (!snapshot) throw error;
+      }
+    }
+    return snapshot ?? enqueue(() => resolve());
+  }
+
+  return {
+    current: async () => (await resolution()).active,
+    resolution,
+    resolve: () => enqueue(() => resolve(true)),
+    detect: () =>
+      enqueue(async () => {
+        await resolve(true);
+        return detection ?? { ffmpeg: [], ffprobe: [] };
+      }),
+    setPaths: (paths) => enqueue(() => updatePaths(paths, false, true)),
+    registerManaged: (paths, useInstalled) =>
+      enqueue(() => updatePaths(paths, true, useInstalled)),
+    selectSource: (source, useDetection = false) =>
+      enqueue(async () => {
+        const current = await resolve(source === 'system');
+        const config = readConfiguration();
+        const system = useDetection ? current.detected : current.system;
+        if (!isFfmpegReady(source === 'system' ? system : current.managed))
+          return false;
+        apply(
+          {
+            ...config,
+            source,
+            systemPaths: useDetection ? EMPTY_PATHS : config.systemPaths,
+          },
+          current.managed,
+          system,
+          current.detected
+        );
+        return true;
+      }),
     on: (name, listener) => emitter.on(name, listener),
   };
 }

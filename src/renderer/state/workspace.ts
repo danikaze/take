@@ -125,7 +125,7 @@ export function showMediaFolder(): void {
  * Where the loaded file's probe stands (see {@link LoadedMedia}): running
  * (the Streams panel shows its loading state), done, or failed with the
  * reason the panel shows — `binary-unavailable` also offers the way to
- * Settings → Advanced (roadmap 4.6's panel skeleton).
+ * Settings → FFmpeg (roadmap 4.6's panel skeleton).
  */
 export type MediaProbeState =
   | {

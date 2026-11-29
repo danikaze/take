@@ -4,8 +4,7 @@ import type { Page } from '@playwright/test';
 import { isFfmpegReady } from '@shared/api';
 import type { AppApi, FfmpegStatus } from '@shared/api';
 
-import { openFromPicker } from './dialogs';
-import { assetPath, dropAsset } from './drop';
+import { dropAsset } from './drop';
 import { createUserDataDir, launchArgs } from './launch';
 
 /** The empty state's drop zone (see `video-playback.spec.ts`). */
@@ -376,12 +375,11 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
 
 /**
  * The degraded flow (roadmap 4.6): with unavailable binaries, Welcome
- * and the Streams panel offer "Set up ffmpeg", which lands on
- * Settings → Advanced. Deterministic on ANY machine: the user-data dir is
+ * offers "Set up ffmpeg", and Settings shows the failed probes. Deterministic on ANY machine: the user-data dir is
  * seeded with binary paths that exist nowhere, so main resolves them as
  * configured-but-missing.
  */
-test('offers binary setup from Welcome and Streams when ffprobe is unavailable', async () => {
+test('offers binary setup and blocks opening media while the selected tools are unavailable', async () => {
   const app = await electron.launch({
     args: launchArgs(
       await createUserDataDir({
@@ -411,14 +409,17 @@ test('offers binary setup from Welcome and Streams when ffprobe is unavailable',
   await expect(installer).toBeVisible();
   await installer.getByRole('button', { name: 'Close' }).click();
 
-  await openFromPicker(app, window, assetPath('sample-h264.mp4'));
-  const panel = streamsPanel(window);
-  await expect(panel.getByText(/is not available/)).toBeVisible();
-  await panel.getByRole('button', { name: 'Set up ffmpeg' }).click();
+  await expect(
+    window.getByRole('button', { name: 'Open media…' })
+  ).toBeDisabled();
+  await window
+    .getByRole('navigation', { name: 'Screens' })
+    .getByRole('button', { name: 'Settings' })
+    .click();
   await expect(window.getByRole('heading', { name: 'Settings' })).toBeVisible();
   await expect(
-    window.getByRole('heading', { name: 'Advanced' })
-  ).toBeInViewport();
+    window.getByRole('heading', { name: 'FFmpeg', exact: true })
+  ).toBeVisible();
   await expect(
     window.getByText('/nonexistent/take-e2e/ffmpeg', { exact: true })
   ).toHaveCSS('user-select', 'text');

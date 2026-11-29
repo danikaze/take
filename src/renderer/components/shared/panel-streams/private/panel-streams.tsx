@@ -62,7 +62,7 @@ export type PanelStreamsProps = {
    * `onSetUpFfmpeg` is given.
    */
   probeError?: MediaQueryErrorKind;
-  /** Called by the "Set up ffmpeg" action (opens Settings → Advanced); omitted = no button. */
+  /** Called by the "Set up ffmpeg" action (opens Settings → FFmpeg); omitted = no button. */
   onSetUpFfmpeg?: () => void;
   /** Indices of the selected streams (highlighted rows). */
   selectedIndices?: readonly number[];

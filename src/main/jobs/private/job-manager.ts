@@ -246,7 +246,7 @@ export const LOG_TAIL_LINES = 200;
 
 /** The excerpt of a run that found no ffmpeg to spawn. */
 export const NO_FFMPEG_EXCERPT =
-  'No ffmpeg binary resolves (Settings → Advanced)';
+  'No ffmpeg binary resolves (Settings → FFmpeg)';
 
 /** The fields a transition patches on a job. */
 type JobPatch = Partial<Pick<Job, 'status' | 'runId' | 'result'>>;

@@ -17,7 +17,7 @@ import {
   SETTING_DEFAULTS,
   SETTING_KEYS,
 } from '@shared/api';
-import type { AppSettings, BinaryPaths, SettingKey } from '@shared/api';
+import type { AppSettings, SettingKey } from '@shared/api';
 import type { Unsubscribe } from '@shared/utils/emitter';
 
 import { getStore } from './private/store';
@@ -103,9 +103,4 @@ export function onSettingChange<K extends SettingKey>(
   return getStore().onDidChange(key, (value) => {
     listener(isSettingValue(key, value) ? value : SETTING_DEFAULTS[key]);
   });
-}
-
-/** Persist the binary pair in a single settings-file write. */
-export function writeBinaryPaths(paths: BinaryPaths): void {
-  getStore().set({ ffmpegPath: paths.ffmpeg, ffprobePath: paths.ffprobe });
 }

@@ -3,7 +3,7 @@ import type { FC } from 'react';
 import { JobRow } from '@renderer/components/shared/job-row';
 import { RunCard } from '@renderer/components/shared/run-card';
 import { useFfmpegStatus } from '@renderer/state/ffmpeg';
-import { openFfmpegInstaller } from '@renderer/state/ffmpeg-install';
+import { openFfmpegManager } from '@renderer/state/ffmpeg-install';
 import { useJobActions, useRun, useRunJobs } from '@renderer/state/jobs';
 import { canRunOnly } from '@shared/jobs';
 
@@ -52,7 +52,7 @@ export const RunListItem: FC<RunListItemProps> = ({ id }) => {
       onCancel={() => cancelRun(id)}
       onRetry={() => retryRun(id)}
       onChooseFfmpegVersion={
-        couldBeIncompatible ? openFfmpegInstaller : undefined
+        couldBeIncompatible ? openFfmpegManager : undefined
       }
       onDismiss={() => dismissRun(id)}
     >

@@ -5,6 +5,7 @@ import { app, BrowserWindow } from 'electron';
 import { createJobManager } from '@main/jobs';
 import type { JobManager, RunBinaries } from '@main/jobs';
 import { log } from '@main/logs';
+import { isFfmpegReady } from '@shared/api';
 import type { AppApi } from '@shared/api';
 import {
   ACTIVE_JOB_STATUSES,
@@ -28,17 +29,11 @@ import { getBinaryResolver } from './ffmpeg';
  */
 let manager: JobManager | undefined;
 
-/**
- * The ffmpeg a run spawns, from the resolver's CURRENT snapshot — or
- * `undefined` while none resolves (the run then fails with
- * `binary-missing`, never spawning). A run needs ffmpeg alone; ffprobe's
- * state is the probe's business.
- */
+/** The active FFmpeg executable for a new run, once both tools are ready. */
 async function resolveRunBinaries(): Promise<RunBinaries | undefined> {
-  const { ffmpeg } = await getBinaryResolver().current();
-  return ffmpeg.path !== undefined && ffmpeg.version !== undefined
-    ? { ffmpeg: ffmpeg.path }
-    : undefined;
+  const status = await getBinaryResolver().current();
+  const ffmpeg = status.ffmpeg.path;
+  return ffmpeg !== undefined && isFfmpegReady(status) ? { ffmpeg } : undefined;
 }
 
 /** The manager, created on first use (see {@link manager}). */

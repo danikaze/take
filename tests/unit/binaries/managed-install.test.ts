@@ -243,7 +243,7 @@ describe('installing a managed tool pair', () => {
         };
 
         const managed = join(directory, 'managed');
-        const activate = vi.fn(async (): Promise<SetPathsResult> => ({
+        const register = vi.fn(async (): Promise<SetPathsResult> => ({
           ok: true,
           status: {
             ffmpeg: { source: 'configured' },
@@ -257,7 +257,7 @@ describe('installing a managed tool pair', () => {
           directory: managed,
           platform: 'linux',
           signal: abort.signal,
-          activate,
+          register,
           fetcher: async () =>
             scenario === 'download failed'
               ? new Response(null, { status: 503 })
@@ -272,7 +272,7 @@ describe('installing a managed tool pair', () => {
 
         if (scenario === 'valid') {
           await install;
-          expect(activate).toHaveBeenCalledOnce();
+          expect(register).toHaveBeenCalledOnce();
           expect(await readdir(managed)).toHaveLength(1);
           expect(info.mock.calls.map(formatLogMessage)).toEqual(
             expect.arrayContaining([
@@ -283,9 +283,7 @@ describe('installing a managed tool pair', () => {
               expect.stringContaining('Verified SHA-256'),
               expect.stringContaining('Extracted ffmpeg and ffprobe'),
               expect.stringContaining('Validated ffprobe 9.1'),
-              expect.stringContaining(
-                'Installed FFmpeg 9.1 from BtbN and activated'
-              ),
+              expect.stringContaining('Installed FFmpeg 9.1 from BtbN in'),
             ])
           );
           expect(progress.at(-1)).toMatchObject({
@@ -308,7 +306,7 @@ describe('installing a managed tool pair', () => {
               ),
             ]);
           }
-          expect(activate).not.toHaveBeenCalled();
+          expect(register).not.toHaveBeenCalled();
           expect(await readdir(managed)).toEqual([]);
         }
       } finally {

@@ -8,6 +8,7 @@ import { useNavigation } from '@renderer/state/navigation';
 
 import { ADVANCED_SECTION } from './settings-advanced';
 import { APPEARANCE_SECTION } from './settings-appearance';
+import { FFMPEG_SECTION } from './settings-ffmpeg';
 import { FILES_SECTION } from './settings-files';
 import { SettingsNav } from './settings-nav';
 import { PLAYBACK_SECTION } from './settings-playback';
@@ -30,6 +31,7 @@ const SECTIONS = [
   FILES_SECTION,
   SUBTITLES_SECTION,
   STREAMS_SECTION,
+  FFMPEG_SECTION,
   ADVANCED_SECTION,
 ] as const satisfies readonly SettingsSectionDef[];
 
@@ -48,9 +50,7 @@ const isSectionId = (id: string): id is SectionId =>
  * non-matching sections leave the index and the body, and a matching
  * section shows only its matching rows (all of them when its label is what
  * matched). Values read and persist through `useSetting` inside each
- * section component. Opened with a `section` parameter (see
- * `state/navigation.ts` — the status bar's ffmpeg warning lands on
- * Advanced), the screen scrolls that section into view on arrival.
+ * section component. A `section` navigation parameter scrolls the matching section into view.
  *
  * @returns The rendered Settings screen.
  */

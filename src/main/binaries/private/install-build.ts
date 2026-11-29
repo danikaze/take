@@ -31,7 +31,7 @@ type InstallOptions = {
   platform: NodeJS.Platform;
   signal: AbortSignal;
   report: (progress: FfmpegInstallProgress) => void;
-  activate: (paths: BinaryPaths) => Promise<SetPathsResult>;
+  register: (paths: BinaryPaths) => Promise<SetPathsResult>;
   fetcher?: typeof fetch;
 };
 
@@ -133,7 +133,7 @@ export async function installFfmpegBuild({
   platform,
   signal,
   report,
-  activate,
+  register,
   fetcher = fetch,
 }: InstallOptions): Promise<void> {
   log.info(
@@ -148,7 +148,7 @@ export async function installFfmpegBuild({
     ffmpeg: `ffmpeg${extension}`,
     ffprobe: `ffprobe${extension}`,
   };
-  let activated = false;
+  let registered = false;
 
   try {
     await mkdir(executableDirectory);
@@ -317,21 +317,21 @@ export async function installFfmpegBuild({
     }
     await rename(executableDirectory, installed);
     signal.throwIfAborted();
-    const result = await activate({
+    const result = await register({
       ffmpeg: join(installed, executables.ffmpeg),
       ffprobe: join(installed, executables.ffprobe),
     });
     if (!result.ok) {
-      log.warn('Could not activate the installed FFmpeg paths:', result.errors);
-      throw new Error('The installed tools could not be activated');
+      log.warn('Could not save the installed FFmpeg paths:', result.errors);
+      throw new Error('The installed tools could not be saved');
     }
-    activated = true;
+    registered = true;
     log.info(
-      `Installed FFmpeg ${build.version} from ${build.provider} and activated the tools in ${installed}`
+      `Installed FFmpeg ${build.version} from ${build.provider} in ${installed}`
     );
   } finally {
     await clean(staging);
-    if (!activated) {
+    if (!registered) {
       await clean(installed);
     }
   }

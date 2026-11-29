@@ -8,9 +8,15 @@ import { settingsHandlers } from '@main/api/settings';
 
 import { createTempDir } from './helpers/temp-dir';
 
-const { getPath } = vi.hoisted(() => ({ getPath: vi.fn() }));
+const { getPath, resolveFfmpeg } = vi.hoisted(() => ({
+  getPath: vi.fn(),
+  resolveFfmpeg: vi.fn(),
+}));
 
 vi.mock('electron', () => ({ app: { getPath } }));
+vi.mock('@main/api/ffmpeg', () => ({
+  getBinaryResolver: () => ({ resolution: resolveFfmpeg }),
+}));
 
 vi.mock('electron-store', async (importOriginal) => {
   const { default: ElectronStore } =
@@ -26,6 +32,11 @@ vi.mock('electron-store', async (importOriginal) => {
 });
 
 it('persists recent files and restores the open file independently of history', async () => {
+  const active = {
+    ffmpeg: { source: 'detected', version: '9.1' },
+    ffprobe: { source: 'detected', version: '9.1' },
+  };
+  resolveFfmpeg.mockResolvedValue({ active, systemChangedOnStartup: false });
   const userData = await createTempDir('recent-media');
   getPath.mockReturnValue(userData);
   const first = join(userData, 'first.mp4');
@@ -68,6 +79,17 @@ it('persists recent files and restores the open file independently of history', 
     recentFilePaths: [],
     resumeFilePath: second,
   });
+  resolveFfmpeg.mockResolvedValueOnce({ active, systemChangedOnStartup: true });
+  expect(await mediaHandlers.restoreOnStartup()).toBeUndefined();
+  expect((await settingsHandlers.getAll()).resumeFilePath).toBe(second);
+
+  resolveFfmpeg.mockResolvedValueOnce({
+    active: { ...active, ffprobe: { source: 'none' } },
+    systemChangedOnStartup: false,
+  });
+  expect(await mediaHandlers.restoreOnStartup()).toBeUndefined();
+  expect((await settingsHandlers.getAll()).resumeFilePath).toBe(second);
+
   expect(await mediaHandlers.restoreOnStartup()).toMatchObject({
     path: second,
   });

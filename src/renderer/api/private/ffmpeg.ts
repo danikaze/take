@@ -10,8 +10,12 @@ import { bridge } from './bridge';
  * as the `ffmpeg.statusChanged` push event (see `./events`).
  */
 
-export const getFfmpegStatus: AppApi['ffmpeg']['getStatus'] = () =>
-  bridge().ffmpeg.getStatus();
+export const getFfmpegResolution: AppApi['ffmpeg']['getResolution'] = () =>
+  bridge().ffmpeg.getResolution();
+export const selectFfmpegSource: AppApi['ffmpeg']['selectSource'] = (
+  source,
+  useDetection
+) => bridge().ffmpeg.selectSource(source, useDetection);
 export const detectSystemBinaries: AppApi['ffmpeg']['detectSystem'] = () =>
   bridge().ffmpeg.detectSystem();
 export const setBinaryPaths: AppApi['ffmpeg']['setPaths'] = (paths) =>
@@ -19,8 +23,10 @@ export const setBinaryPaths: AppApi['ffmpeg']['setPaths'] = (paths) =>
 
 export const listFfmpegBuilds: AppApi['ffmpeg']['listBuilds'] = () =>
   bridge().ffmpeg.listBuilds();
-export const installFfmpegBuild: AppApi['ffmpeg']['installBuild'] = (id) =>
-  bridge().ffmpeg.installBuild(id);
+export const installFfmpegBuild: AppApi['ffmpeg']['installBuild'] = (
+  id,
+  useInstalled
+) => bridge().ffmpeg.installBuild(id, useInstalled);
 export const cancelFfmpegInstall: AppApi['ffmpeg']['cancelInstall'] = () =>
   bridge().ffmpeg.cancelInstall();
 export const chooseExistingFfmpeg: AppApi['ffmpeg']['chooseExisting'] = () =>

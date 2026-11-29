@@ -7,7 +7,7 @@ import { Card } from '@renderer/components/ui/card';
 import { OpenMediaIcon, WarningIcon } from '@renderer/components/ui/icons';
 import { useFileDrop } from '@renderer/screens/use-file-drop';
 import { useAppConstants } from '@renderer/shared/app-constants';
-import { useFfmpegStatus } from '@renderer/state/ffmpeg';
+import { useFfmpegResolution } from '@renderer/state/ffmpeg';
 import { openFfmpegInstaller } from '@renderer/state/ffmpeg-install';
 import { useRecentMediaFiles } from '@renderer/state/recent-media';
 import {
@@ -28,9 +28,11 @@ import { WorkspaceDemoEntry } from './workspace-demo-entry';
  */
 export const WelcomeScreen: FC = () => {
   const { productName } = useAppConstants();
-  const ffmpegStatus = useFfmpegStatus();
+  const resolution = useFfmpegResolution();
+  const ffmpegStatus = resolution?.active;
   const missingBinaries = ffmpegStatus ? unavailableBinaries(ffmpegStatus) : [];
   const needsSetup = missingBinaries.length > 0;
+  const canOpen = Boolean(resolution) && !needsSetup;
   const files = useRecentMediaFiles();
   const { dropHandlers, isDragOver, UnsupportedFileDialog } = useFileDrop({
     onOpen: openDroppedFile,
@@ -38,7 +40,7 @@ export const WelcomeScreen: FC = () => {
 
   return (
     <section
-      {...(needsSetup ? undefined : dropHandlers)}
+      {...(canOpen ? dropHandlers : undefined)}
       className="screen-body h-full overflow-hidden"
     >
       <div className="mx-auto flex h-full w-full max-w-2xl flex-col gap-5 py-6">
@@ -46,6 +48,18 @@ export const WelcomeScreen: FC = () => {
           <img src={appIcon} alt="" className="size-9 shrink-0" />
           {productName}
         </h1>
+        {resolution?.systemChangedOnStartup &&
+          resolution.source === 'system' &&
+          canOpen && (
+            <p
+              role="status"
+              className="shrink-0 rounded-lg border border-line bg-panel p-3 text-sm"
+            >
+              Your system FFmpeg installation changed. Take detected ffmpeg{' '}
+              {resolution.system.ffmpeg.version} and ffprobe{' '}
+              {resolution.system.ffprobe.version} and will use them.
+            </p>
+          )}
         {needsSetup ? (
           <div className="flex shrink-0 flex-col items-center gap-3 rounded-xl border-2 border-warn bg-warn-soft p-6 text-center">
             <div role="status" className="flex items-center gap-2">
@@ -62,6 +76,7 @@ export const WelcomeScreen: FC = () => {
         ) : (
           <button
             type="button"
+            disabled={!canOpen}
             onClick={() => void pickAndOpenMedia()}
             className={clsx(
               'group flex shrink-0 cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed p-6 text-center',
@@ -101,7 +116,7 @@ export const WelcomeScreen: FC = () => {
                 <li key={path}>
                   <button
                     type="button"
-                    disabled={!exists}
+                    disabled={!canOpen || !exists}
                     onClick={() => openMedia(path)}
                     style={{
                       gridTemplateColumns: `${String(files.length).length + 1}ch minmax(0, 1fr)`,

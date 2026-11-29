@@ -9,8 +9,8 @@ import {
 } from '@main/binaries';
 import type { BinaryResolver, InstallableBuild } from '@main/binaries';
 import { log } from '@main/logs';
-import { readSetting, writeBinaryPaths } from '@main/settings';
-import { BINARY_NAMES, isBinaryPaths } from '@shared/api';
+import { readSetting, writeSetting } from '@main/settings';
+import { BINARY_NAMES, isBinaryPaths, isFfmpegSource } from '@shared/api';
 import type { AppApi, FfmpegStatus } from '@shared/api';
 
 import { pickFile } from './dialogs';
@@ -59,18 +59,21 @@ function logStatus(status: FfmpegStatus): void {
 export function getBinaryResolver(): BinaryResolver {
   if (resolver) return resolver;
   resolver = createBinaryResolver({
-    readPaths: () => ({
+    readConfiguration: () => readSetting('ffmpegConfiguration'),
+    writeConfiguration: (config) => writeSetting('ffmpegConfiguration', config),
+    readLegacyPaths: () => ({
       ffmpeg: readSetting('ffmpegPath'),
       ffprobe: readSetting('ffprobePath'),
     }),
-    writePaths: writeBinaryPaths,
     managedDirectory: managedDirectory(),
   });
-  resolver.on('changed', (status) => {
-    logStatus(status);
-    emitApiEvent('ffmpeg.statusChanged', status);
+  resolver.on('changed', (resolution) => {
+    logStatus(resolution.active);
+    emitApiEvent('ffmpeg.statusChanged', resolution);
   });
-  void resolver.resolve();
+  void resolver.resolve().catch((error: unknown) => {
+    log.error('Initial FFmpeg resolution failed:', error);
+  });
   return resolver;
 }
 
@@ -84,6 +87,21 @@ export function getBinaryResolver(): BinaryResolver {
 export const ffmpegHandlers: AppApi['ffmpeg'] = {
   async getStatus() {
     return getBinaryResolver().current();
+  },
+
+  async getResolution() {
+    return getBinaryResolver().resolution();
+  },
+
+  async selectSource(source, useDetection = false) {
+    if (
+      !isFfmpegSource(source) ||
+      typeof useDetection !== 'boolean' ||
+      (useDetection && source !== 'system')
+    ) {
+      throw new Error('Invalid FFmpeg source');
+    }
+    return getBinaryResolver().selectSource(source, useDetection);
   },
 
   async detectSystem() {
@@ -116,7 +134,9 @@ export const ffmpegHandlers: AppApi['ffmpeg'] = {
     }
   },
 
-  async installBuild(id) {
+  async installBuild(id, useInstalled = false) {
+    if (typeof useInstalled !== 'boolean')
+      throw new TypeError('Invalid FFmpeg activation option');
     const build = catalog.get(id);
     if (!build) {
       return {
@@ -135,7 +155,8 @@ export const ffmpegHandlers: AppApi['ffmpeg'] = {
         platform: process.platform,
         signal: installation.signal,
         report: (progress) => emitApiEvent('ffmpeg.installProgress', progress),
-        activate: (paths) => getBinaryResolver().setPaths(paths),
+        register: (paths) =>
+          getBinaryResolver().registerManaged(paths, useInstalled),
       });
       return { ok: true };
     } catch (error) {

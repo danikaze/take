@@ -23,7 +23,8 @@ type Props = {
   onCancel: () => void;
   onBack: () => void;
   onRefresh: () => void;
-  onChooseExisting: () => void;
+  existingActions?: ReactNode;
+  installAndUse: boolean;
 };
 
 export const FfmpegInstallDialog: FC<Props> = ({
@@ -34,7 +35,8 @@ export const FfmpegInstallDialog: FC<Props> = ({
   onCancel,
   onBack,
   onRefresh,
-  onChooseExisting,
+  existingActions,
+  installAndUse,
 }) => {
   let step: number;
   let content: ReactNode;
@@ -43,7 +45,7 @@ export const FfmpegInstallDialog: FC<Props> = ({
       return null;
     case 'fetching':
       step = 0;
-      content = <FetchingBuilds onChooseExisting={onChooseExisting} />;
+      content = <FetchingBuilds existingActions={existingActions} />;
       break;
     case 'selection':
       step = 1;
@@ -53,7 +55,8 @@ export const FfmpegInstallDialog: FC<Props> = ({
           selected={state.selected}
           currentVersion={currentVersion}
           onInstall={onInstall}
-          onChooseExisting={onChooseExisting}
+          existingActions={existingActions}
+          installAndUse={installAndUse}
           onRefresh={onRefresh}
         />
       );
@@ -82,6 +85,7 @@ export const FfmpegInstallDialog: FC<Props> = ({
         <InstallResult
           build={state.build}
           error={state.error}
+          existingActions={existingActions}
           onRetry={onInstall}
           onBack={onBack}
           onClose={onClose}

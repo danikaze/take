@@ -12,7 +12,7 @@ import { formatIsoDate } from '@shared/utils/format';
  * The build-info block's rows, in display order: the runtimes THIS build
  * ships. The resolved `ffmpeg`/`ffprobe` are deliberately NOT listed — they
  * are not part of the build (resolved at runtime, per machine, changeable
- * by the user; roadmap step 4), and Settings → Advanced shows them with
+ * by the user; roadmap step 4), and Settings → FFmpeg shows them with
  * their path and source.
  */
 function buildRows(

@@ -1,4 +1,4 @@
-import { copyFile, unlink } from 'node:fs/promises';
+import { copyFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { _electron as electron, expect, test } from '@playwright/test';
@@ -39,6 +39,64 @@ test('resumes the open file with history disabled, until it is closed', async ()
     await expect(window.getByRole('heading', { name: 'Take' })).toBeVisible();
   } finally {
     await afterClose.close();
+  }
+});
+
+test('opens Welcome once after detecting a system FFmpeg version change', async () => {
+  test.skip(process.platform === 'win32', 'uses executable shell fixtures');
+  const binDir = await createTempDir('system-ffmpeg');
+  const paths = {
+    ffmpeg: join(binDir, 'ffmpeg'),
+    ffprobe: join(binDir, 'ffprobe'),
+  };
+  await Promise.all([
+    writeFile(paths.ffmpeg, "#!/bin/sh\nprintf 'ffmpeg version 9.1\\n'\n", {
+      mode: 0o755,
+    }),
+    writeFile(paths.ffprobe, "#!/bin/sh\nprintf 'ffprobe version 9.1\\n'\n", {
+      mode: 0o755,
+    }),
+  ]);
+  const userDataDir = await createUserDataDir({
+    resumeFilePath: assetPath('sample-h264.mp4'),
+    ffmpegConfiguration: {
+      source: 'system',
+      managedPaths: { ffmpeg: '', ffprobe: '' },
+      systemPaths: paths,
+      lastSystemPair: JSON.stringify([
+        [paths.ffmpeg, '9.0'],
+        [paths.ffprobe, '9.0'],
+      ]),
+    },
+  });
+  const args = launchArgs(userDataDir);
+  const app = await electron.launch({ args });
+  try {
+    const window = await app.firstWindow();
+    await expect(window.getByRole('heading', { name: 'Take' })).toBeVisible();
+    await expect(
+      window.getByText(
+        /Take detected ffmpeg 9\.1 and ffprobe 9\.1 and will use them/
+      )
+    ).toBeVisible();
+    await expect(
+      window.getByRole('button', { name: 'Close file' })
+    ).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+
+  const restarted = await electron.launch({ args });
+  try {
+    const window = await restarted.firstWindow();
+    await expect(
+      window.getByRole('button', { name: 'Close file' })
+    ).toBeVisible();
+    await expect(
+      window.getByText(/Your system FFmpeg installation changed/)
+    ).toHaveCount(0);
+  } finally {
+    await restarted.close();
   }
 });
 

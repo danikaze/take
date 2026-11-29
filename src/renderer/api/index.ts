@@ -23,7 +23,8 @@ export {
   installFfmpegBuild,
   listFfmpegBuilds,
   detectSystemBinaries,
-  getFfmpegStatus,
+  getFfmpegResolution,
+  selectFfmpegSource,
   setBinaryPaths,
 } from './private/ffmpeg';
 export { getPathForFile } from './private/files';

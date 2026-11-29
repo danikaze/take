@@ -23,6 +23,7 @@ import {
   audioProxyUrl,
   audioProxyUrlId,
   MEDIA_URL_SCHEME,
+  isFfmpegReady,
   mediaUrlPath,
 } from '@shared/api';
 import type {
@@ -259,6 +260,11 @@ export const mediaHandlers: AppApi['media'] = {
     if (readSetting('startupMode') === 'welcome' || !isAbsolute(path)) {
       if (openPath !== undefined) forgetOpenFile();
       rememberOpenPath('');
+      return undefined;
+    }
+
+    const ffmpeg = await getBinaryResolver().resolution();
+    if (ffmpeg.systemChangedOnStartup || !isFfmpegReady(ffmpeg.active)) {
       return undefined;
     }
 
@@ -607,9 +613,7 @@ async function querySubtitles(
 /** The resolved path of a binary, or `undefined` while none resolves. */
 async function resolvedBinary(name: BinaryName): Promise<string | undefined> {
   const status = await getBinaryResolver().current();
-  return status[name].path !== undefined && status[name].version !== undefined
-    ? status[name].path
-    : undefined;
+  return isFfmpegReady(status) ? status[name].path : undefined;
 }
 
 /** The `cancelled` query result: the file was closed or replaced. */
@@ -629,7 +633,7 @@ function binaryUnavailable(name: BinaryName): {
     ok: false,
     error: {
       kind: 'binary-unavailable',
-      message: `No ${name} binary resolves (Settings → Advanced)`,
+      message: `No ${name} binary resolves (Settings → FFmpeg)`,
     },
   };
 }

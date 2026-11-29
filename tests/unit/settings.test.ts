@@ -28,6 +28,7 @@ describe('isMainOwnedSettingKey', () => {
     expect(MAIN_OWNED_SETTING_KEYS).toEqual([
       'ffmpegPath',
       'ffprobePath',
+      'ffmpegConfiguration',
       'recentFilePaths',
       'resumeFilePath',
     ]);

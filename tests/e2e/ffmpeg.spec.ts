@@ -37,7 +37,7 @@ function readStatus(window: Page): Promise<FfmpegStatus> {
  *   `detected` (with a version and a path) or `none` (with neither)
  * - resolved → the status bar shows the jobs summary; unresolved → it
  *   shows the clickable warning, which opens the setup modal
- * - the Advanced section names both binaries with their state, and
+ * - the FFmpeg section names both binaries with their state, and
  *   "Detect again" round-trips without changing a stable machine's answer
  */
 test('resolves the binaries at launch and reports them in the shell and Settings', async () => {
@@ -80,12 +80,12 @@ test('resolves the binaries at launch and reports them in the shell and Settings
     await navRail.getByRole('button', { name: 'Settings' }).click();
   }
   await expect(window.getByRole('heading', { name: 'Settings' })).toBeVisible();
-  await expect(window.getByRole('heading', { name: 'Advanced' })).toBeVisible();
+  await expect(
+    window.getByRole('heading', { name: 'FFmpeg', exact: true })
+  ).toBeVisible();
 
-  // One row per binary: the version + "system install" + the path when
-  // detected, "not found" otherwise.
   for (const name of BINARY_NAMES) {
-    await expect(window.getByText(name, { exact: true })).toBeVisible();
+    await expect(window.getByText(name, { exact: true })).toHaveCount(2);
     const binary = status[name];
     if (binary.source === 'detected' && binary.path !== undefined) {
       await expect(
@@ -93,14 +93,11 @@ test('resolves the binaries at launch and reports them in the shell and Settings
       ).toBeVisible();
     }
   }
-  const detectedCount = BINARY_NAMES.filter(
-    (name) => status[name].source === 'detected'
+  const missingSystemTools = BINARY_NAMES.filter(
+    (name) => status[name].source === 'none'
   ).length;
-  await expect(window.getByText('system install', { exact: true })).toHaveCount(
-    detectedCount
-  );
-  await expect(window.getByText('not found', { exact: true })).toHaveCount(
-    BINARY_NAMES.length - detectedCount
+  await expect(window.getByText('Not found', { exact: true })).toHaveCount(
+    BINARY_NAMES.length + missingSystemTools
   );
 
   // "Detect again" re-runs detection and re-resolves: same machine, same
@@ -219,7 +216,7 @@ test('stores probed paths and resolves them as configured across a restart', asy
     });
   }
 
-  // The push event reached the renderer: Settings → Advanced now says so.
+  // The push event reached the renderer: Settings → FFmpeg now says so.
   const navRail = window.getByRole('navigation', { name: 'Screens' });
   await navRail.getByRole('button', { name: 'Settings' }).click();
   await expect(
@@ -240,10 +237,10 @@ test('stores probed paths and resolves them as configured across a restart', asy
   const stored = JSON.parse(
     await readFile(join(userDataDir, 'settings.json'), 'utf8')
   ) as Partial<AppSettings>;
-  expect(stored).toMatchObject({
-    ffmpegPath: paths.ffmpeg,
-    ffprobePath: paths.ffprobe,
-  } satisfies Partial<AppSettings>);
+  expect(stored.ffmpegConfiguration).toMatchObject({
+    source: 'system',
+    systemPaths: paths,
+  });
 });
 
 test('installs a verified pair, preserves it on failure, and offers retry and back', async () => {
@@ -329,8 +326,12 @@ test('installs a verified pair, preserves it on failure, and offers retry and ba
       .getByRole('navigation', { name: 'Screens' })
       .getByRole('button', { name: 'Settings' });
     await settings.click();
-    const setup = window.getByRole('button', {
-      name: 'Set up ffmpeg',
+    const install = window.getByRole('button', {
+      name: 'Install…',
+      exact: true,
+    });
+    const update = window.getByRole('button', {
+      name: 'Check for updates…',
       exact: true,
     });
     const installer = window.getByRole('dialog', { name: 'Set up FFmpeg' });
@@ -338,7 +339,7 @@ test('installs a verified pair, preserves it on failure, and offers retry and ba
       name: 'Download and install',
     });
     const done = installer.getByRole('button', { name: 'Done' });
-    await setup.click();
+    await install.click();
     await expect(
       installer.getByRole('radio', { name: /BtbN.*9.1/ })
     ).toBeChecked();
@@ -348,6 +349,23 @@ test('installs a verified pair, preserves it on failure, and offers retry and ba
     await download.click();
     await expect(installer.getByRole('progressbar')).toBeVisible();
     await expect(done).toBeVisible();
+    expect((await readStatus(window)).ffmpeg.path).toBe(ffmpeg);
+    await done.click();
+
+    await update.click();
+    await expect(
+      installer.getByText('Installed version', { exact: true })
+    ).toBeVisible();
+    await installer.getByRole('button', { name: 'Close' }).click();
+    expect((await readStatus(window)).ffmpeg.path).toBe(ffmpeg);
+
+    const source = window.getByRole('button', { name: 'FFmpeg source' });
+    await source.click();
+    await window
+      .getByRole('option', { name: 'Use Take-provided ffmpeg and ffprobe' })
+      .click();
+    await expect(source).toHaveText('Use Take-provided ffmpeg and ffprobe');
+
     const installed = await readStatus(window);
     expect(installed.ffmpeg.path).toContain(
       join('bin', `linux-${process.arch}`)
@@ -357,16 +375,21 @@ test('installs a verified pair, preserves it on failure, and offers retry and ba
     const stored = JSON.parse(
       await readFile(join(userData, 'settings.json'), 'utf8')
     ) as AppSettings;
-    expect(stored.ffmpegPath).toBe(installed.ffmpeg.path);
-    expect(stored.ffprobePath).toBe(installed.ffprobe.path);
-    await done.click();
+    expect(stored.ffmpegConfiguration).toMatchObject({
+      source: 'managed',
+      managedPaths: {
+        ffmpeg: installed.ffmpeg.path,
+        ffprobe: installed.ffprobe.path,
+      },
+      systemPaths: { ffmpeg, ffprobe },
+    });
 
-    await setup.click();
+    await update.click();
     await expect(
       installer.getByText('Installed version', { exact: true })
     ).toBeVisible();
     await expect(
-      installer.getByText(/keep using the installed version/)
+      installer.getByText(/keep the installed version/)
     ).toBeVisible();
     const sameBuild = installer
       .getByRole('group', { name: 'Same version' })
