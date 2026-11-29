@@ -45,7 +45,8 @@
     "react": "^19.2.8",
     "react-dnd": "^16.0.1",
     "react-dnd-html5-backend": "^16.0.1",
-    "react-dom": "^19.2.8"
+    "react-dom": "^19.2.8",
+    "unzipper": "0.12.5"
   },
   "devDependencies": {
     "@electron/devtron": "^2.1.1",

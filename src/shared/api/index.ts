@@ -39,6 +39,7 @@ export * from './app-constants';
 export * from './app-files';
 export * from './dialogs';
 export * from './ffmpeg';
+export type * from './ffmpeg-install';
 export * from './jobs';
 export * from './logs';
 export * from './media';

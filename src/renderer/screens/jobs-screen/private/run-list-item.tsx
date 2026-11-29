@@ -2,6 +2,8 @@ import type { FC } from 'react';
 
 import { JobRow } from '@renderer/components/shared/job-row';
 import { RunCard } from '@renderer/components/shared/run-card';
+import { useFfmpegStatus } from '@renderer/state/ffmpeg';
+import { openFfmpegInstaller } from '@renderer/state/ffmpeg-install';
 import { useJobActions, useRun, useRunJobs } from '@renderer/state/jobs';
 import { canRunOnly } from '@shared/jobs';
 
@@ -26,11 +28,22 @@ export type RunListItemProps = {
  */
 export const RunListItem: FC<RunListItemProps> = ({ id }) => {
   const run = useRun(id);
+  const ffmpeg = useFfmpegStatus()?.ffmpeg;
   const jobs = useRunJobs(run?.jobIds ?? []);
   const { runNow, runOnly, cancelRun, retryRun, discardJob, dismissRun } =
     useJobActions();
 
   if (!run) return null;
+
+  const error = run.error;
+  const couldBeIncompatible =
+    run.status === 'failed' &&
+    ffmpeg?.managed &&
+    (error?.kind === 'spawn' ||
+      (error?.kind === 'exit' &&
+        /unknown (?:encoder|decoder|filter|format)|no such filter|unrecognized option|option not found/i.test(
+          error.excerpt
+        )));
 
   return (
     <RunCard
@@ -38,6 +51,9 @@ export const RunListItem: FC<RunListItemProps> = ({ id }) => {
       onRun={() => runNow(id)}
       onCancel={() => cancelRun(id)}
       onRetry={() => retryRun(id)}
+      onChooseFfmpegVersion={
+        couldBeIncompatible ? openFfmpegInstaller : undefined
+      }
       onDismiss={() => dismissRun(id)}
     >
       {jobs.map((job) => (

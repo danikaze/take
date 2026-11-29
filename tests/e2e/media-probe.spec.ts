@@ -393,6 +393,10 @@ test('offers binary setup from Welcome and Streams when ffprobe is unavailable',
   const window = await app.firstWindow();
   await window.setViewportSize({ width: 1280, height: 800 });
 
+  const installer = window.getByRole('dialog', { name: 'Set up FFmpeg' });
+  await expect(installer).toBeVisible();
+  await installer.getByRole('button', { name: 'Close' }).click();
+
   await expect(
     window.getByRole('button', { name: /not available · set up/ })
   ).toBeVisible();
@@ -404,13 +408,8 @@ test('offers binary setup from Welcome and Streams when ffprobe is unavailable',
   await dropAsset(welcome, 'sample-h264.mp4');
   await expect(welcome.locator('video')).toHaveCount(0);
   await welcome.getByRole('button', { name: 'Set up ffmpeg' }).click();
-  await expect(
-    window.getByRole('heading', { name: 'Advanced' })
-  ).toBeInViewport();
-  await window
-    .getByRole('navigation', { name: 'Screens' })
-    .getByRole('button', { name: 'Workspace' })
-    .click();
+  await expect(installer).toBeVisible();
+  await installer.getByRole('button', { name: 'Close' }).click();
 
   await openFromPicker(app, window, assetPath('sample-h264.mp4'));
   const panel = streamsPanel(window);

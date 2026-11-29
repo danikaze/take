@@ -13,6 +13,7 @@ import { Spinner } from '@renderer/components/ui/spinner';
 import { Tag } from '@renderer/components/ui/tag';
 import { TooltipIcon } from '@renderer/components/ui/tooltip-icon';
 import { useFfmpegActions, useFfmpegStatus } from '@renderer/state/ffmpeg';
+import { openFfmpegInstaller } from '@renderer/state/ffmpeg-install';
 import { log } from '@renderer/state/logs';
 import { useSetting } from '@renderer/state/settings';
 import type {
@@ -34,6 +35,9 @@ const FFPROBE_ROW = 'ffprobe version path system install configured not found';
 
 /** Displayed text of the detection row. */
 const DETECT_ROW = 'System install Detect again looks for an installed copy';
+
+const INSTALL_ROW =
+  'FFmpeg tools Set up ffmpeg download install switch version';
 
 /** The log-file level select's entries, quietest first. */
 const FILE_LOG_LEVEL_OPTIONS: SelectOption<LogThreshold>[] = [
@@ -91,7 +95,11 @@ const BinaryStatusRow: FC<BinaryStatusRowProps> = ({ name, status }) => {
           {status.version !== undefined ? (
             <>
               <span className="text-ink select-text">{status.version}</span>
-              <Tag>{SOURCE_LABELS[status.source]}</Tag>
+              <Tag>
+                {status.managed
+                  ? 'managed download'
+                  : SOURCE_LABELS[status.source]}
+              </Tag>
             </>
           ) : status.error ? (
             <span className="text-danger">
@@ -160,6 +168,13 @@ export const SettingsAdvanced: FC<SettingsSectionProps> = ({ query }) => {
           </Button>
         </SettingsRow>
       )}
+      {rowMatches(query, ADVANCED_SECTION, INSTALL_ROW) && (
+        <SettingsRow label="FFmpeg tools">
+          <Button size="sm" onClick={openFfmpegInstaller}>
+            Set up ffmpeg
+          </Button>
+        </SettingsRow>
+      )}
       {rowMatches(query, ADVANCED_SECTION, FILE_LOG_LEVEL_ROW) && (
         <SettingsRow
           label={
@@ -188,7 +203,7 @@ export const SettingsAdvanced: FC<SettingsSectionProps> = ({ query }) => {
 export const ADVANCED_SECTION = {
   id: 'advanced',
   label: 'Advanced',
-  rows: [FFMPEG_ROW, FFPROBE_ROW, DETECT_ROW, FILE_LOG_LEVEL_ROW],
+  rows: [FFMPEG_ROW, FFPROBE_ROW, DETECT_ROW, INSTALL_ROW, FILE_LOG_LEVEL_ROW],
   alsoMatches: [
     'binary',
     'binaries',

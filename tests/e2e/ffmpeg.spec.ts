@@ -1,4 +1,6 @@
-import { readFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { _electron as electron, expect, test } from '@playwright/test';
@@ -34,7 +36,7 @@ function readStatus(window: Page): Promise<FfmpegStatus> {
  * - a fresh user-data dir configures nothing, so each binary is either
  *   `detected` (with a version and a path) or `none` (with neither)
  * - resolved → the status bar shows the jobs summary; unresolved → it
- *   shows the clickable warning, which lands on Settings → Advanced
+ *   shows the clickable warning, which opens the setup modal
  * - the Advanced section names both binaries with their state, and
  *   "Detect again" round-trips without changing a stable machine's answer
  */
@@ -66,15 +68,19 @@ test('resolves the binaries at launch and reports them in the shell and Settings
     ).toHaveCount(0);
     await navRail.getByRole('button', { name: 'Settings' }).click();
   } else {
+    const installer = window.getByRole('dialog', { name: 'Set up FFmpeg' });
+    await expect(installer).toBeVisible();
+    await installer.getByRole('button', { name: 'Close' }).click();
     const warning = window.getByRole('button', { name: WARNING_TEXT });
     await expect(warning).toBeVisible();
     await expect(window.getByText('no background jobs')).toHaveCount(0);
     await warning.click();
+    await expect(installer).toBeVisible();
+    await installer.getByRole('button', { name: 'Close' }).click();
+    await navRail.getByRole('button', { name: 'Settings' }).click();
   }
   await expect(window.getByRole('heading', { name: 'Settings' })).toBeVisible();
-  await expect(
-    window.getByRole('heading', { name: 'Advanced' })
-  ).toBeInViewport();
+  await expect(window.getByRole('heading', { name: 'Advanced' })).toBeVisible();
 
   // One row per binary: the version + "system install" + the path when
   // detected, "not found" otherwise.
@@ -238,4 +244,151 @@ test('stores probed paths and resolves them as configured across a restart', asy
     ffmpegPath: paths.ffmpeg,
     ffprobePath: paths.ffprobe,
   } satisfies Partial<AppSettings>);
+});
+
+test('installs a verified pair, preserves it on failure, and offers retry and back', async () => {
+  test.skip(
+    process.platform !== 'linux' || !['x64', 'arm64'].includes(process.arch),
+    'uses Linux executable fixtures'
+  );
+  const userData = await createUserDataDir();
+  const fixtureDirectory = join(userData, 'existing');
+  await mkdir(fixtureDirectory);
+  const ffmpeg = join(fixtureDirectory, 'ffmpeg');
+  const ffprobe = join(fixtureDirectory, 'ffprobe');
+  await writeFile(ffmpeg, "#!/bin/sh\nprintf 'ffmpeg version 9.1\\n'\n", {
+    mode: 0o755,
+  });
+  await writeFile(ffprobe, "#!/bin/sh\nprintf 'ffprobe version 9.1\\n'\n", {
+    mode: 0o755,
+  });
+  await writeFile(
+    join(userData, 'settings.json'),
+    JSON.stringify({ ffmpegPath: ffmpeg, ffprobePath: ffprobe })
+  );
+  const archive = join(userData, 'build.tar.xz');
+  execFileSync('tar', [
+    '-cJf',
+    archive,
+    '-C',
+    fixtureDirectory,
+    'ffmpeg',
+    'ffprobe',
+  ]);
+  const bytes = await readFile(archive);
+  const target = process.arch === 'arm64' ? 'linuxarm64' : 'linux64';
+  const name = `ffmpeg-n9.1-latest-${target}-gpl-9.1.tar.xz`;
+  const url = `https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/${name}`;
+  const digest = createHash('sha256').update(bytes).digest('hex');
+
+  const app = await electron.launch({ args: launchArgs(userData) });
+  try {
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 1280, height: 800 });
+    await app.evaluate(
+      (_, { asset, encoded }) => {
+        let attempts = 0;
+        globalThis.fetch = async (input) => {
+          const request = String(input);
+          if (request.startsWith('https://api.github.com/')) {
+            return Response.json({ tag_name: 'latest', assets: [asset] });
+          }
+          if (request === asset.browser_download_url) {
+            attempts += 1;
+            if (attempts === 2) {
+              return new Response('bad download');
+            }
+            const data = Buffer.from(encoded, 'base64');
+            return new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.enqueue(data.subarray(0, 1));
+                  setTimeout(() => {
+                    controller.enqueue(data.subarray(1));
+                    controller.close();
+                  }, 300);
+                },
+              })
+            );
+          }
+          return new Response(null, { status: 503 });
+        };
+      },
+      {
+        asset: {
+          name,
+          browser_download_url: url,
+          digest: `sha256:${digest}`,
+          size: bytes.length,
+        },
+        encoded: bytes.toString('base64'),
+      }
+    );
+
+    const settings = window
+      .getByRole('navigation', { name: 'Screens' })
+      .getByRole('button', { name: 'Settings' });
+    await settings.click();
+    const setup = window.getByRole('button', {
+      name: 'Set up ffmpeg',
+      exact: true,
+    });
+    const installer = window.getByRole('dialog', { name: 'Set up FFmpeg' });
+    const download = installer.getByRole('button', {
+      name: 'Download and install',
+    });
+    const done = installer.getByRole('button', { name: 'Done' });
+    await setup.click();
+    await expect(
+      installer.getByRole('radio', { name: /BtbN.*9.1/ })
+    ).toBeChecked();
+    await expect(
+      installer.getByText(/Could not retrieve builds from Martin Riedl/)
+    ).toBeVisible();
+    await download.click();
+    await expect(installer.getByRole('progressbar')).toBeVisible();
+    await expect(done).toBeVisible();
+    const installed = await readStatus(window);
+    expect(installed.ffmpeg.path).toContain(
+      join('bin', `linux-${process.arch}`)
+    );
+    expect(installed.ffmpeg.managed).toBe(true);
+    expect(installed.ffprobe.managed).toBe(true);
+    const stored = JSON.parse(
+      await readFile(join(userData, 'settings.json'), 'utf8')
+    ) as AppSettings;
+    expect(stored.ffmpegPath).toBe(installed.ffmpeg.path);
+    expect(stored.ffprobePath).toBe(installed.ffprobe.path);
+    await done.click();
+
+    await setup.click();
+    await expect(
+      installer.getByText('Installed version', { exact: true })
+    ).toBeVisible();
+    await expect(
+      installer.getByText(/keep using the installed version/)
+    ).toBeVisible();
+    const sameBuild = installer
+      .getByRole('group', { name: 'Same version' })
+      .getByRole('radio', { name: /BtbN.*9.1/ });
+    await expect(sameBuild).not.toBeChecked();
+    await expect(download).toBeDisabled();
+    await sameBuild.check();
+    const reinstall = installer.getByRole('button', {
+      name: 'Download and reinstall',
+    });
+    await reinstall.click();
+    await expect(installer.getByRole('alert')).toContainText(
+      'SHA-256 checksum did not match'
+    );
+    expect(await readStatus(window)).toEqual(installed);
+    const retry = installer.getByRole('button', { name: 'Retry' });
+    await expect(retry).toBeVisible();
+    await installer.getByRole('button', { name: 'Back' }).click();
+    await expect(sameBuild).toBeChecked();
+    await reinstall.click();
+    await expect(done).toBeVisible();
+  } finally {
+    await app.close();
+  }
 });

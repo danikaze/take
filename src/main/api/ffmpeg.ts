@@ -1,10 +1,19 @@
-import { createBinaryResolver } from '@main/binaries';
-import type { BinaryResolver } from '@main/binaries';
+import { join } from 'node:path';
+
+import { app } from 'electron';
+
+import {
+  createBinaryResolver,
+  fetchFfmpegBuilds,
+  installFfmpegBuild,
+} from '@main/binaries';
+import type { BinaryResolver, InstallableBuild } from '@main/binaries';
 import { log } from '@main/logs';
-import { readSetting, writeSetting } from '@main/settings';
+import { readSetting, writeBinaryPaths } from '@main/settings';
 import { BINARY_NAMES, isBinaryPaths } from '@shared/api';
 import type { AppApi, FfmpegStatus } from '@shared/api';
 
+import { pickFile } from './dialogs';
 import { emitApiEvent } from './events';
 
 /**
@@ -15,6 +24,11 @@ import { emitApiEvent } from './events';
  * once, so the snapshot is usually ready before the renderer asks.
  */
 let resolver: BinaryResolver | undefined;
+let catalog = new Map<string, InstallableBuild>();
+let catalogRequest: ReturnType<typeof fetchFfmpegBuilds> | undefined;
+let installation: AbortController | undefined;
+const managedDirectory = (): string =>
+  join(app.getPath('userData'), 'bin', `${process.platform}-${process.arch}`);
 
 /**
  * Logs a new resolution snapshot, one entry per binary: what resolved
@@ -49,10 +63,8 @@ export function getBinaryResolver(): BinaryResolver {
       ffmpeg: readSetting('ffmpegPath'),
       ffprobe: readSetting('ffprobePath'),
     }),
-    writePaths: ({ ffmpeg, ffprobe }) => {
-      writeSetting('ffmpegPath', ffmpeg);
-      writeSetting('ffprobePath', ffprobe);
-    },
+    writePaths: writeBinaryPaths,
+    managedDirectory: managedDirectory(),
   });
   resolver.on('changed', (status) => {
     logStatus(status);
@@ -92,5 +104,82 @@ export const ffmpegHandlers: AppApi['ffmpeg'] = {
       log.warn('Binary paths rejected, nothing stored:', result.errors);
     }
     return result;
+  },
+  async listBuilds() {
+    catalogRequest ??= fetchFfmpegBuilds(process.platform, process.arch);
+    try {
+      const result = await catalogRequest;
+      catalog = new Map(result.builds.map((build) => [build.id, build]));
+      return result;
+    } finally {
+      catalogRequest = undefined;
+    }
+  },
+
+  async installBuild(id) {
+    const build = catalog.get(id);
+    if (!build) {
+      return {
+        ok: false,
+        error: 'Refresh the version list and select a build.',
+      };
+    }
+    if (installation) {
+      return { ok: false, error: 'An FFmpeg installation is already running.' };
+    }
+    installation = new AbortController();
+    try {
+      await installFfmpegBuild({
+        build,
+        directory: managedDirectory(),
+        platform: process.platform,
+        signal: installation.signal,
+        report: (progress) => emitApiEvent('ffmpeg.installProgress', progress),
+        activate: (paths) => getBinaryResolver().setPaths(paths),
+      });
+      return { ok: true };
+    } catch (error) {
+      if (installation.signal.aborted) {
+        log.info(
+          `Cancelled installation of FFmpeg ${build.version} from ${build.provider}`
+        );
+        return { ok: false, error: 'Download cancelled.' };
+      }
+      log.warn(
+        `Installation of FFmpeg ${build.version} from ${build.provider} failed:`,
+        error
+      );
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Try again or choose another version.';
+      return {
+        ok: false,
+        error:
+          message === 'fetch failed'
+            ? 'Could not reach the download provider. Check your connection and try again.'
+            : message,
+      };
+    } finally {
+      installation = undefined;
+    }
+  },
+
+  async cancelInstall() {
+    installation?.abort();
+  },
+
+  async chooseExisting() {
+    const paths = { ffmpeg: '', ffprobe: '' };
+    for (const binary of BINARY_NAMES) {
+      const path = await pickFile({
+        title: `Select ${binary}`,
+        defaultPath: paths.ffmpeg || undefined,
+        properties: ['openFile'],
+      });
+      if (!path) return undefined;
+      paths[binary] = path;
+    }
+    return ffmpegHandlers.setPaths(paths);
   },
 };

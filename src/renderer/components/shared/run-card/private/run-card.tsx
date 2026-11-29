@@ -35,6 +35,8 @@ export type RunCardProps = {
   onCancel?: () => void;
   /** Failed only: called by "Retry". */
   onRetry?: () => void;
+  /** Offers another version when the managed build may be incompatible. */
+  onChooseFfmpegVersion?: () => void;
   /**
    * Done/failed only: called by "Dismiss" — clears the run and its jobs
    * from the list. Nothing is undone.
@@ -69,6 +71,7 @@ export const RunCard: FC<RunCardProps> = ({
   onRun,
   onCancel,
   onRetry,
+  onChooseFfmpegVersion,
   onDismiss,
 }) => {
   const status = statusLabel(run.status);
@@ -127,6 +130,16 @@ export const RunCard: FC<RunCardProps> = ({
           <p className="font-mono text-[11px] text-danger select-text">
             {run.error.excerpt}
           </p>
+        )}
+        {onChooseFfmpegVersion && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+            <span>
+              If this build is incompatible, try an earlier stable release.
+            </span>
+            <Button size="sm" onClick={onChooseFfmpegVersion}>
+              Choose FFmpeg version
+            </Button>
+          </div>
         )}
         {run.log && <ExecutionLog>{run.log}</ExecutionLog>}
       </div>

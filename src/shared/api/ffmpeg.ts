@@ -13,6 +13,12 @@
  */
 import { isOneOf } from '@shared/utils/one-of';
 
+import type {
+  FfmpegBuildCatalog,
+  FfmpegInstallProgress,
+  FfmpegInstallResult,
+} from './ffmpeg-install';
+
 /** The binaries the app resolves as ONE set (see {@link BinaryName}). */
 export const BINARY_NAMES = ['ffmpeg', 'ffprobe'] as const;
 
@@ -86,6 +92,8 @@ export type BinaryError = {
 export type BinaryStatus = {
   /** Where the binary came from (see {@link BinarySource}). */
   source: BinarySource;
+  /** The configured executable lives in Take's download directory. */
+  managed?: true;
   /**
    * The path main spawns — the configured one, or the detected one. Absent
    * for `none`. Kept as configured/found (`/opt/homebrew/bin/ffmpeg`, a
@@ -188,6 +196,10 @@ export type FfmpegApiNamespace = {
    * `settings.set` rejects them (see `MAIN_OWNED_SETTING_KEYS`).
    */
   setPaths(paths: BinaryPaths): Promise<SetPathsResult>;
+  listBuilds(): Promise<FfmpegBuildCatalog>;
+  installBuild(id: string): Promise<FfmpegInstallResult>;
+  cancelInstall(): Promise<void>;
+  chooseExisting(): Promise<SetPathsResult | undefined>;
 };
 
 /**
@@ -199,6 +211,10 @@ export const FFMPEG_METHOD_NAMES = [
   'getStatus',
   'detectSystem',
   'setPaths',
+  'listBuilds',
+  'installBuild',
+  'cancelInstall',
+  'chooseExisting',
 ] as const satisfies readonly (keyof FfmpegApiNamespace & string)[];
 
 /**
@@ -208,6 +224,7 @@ export const FFMPEG_METHOD_NAMES = [
 export type FfmpegApiEvents = {
   /** The resolution changed — at launch, after `detectSystem`/`setPaths`. */
   'ffmpeg.statusChanged': FfmpegStatus;
+  'ffmpeg.installProgress': FfmpegInstallProgress;
 };
 
 /**
@@ -216,4 +233,5 @@ export type FfmpegApiEvents = {
  */
 export const FFMPEG_EVENT_NAMES = [
   'ffmpeg.statusChanged',
+  'ffmpeg.installProgress',
 ] as const satisfies readonly (keyof FfmpegApiEvents)[];

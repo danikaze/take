@@ -8,7 +8,7 @@ import { OpenMediaIcon, WarningIcon } from '@renderer/components/ui/icons';
 import { useFileDrop } from '@renderer/screens/use-file-drop';
 import { useAppConstants } from '@renderer/shared/app-constants';
 import { useFfmpegStatus } from '@renderer/state/ffmpeg';
-import { useNavigation } from '@renderer/state/navigation';
+import { openFfmpegInstaller } from '@renderer/state/ffmpeg-install';
 import { useRecentMediaFiles } from '@renderer/state/recent-media';
 import {
   openDroppedFile,
@@ -28,7 +28,6 @@ import { WorkspaceDemoEntry } from './workspace-demo-entry';
  */
 export const WelcomeScreen: FC = () => {
   const { productName } = useAppConstants();
-  const { navigate } = useNavigation();
   const ffmpegStatus = useFfmpegStatus();
   const missingBinaries = ffmpegStatus ? unavailableBinaries(ffmpegStatus) : [];
   const needsSetup = missingBinaries.length > 0;
@@ -56,12 +55,7 @@ export const WelcomeScreen: FC = () => {
                 {missingBinaries.length === 1 ? 'is' : 'are'} unavailable.
               </p>
             </div>
-            <Button
-              size="sm"
-              onClick={() =>
-                navigate({ screen: 'settings', section: 'advanced' })
-              }
-            >
+            <Button size="sm" onClick={openFfmpegInstaller}>
               Set up ffmpeg
             </Button>
           </div>

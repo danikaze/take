@@ -19,7 +19,7 @@ function parentWindow(): BrowserWindow | undefined {
 }
 
 /** Shows a single-file picker and returns the selected path, if any. */
-async function pickFile(
+export async function pickFile(
   options: OpenDialogOptions
 ): Promise<string | undefined> {
   const parent = parentWindow();

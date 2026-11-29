@@ -1,4 +1,4 @@
-import { isAbsolute } from 'node:path';
+import { isAbsolute, relative, sep } from 'node:path';
 
 import { probeBinaryVersion } from '@main/ffmpeg';
 import type { BinaryVersionResult } from '@main/ffmpeg';
@@ -30,6 +30,8 @@ export type BinaryResolverOptions = {
   readPaths: () => BinaryPaths;
   /** Persists the configured paths — called ONLY after every path probed fine. */
   writePaths: (paths: BinaryPaths) => void;
+  /** Take's per-platform download directory, when supplied by main. */
+  managedDirectory?: string;
   /** The probe. Defaults to layer A's; injectable for tests. */
   probe?: (
     path: string,
@@ -107,6 +109,7 @@ function sameStatus(a: FfmpegStatus, b: FfmpegStatus): boolean {
     const y = b[name];
     return (
       x.source === y.source &&
+      x.managed === y.managed &&
       x.path === y.path &&
       x.version === y.version &&
       x.error?.kind === y.error?.kind &&
@@ -173,9 +176,20 @@ export function createBinaryResolver(
   ): Promise<BinaryStatus> {
     if (configured !== '') {
       const probed = await probeAs(probe, name, configured);
-      return 'version' in probed
-        ? { source: 'configured', path: configured, version: probed.version }
-        : { source: 'configured', path: configured, error: probed.error };
+      const insideManagedDirectory = options.managedDirectory
+        ? relative(options.managedDirectory, configured)
+        : '';
+      const managed =
+        insideManagedDirectory !== '' &&
+        insideManagedDirectory !== '..' &&
+        !insideManagedDirectory.startsWith(`..${sep}`) &&
+        !isAbsolute(insideManagedDirectory);
+      return {
+        source: 'configured',
+        path: configured,
+        ...(managed ? { managed: true } : {}),
+        ...probed,
+      };
     }
     const found = detection?.[name][0];
     if (!found) return { source: 'none' };

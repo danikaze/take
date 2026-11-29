@@ -18,6 +18,10 @@ export { getAppInfo, ping, setWorkspacePanels } from './private/app';
 export { showAddStreamDialog, showOpenMediaDialog } from './private/dialogs';
 export { onApiEvent } from './private/events';
 export {
+  cancelFfmpegInstall,
+  chooseExistingFfmpeg,
+  installFfmpegBuild,
+  listFfmpegBuilds,
   detectSystemBinaries,
   getFfmpegStatus,
   setBinaryPaths,

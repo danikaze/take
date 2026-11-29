@@ -20,6 +20,8 @@ import type {
  * resolution (probes, maybe a login-shell lookup) is still running.
  */
 
+import { openFfmpegInstaller } from './ffmpeg-install';
+
 const store = getDefaultStore();
 
 /** The last snapshot main pushed, `undefined` until hydrated. */
@@ -54,7 +56,11 @@ export async function loadFfmpegStatus(): Promise<void> {
   api.onApiEvent('ffmpeg.statusChanged', (status) => {
     store.set(ffmpegStatusAtom, status);
   });
-  store.set(ffmpegStatusAtom, await api.getFfmpegStatus());
+  const status = await api.getFfmpegStatus();
+  store.set(ffmpegStatusAtom, status);
+  if (!isFfmpegReady(status)) {
+    openFfmpegInstaller();
+  }
 }
 
 /**

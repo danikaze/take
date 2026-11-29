@@ -5,6 +5,7 @@ import { AppNavBar } from '@renderer/components/shared/app-nav-bar';
 import { AppStatusBar } from '@renderer/components/shared/app-status-bar';
 import { AppTopBar } from '@renderer/components/shared/app-top-bar';
 import { DiscardChangesDialog } from '@renderer/components/shared/discard-changes-dialog';
+import { FfmpegInstallDialog } from '@renderer/components/shared/ffmpeg-install-dialog';
 import { OpenMediaErrorDialog } from '@renderer/components/shared/open-media-error-dialog';
 import { AboutScreen } from '@renderer/screens/about-screen';
 import { JobsScreen } from '@renderer/screens/jobs-screen';
@@ -14,6 +15,16 @@ import { WelcomeScreen } from '@renderer/screens/welcome-screen';
 import { WorkspaceScreen } from '@renderer/screens/workspace-screen';
 import { useAppConstants } from '@renderer/shared/app-constants';
 import { useFfmpegAvailability, useFfmpegStatus } from '@renderer/state/ffmpeg';
+import {
+  backToFfmpegSelection,
+  cancelInstall,
+  chooseExistingFfmpeg,
+  closeFfmpegInstaller,
+  installFfmpeg,
+  openFfmpegInstaller,
+  refreshFfmpegBuilds,
+  useFfmpegInstallStep,
+} from '@renderer/state/ffmpeg-install';
 import { useJobsSummary } from '@renderer/state/jobs';
 import { useNavigation } from '@renderer/state/navigation';
 import type { ScreenName } from '@renderer/state/navigation';
@@ -24,6 +35,7 @@ import {
   useMediaOpenFailure,
   usePendingMediaRequest,
 } from '@renderer/state/workspace';
+import type { FfmpegStatus } from '@shared/api';
 import { fileBaseName } from '@shared/utils/file-path';
 import { formatFfmpegWarning, formatJobsStatus } from '@shared/utils/format';
 
@@ -47,7 +59,7 @@ const SCREEN_VIEWS: Record<Exclude<ScreenName, 'workspace'>, ReactNode> = {
  * whichever screen is active. Same for the ONE "could not open" dialog, fed
  * by the state's last failed open (a vanished file, a folder, …). While the
  * ffmpeg/ffprobe binaries are unresolved (roadmap 4.6), the status bar
- * swaps its jobs summary for a warning that opens Settings → Advanced.
+ * swaps its jobs summary for a warning that opens the FFmpeg installer.
  *
  * @returns The rendered app.
  */
@@ -127,10 +139,9 @@ const App: FC = () => {
         jobsStatus={formatJobsStatus(runningCount, pendingCount)}
         onJobsClick={() => navigate({ screen: 'jobs' })}
         warning={ffmpegWarning}
-        onWarningClick={() =>
-          navigate({ screen: 'settings', section: 'advanced' })
-        }
+        onWarningClick={openFfmpegInstaller}
       />
+      <AppFfmpegInstaller status={ffmpegStatus} />
       {pendingRequest.request && media && (
         <DiscardChangesDialog
           open
@@ -156,6 +167,28 @@ const App: FC = () => {
         />
       )}
     </div>
+  );
+};
+
+const AppFfmpegInstaller: FC<{ status?: FfmpegStatus }> = ({ status }) => {
+  const ffmpegInstallStep = useFfmpegInstallStep();
+  const currentVersion =
+    status?.ffmpeg.managed &&
+    status.ffprobe.managed &&
+    status.ffmpeg.version === status.ffprobe.version
+      ? status.ffmpeg.version
+      : undefined;
+  return (
+    <FfmpegInstallDialog
+      state={ffmpegInstallStep}
+      currentVersion={currentVersion}
+      onClose={closeFfmpegInstaller}
+      onInstall={(build) => void installFfmpeg(build)}
+      onCancel={() => void cancelInstall()}
+      onBack={backToFfmpegSelection}
+      onRefresh={refreshFfmpegBuilds}
+      onChooseExisting={() => void chooseExistingFfmpeg()}
+    />
   );
 };
 

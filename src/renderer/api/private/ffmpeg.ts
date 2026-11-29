@@ -16,3 +16,12 @@ export const detectSystemBinaries: AppApi['ffmpeg']['detectSystem'] = () =>
   bridge().ffmpeg.detectSystem();
 export const setBinaryPaths: AppApi['ffmpeg']['setPaths'] = (paths) =>
   bridge().ffmpeg.setPaths(paths);
+
+export const listFfmpegBuilds: AppApi['ffmpeg']['listBuilds'] = () =>
+  bridge().ffmpeg.listBuilds();
+export const installFfmpegBuild: AppApi['ffmpeg']['installBuild'] = (id) =>
+  bridge().ffmpeg.installBuild(id);
+export const cancelFfmpegInstall: AppApi['ffmpeg']['cancelInstall'] = () =>
+  bridge().ffmpeg.cancelInstall();
+export const chooseExistingFfmpeg: AppApi['ffmpeg']['chooseExisting'] = () =>
+  bridge().ffmpeg.chooseExisting();

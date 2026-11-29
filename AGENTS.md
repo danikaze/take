@@ -645,14 +645,14 @@ synchronization (global delay, per-line time and duration edits).
      at info level and clears the path, and startup shows Welcome without a
      dialog.
      When binary resolution reports missing ffmpeg or ffprobe, Welcome replaces
-     its drop area with a warning naming the unavailable tools and a shortcut
-     to Settings → Advanced. Welcome ignores file drops in that state.
+     its drop area with a warning naming the unavailable tools and a button
+     that opens the FFmpeg installer. Welcome ignores file drops in that state.
 4. ⏳ ffmpeg availability & invocation (design DECIDED — replaces the earlier
    "bundle via extraResources" idea: binaries are RESOLVED at runtime, never
    shipped in the installers, so the app never distributes ffmpeg — GPL
    conveyance stays with the builder/user, and GPL full-codec builds are fine
    since we spawn a separate process, never link). **Decisions taken 2026-09
-   (do not reopen):** (1) resolved at runtime, never shipped; (2) three
+   and revised 2026-11:** (1) resolved at runtime, never shipped; (2) three
    sources, all kept — (a) a system install, auto-detected, (b) the
    app-managed download, the DEFAULT OFFER for end users, (c) a user-picked
    binary — and the stored setting is a PATH per binary, never a version:
@@ -662,14 +662,10 @@ synchronization (global delay, per-line time and duration edits).
    candidate → system; else custom); a rotted path fails its probe and lands
    in 4.6's degraded flow — it never silently falls back to detection; (3)
    `ffmpeg` and `ffprobe` are ONE set from day one (the media probe needs
-   ffprobe); (4) the managed download uses a COMMITTED manifest (version,
-   URL, sha256 per platform+arch), pinned, refreshed by a maintenance
-   script, the hash verified against the manifest shipped INSIDE the app —
-   never against a checksum fetched from the same host; (5) implementation
-   order: the resolver core (✅ landed 2026-09 — 4.1 a, 4.3, 4.5 and 4.6's
-   first slices below), then the custom-path picker through the existing
-   `dialogs` namespace, then the managed download + transparency dialog +
-   progress events, last, before the first release.
+   ffprobe); (4) the managed installer queries providers live. A Take-verified
+   list is optional and can offer tested builds for recovery alongside live
+   results (see 4.2, revised 2026-11). The resolver core landed in 2026-09.
+   The custom-path picker, managed download, and progress events are implemented.
    - 4.1 **Three-way source setting** (Settings → Advanced + the first-run
      dialog): (a) ✅ the system-installed ffmpeg — auto-detected best-effort
      by `detectSystem` (`src/main/binaries`): the platform's known install
@@ -689,20 +685,57 @@ synchronization (global delay, per-line time and duration edits).
      (`/opt/homebrew/bin/ffmpeg`, a symlink — never its Cellar realpath,
      which changes on every brew upgrade). While no path is configured the
      first candidate is used (`source: 'detected'`) — owner-confirmed, so
-     development needs zero setup. (b) the app-managed download (the
-     DEFAULT offer) and (c) a user-picked binary via the OS file picker
-     follow in order (5); the Advanced section shows each binary's status
-     today (4.6) and grows the choice then.
-   - 4.2 **Managed download** goes to `app.getPath('userData')/bin/…`
-     (per platform+arch) — NEVER the install dir (signed/read-only). Full
-     transparency before fetching: the dialog first resolves and shows the
-     version, sha256, and source URL, and the user confirms (copy must stay
-     clean and non-technical); then a progress bar during download — the
-     FIRST real main→renderer push events, the same pattern job progress
-     reuses in step 5 — hash verified, `chmod +x` on mac/linux, cancel and
-     offline failures handled. Builder + pinned-vs-latest policy: still to
-     decide when implementing (leaning pinned releases of a known builder,
-     e.g. BtbN/gyan/martin-riedl).
+     development needs zero setup. (b) ✅ the app-managed download is the
+     preferred option in the installer. (c) ✅ **Use existing tools** opens
+     a native file picker for each binary and saves both after they pass
+     validation. Settings → Advanced shows the active paths and source.
+   - 4.2 ✅ **Managed download** goes to `app.getPath('userData')/bin/…`,
+     alongside `settings.json`, under a platform and architecture subfolder.
+     `FfmpegInstallDialog` is a floating modal with a horizontal indicator
+     of four numbered circles. The panel keeps the same size across steps,
+     fits within the window, and scrolls the step content above the fixed
+     action row. It renders a separate component per step:
+     1. **Fetching data.** Show “Retrieving latest versions” with a spinner.
+        Query Gyan and BtbN on Windows, BtbN and Martin Riedl on Linux, and
+        Martin Riedl on macOS. Match the running app's OS and architecture.
+     2. **Version selection.** Show the provider, build flavor, and version
+        for each compatible result, and indicate provider lookup failures.
+        Main logs each provider lookup and the versions it returned. Failed
+        lookups and rejected metadata include request URLs, HTTP status
+        codes, and network causes when available.
+        Gyan's stable redirect resolves the current tag, independent of
+        nightly releases in the same GitHub repository. BtbN supplies stable
+        release branch builds (ZIP on Windows, tar.xz on Linux). Martin Riedl
+        supplies separate ZIPs for the matching release versions.
+        Preselect the newest stable release by numeric version, preferring
+        Gyan on a tie. Make the source URL and expected SHA-256 available
+        before the user confirms **Download and install**. A newer build
+        can be installed as soon as it is available from the provider. If
+        Take supplies a list of tested builds, label only exact matches
+        **Verified by Take** and keep those builds selectable for recovery.
+        With a working managed pair, show the installed build banner above
+        the catalog and group downloads into newer, same, and older releases.
+        Compare the numeric release and ignore provider suffixes. Preselect
+        a newer release when available. Reinstalling or choosing an older
+        release requires selecting it explicitly.
+     3. **Download.** Report combined bytes downloaded against the total when
+        all archive sizes are known, and show indeterminate progress otherwise.
+        Main logs archive download starts, final byte counts or failures,
+        checksum verification, extraction, executable validation, and
+        activation or cancellation.
+        Keep verification, extraction, and installation in this step.
+        Verify each archive against the expected SHA-256 from the provider's
+        release metadata, or Take's recorded hash for a Take-verified build,
+        before extraction. Set execute permissions on macOS and Linux. Stage
+        and probe both executables from the same build, then activate them
+        by saving both absolute paths together. Handle cancellation and offline
+        failures without changing the active paths.
+     4. **Result.** Keep the dialog open on success until the user clicks
+        **Done**. On failure, show the error and offer **Retry** for the same
+        build or **Back** to version selection.
+        If a failure suggests an incompatibility with the managed build, offer
+        a Take-verified build when available, or an earlier stable release
+        listed by the provider. The user chooses whether to switch.
    - 4.3 ✅ **The stored setting is ONLY a path per binary — never a version.**
      Main derives version/license by PROBING the configured binary
      (`spawn <path> -version`, args array, never a shell string) and that
@@ -748,9 +781,12 @@ synchronization (global delay, per-line time and duration edits).
      that, and a fetch-once `getInfo` field would have gone stale the moment
      the user configured a path; Settings → Advanced is the binaries' one
      home, and `AppInfo` keeps only `isPackaged`.
-     Download + progress events come with order (5). `setPaths`' only
-     caller until the picker lands is the e2e (`tests/e2e/ffmpeg.spec.ts`)
-     — an accepted, short-lived exception to "no dead methods".
+     The installer adds `listBuilds`, `installBuild`, `cancelInstall`,
+     and `chooseExisting`. Main retains the download metadata and the
+     renderer selects by build ID. `ffmpeg.installProgress` carries a
+     snapshot of the phase and aggregate byte counts. The run card offers
+     to choose an earlier release for likely managed-build incompatibilities.
+     A Take-curated list remains optional and has no entries yet.
    - 4.6 ⏳ **First-run / degraded flow** — FIRST SLICE ✅ (the status-bar
      warning + the Advanced section): `state/ffmpeg.ts` mirrors the
      snapshot (the push shape: `loadFfmpegStatus()` subscribes, then
@@ -761,22 +797,20 @@ synchronization (global delay, per-line time and duration edits).
      lacks a version the status bar swaps the jobs summary for a clickable
      `ffmpeg not available · set up` warning (`formatFfmpegWarning`,
      `@shared/utils/format`; `AppStatusBar`'s `warning`/`onWarningClick`
-     props) that opens Settings AT the re-created Advanced section
-     (`SettingsActiveScreen` gained an optional `section` parameter — the
-     first navigation parameter; the screen scrolls to it on arrival). The
-     section shows each binary's version, source tag and path, or its
-     probe error, plus a "Detect again" row. SECOND SLICE ✅ (with 5.6's
+     props). The Advanced section shows each binary's version, source tag
+     and path, or its probe error, plus a "Detect again" row. SECOND SLICE ✅ (with 5.6's
      probe, 2026-09-25): the Streams panel's skeleton — with no ffprobe,
      `media.probe` answers `binary-unavailable` and the panel renders its
      header with "`ffprobe` is not available…" and a "Set up ffmpeg" button
      opening Settings → Advanced (`PanelStreams`' `probeError`/
      `onSetUpFfmpeg`; e2e-covered on ANY machine by seeding the user-data
      dir with bogus binary paths, `createUserDataDir(seed)`). The
-     Subtitles/Timeline skeletons follow with the cue reads. STILL TO COME,
-     with the download (order (5)): the setup dialog on EVERY launch
-     (configuring ffmpeg is core — deliberately no "don't show again"),
-     dismissible into degraded mode, and the jobs runner hard-guard
-     (staging is naturally impossible without probed streams).
+     Subtitles/Timeline skeletons follow with the cue reads. THIRD SLICE ✅
+     (managed setup): the dialog opens once per launch
+     after detection if either tool is unavailable, and the Welcome warning
+     and bottom status-bar warning reopen that same modal over the current
+     screen. It is dismissible into degraded mode. Settings → Advanced
+     also opens the dialog to install or switch builds.
    - 4.7 ✅ **Prerequisite already landed (3.17): settings live on disk** in
      main's `electron-store` file, so the configured ffmpeg path becomes just
      another `AppSettings` key that main reads directly — no renderer round
@@ -3048,13 +3082,6 @@ folder, Open in editor).
   subtitles (tooltip: "Bitmap subtitles can't be extracted yet"), the
   `extractStream` action refuses them too, and the follow-up re-enables
   the button with the right extension.
-- ffmpeg binary sourcing for the managed download — the MECHANISM is decided
-  (roadmap step 4, decision (4): a committed, pinned manifest with URL +
-  sha256 per platform+arch, refreshed by a maintenance script, verified
-  against the in-app copy) and GPL full-codec builds are acceptable
-  (spawned, never linked; never redistributed by us); the remaining choice
-  is WHICH builder to pin (BtbN / gyan / martin-riedl, …), made when the
-  download lands (order (5)).
 - **Audio proxy follow-ups (landed 2026-10-05 "to see how it goes" — roadmap 5.6's
   fourth slice; none decided).** Measured: ~15–25 s and ~110 MB for a two-hour 5.1 film
   with libopus, about twice that on the AAC fallback; most of it is reading the file.
