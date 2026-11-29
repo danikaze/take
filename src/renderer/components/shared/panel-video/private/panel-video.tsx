@@ -108,9 +108,8 @@ function audioTrackLabel(stream: AudioStreamDescriptor): string {
 
 /** The Subtitle-track select label for one stream (`#4 srt · eng`). */
 function subtitleTrackLabel(stream: SubtitleStreamDescriptor): string {
-  return `#${stream.index} ${formatCodec(stream.codec)}${
-    stream.language ? ` · ${stream.language}` : ''
-  }`;
+  const detail = [stream.title, stream.language].filter(Boolean).join(' · ');
+  return `#${stream.index} ${formatCodec(stream.codec)}${detail ? ` · ${detail}` : ''}`;
 }
 
 /**

@@ -14,13 +14,11 @@ import {
   useLoadedMedia,
   usePlayback,
   useWorkspaceAudioStreams,
+  useWorkspaceSubtitleStreams,
 } from '@renderer/state/workspace';
 import type { AudioProxyView, LoadedMedia } from '@renderer/state/workspace';
 import { isPreviewPlayableAudio } from '@shared/media';
-import type {
-  AudioStreamDescriptor,
-  SubtitleStreamDescriptor,
-} from '@shared/media';
+import type { AudioStreamDescriptor } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 
 import { useProxyAudio } from './use-proxy-audio';
@@ -224,9 +222,7 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
     [media.streams]
   );
   const audioStreams = useWorkspaceAudioStreams();
-  const subtitleStreams = media.streams.filter(
-    (stream): stream is SubtitleStreamDescriptor => stream.type === 'subtitle'
-  );
+  const subtitleStreams = useWorkspaceSubtitleStreams();
   // The streams the element itself can play — exactly the ones Chromium
   // lists in `audioTracks`.
   const decodableAudioStreams = useMemo(

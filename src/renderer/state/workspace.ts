@@ -505,12 +505,14 @@ const audioProxyProgressAtom = atom<
 >(undefined);
 
 /**
- * Stream index of the subtitle track overlaid on the preview; `undefined` =
+ * Embedded index or staged job ID of the Preview subtitle; `undefined` =
  * subtitles off. Deliberately distinct from the EDITED subtitle stream
  * (`primarySubtitleIndexAtom`). State-layer internal (subtitle-editing
  * derives the overlay text); components use {@link usePlayback}.
  */
-export const overlaySubtitleIndexAtom = atom<number | undefined>(undefined);
+export const overlaySubtitleKeyAtom = atom<number | string | undefined>(
+  undefined
+);
 
 /**
  * URL backing the real `<video>` element: the `take-media://` URL of a
@@ -684,6 +686,33 @@ const stagedSubtitleReadsAtom = atom<
   ReadonlyMap<string, MediaSubtitlesResult | undefined>
 >(new Map());
 const selectedStagedSubtitleJobAtom = atom<string | undefined>(undefined);
+
+const workspaceSubtitleStreamsAtom = atom((get) =>
+  [
+    ...(get(embeddedStreamsAtom) ?? []),
+    ...get(stagedAdditionsAtom).map(({ stream }) => stream),
+  ].filter(
+    (stream): stream is SubtitleStreamDescriptor => stream.type === 'subtitle'
+  )
+);
+
+/** Embedded and staged subtitle tracks offered by the Preview. */
+export function useWorkspaceSubtitleStreams(): readonly SubtitleStreamDescriptor[] {
+  return useAtomValue(workspaceSubtitleStreamsAtom);
+}
+
+/** The external subtitle currently overlaid in the Preview. */
+export const overlayStagedSubtitleAtom = atom((get) => {
+  const key = get(overlaySubtitleKeyAtom);
+  return typeof key === 'string' ? getStagedSubtitle(get, key) : undefined;
+});
+
+const overlaySubtitleIndexAtom = atom((get) => {
+  const key = get(overlaySubtitleKeyAtom);
+  return typeof key === 'number'
+    ? key
+    : get(overlayStagedSubtitleAtom)?.stream.index;
+});
 
 /** The second selected text subtitle, keyed by index or stable staged job ID. */
 export const secondarySubtitleAtom = atom((get) => {
@@ -1119,7 +1148,7 @@ function resetWorkspace(
     defaultAudioIndex(media?.streams ?? [])
   );
   store.set(audioProxyProgressAtom, undefined);
-  store.set(overlaySubtitleIndexAtom, undefined);
+  store.set(overlaySubtitleKeyAtom, undefined);
   store.set(stagedSubtitleReadsAtom, new Map());
   store.set(resetSubtitleEditingAtom);
 }
@@ -1884,7 +1913,7 @@ function setPrimarySubtitle(key?: number | string): void {
   }
   store.set(selectedStagedSubtitleJobAtom, undefined);
   store.set(primarySubtitleIndexAtom, key);
-  if (key !== undefined) store.set(overlaySubtitleIndexAtom, key);
+  if (key !== undefined) store.set(overlaySubtitleKeyAtom, key);
   if (key !== undefined && store.get(layoutPresetAtom) === 'streams') {
     setLayoutPreset('all');
   }
@@ -2569,10 +2598,14 @@ export function selectAudio(index: number): void {
 /**
  * Selects the subtitle track overlaid on the preview.
  *
- * @param index - The subtitle stream's container index; `undefined` = off.
+ * @param index - The subtitle stream's displayed index; `undefined` = off.
  */
 export function selectSubtitle(index: number | undefined): void {
-  store.set(overlaySubtitleIndexAtom, index);
+  const staged = store
+    .get(stagedAdditionsAtom)
+    .find(({ stream }) => stream.index === index && stream.type === 'subtitle');
+  store.set(overlaySubtitleKeyAtom, staged?.jobId ?? index);
+  if (staged) ensureStagedSubtitleRead(staged.jobId, true);
 }
 
 /** What {@link useLoadedMedia} returns. */

@@ -1869,6 +1869,10 @@ found` rows) and drives `setPaths` with paths that are missing/not
      Timeline before the run. `media.readStagedSubtitles` resolves the active
      job's external file and uses the shared text-cue reader. The preview is
      editable and exportable as described in 6.5.
+     The Preview subtitle selector offers staged tracks by title alongside
+     embedded tracks. It renders their current cue edits before remuxing.
+     Preview follows a staged subtitle by job ID and turns the overlay off if
+     that addition leaves the queue.
      Staged audio is offered in the Preview and Timeline audio selectors.
      Selecting its Streams row also opens the Timeline if hidden. The Timeline
      reads peaks from the external file. Preview uses a synchronized audio proxy

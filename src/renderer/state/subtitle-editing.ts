@@ -34,7 +34,8 @@ import {
   cueLanguageSourcesAtom,
   extractStream,
   loadedMediaAtom,
-  overlaySubtitleIndexAtom,
+  overlayStagedSubtitleAtom,
+  overlaySubtitleKeyAtom,
   playbackClockAtom,
   playbackDurationAtom,
   primaryStagedSubtitleAtom,
@@ -292,8 +293,10 @@ const exportableSubtitleAtom = atom((get) => {
  * show up live.
  */
 const overlayCuesAtom = atom<readonly SubtitleCue[]>((get) => {
-  const index = get(overlaySubtitleIndexAtom);
-  return index === undefined ? NO_CUES : get(editedCuesFamily(index));
+  const staged = get(overlayStagedSubtitleAtom);
+  if (staged) return getEditedStagedCues(staged, get);
+  const key = get(overlaySubtitleKeyAtom);
+  return typeof key === 'number' ? get(editedCuesFamily(key)) : NO_CUES;
 });
 
 const store = getDefaultStore();

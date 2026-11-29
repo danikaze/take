@@ -386,6 +386,13 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
     'src',
     /sample-multitrack\.mkv$/
   );
+  const previewPanel = preview.locator('../..');
+  const subtitleSelect = previewPanel.getByRole('button', {
+    name: 'Subtitle',
+    exact: true,
+  });
+  await subtitleSelect.click();
+  await window.getByRole('option', { name: /extra\.ara\.srt/ }).click();
   await subtitleRow.click();
   const subtitles = window
     .getByRole('heading', { name: 'Subtitles' })
@@ -395,7 +402,13 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
   const save = subtitles.getByRole('button', { name: 'Save', exact: true });
   await expect(save).toBeDisabled();
   await subtitles.getByRole('cell', { name: 'مرحبًا.', exact: true }).click();
+  await expect(
+    previewPanel.getByText('مرحبًا.', { exact: true })
+  ).toBeVisible();
   await subtitles.locator('textarea').fill('مرحبًا بك.');
+  await expect(
+    previewPanel.getByText('مرحبًا بك.', { exact: true })
+  ).toBeVisible();
   await subtitles.getByRole('button', { name: '+', exact: true }).click();
   await expect(save).toBeEnabled();
   await save.click();
