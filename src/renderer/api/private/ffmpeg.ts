@@ -21,6 +21,8 @@ export const detectSystemBinaries: AppApi['ffmpeg']['detectSystem'] = () =>
 export const setBinaryPaths: AppApi['ffmpeg']['setPaths'] = (paths) =>
   bridge().ffmpeg.setPaths(paths);
 
+export const getFfmpegUpdateCheck: AppApi['ffmpeg']['getUpdateCheck'] = () =>
+  bridge().ffmpeg.getUpdateCheck();
 export const listFfmpegBuilds: AppApi['ffmpeg']['listBuilds'] = () =>
   bridge().ffmpeg.listBuilds();
 export const installFfmpegBuild: AppApi['ffmpeg']['installBuild'] = (

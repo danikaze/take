@@ -730,6 +730,15 @@ synchronization (global delay, per-line time and duration edits).
         If a failure suggests an incompatibility with the managed build, offer
         a Take-verified build when available, or an earlier stable release
         listed by the provider. The user chooses whether to switch.
+        **Automatically check for FFmpeg updates** offers Never, On startup,
+        Every 7 days (default), and Monthly. Take checks in the background
+        for an installed managed pair. Weekly checks use elapsed time, and
+        monthly checks use the local calendar. Successful manual and automatic
+        lookups store the timestamp and newest known compatible release in
+        `ffmpegUpdateCheck`. A failed lookup leaves that record intact.
+        An available update is shown in Settings and in the status bar while
+        the managed pair is active. Both controls open the installer for
+        review and confirmation.
    - 4.3 ✅ **FFmpeg configuration.** Main owns `ffmpegConfiguration` in
      `AppSettings`. It stores the source choice, both managed paths,
      any explicit system paths, and the identity of the last usable

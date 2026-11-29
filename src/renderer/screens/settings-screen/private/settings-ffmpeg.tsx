@@ -15,17 +15,36 @@ import {
   selectDetectedSystem,
   selectFfmpegSource,
   useFfmpegResolution,
+  useFfmpegUpdate,
 } from '@renderer/state/ffmpeg';
 import { openFfmpegManager } from '@renderer/state/ffmpeg-install';
 import { log } from '@renderer/state/logs';
+import { useSetting } from '@renderer/state/settings';
 import { BINARY_NAMES, isFfmpegReady } from '@shared/api';
-import type { BinaryErrorKind, FfmpegSource, FfmpegStatus } from '@shared/api';
+import type {
+  BinaryErrorKind,
+  FfmpegSource,
+  FfmpegStatus,
+  FfmpegUpdateSchedule,
+} from '@shared/api';
 
 import { rowMatches } from './settings-section';
 import type { SettingsSectionProps } from './settings-section';
 
 const SYSTEM_ROW = 'System install Detect again Use detected system tools';
-const MANAGED_ROW = 'Take install Install Check for updates Download';
+const MANAGED_ROW =
+  'Take install Install Check for updates Update available Download';
+const UPDATE_SCHEDULE_LABEL = 'Automatically check for FFmpeg updates';
+const UPDATE_SCHEDULE_OPTIONS = [
+  { value: 'never', label: 'Never' },
+  { value: 'startup', label: 'On startup' },
+  { value: 'weekly', label: 'Every 7 days' },
+  { value: 'monthly', label: 'Monthly' },
+] as const;
+const UPDATE_SCHEDULE_ROW = [
+  UPDATE_SCHEDULE_LABEL,
+  ...UPDATE_SCHEDULE_OPTIONS.map(({ label }) => label),
+].join(' ');
 const SOURCE_LABEL = 'FFmpeg source';
 const SOURCE_OPTIONS = [
   { value: 'managed', label: 'Use Take-provided ffmpeg and ffprobe' },
@@ -76,6 +95,10 @@ const BinaryVersions: FC<{ status?: FfmpegStatus }> = ({ status }) => {
 
 const SettingsFfmpeg: FC<SettingsSectionProps> = ({ query }) => {
   const resolution = useFfmpegResolution();
+  const availableUpdate = useFfmpegUpdate();
+  const [updateSchedule, setUpdateSchedule] = useSetting(
+    'ffmpegUpdateSchedule'
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const hasOverride =
@@ -153,15 +176,24 @@ const SettingsFfmpeg: FC<SettingsSectionProps> = ({ query }) => {
         <SettingsRow label="Take install" align="start">
           <div className="flex min-w-0 flex-col items-start gap-2">
             <BinaryVersions status={resolution?.managed} />
-            <Button
-              size="sm"
-              disabled={!resolution}
-              onClick={openFfmpegManager}
-            >
-              {resolution && isFfmpegReady(resolution.managed)
-                ? 'Check for updates…'
-                : 'Install…'}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                disabled={!resolution}
+                onClick={openFfmpegManager}
+              >
+                {availableUpdate
+                  ? 'Update available…'
+                  : resolution && isFfmpegReady(resolution.managed)
+                    ? 'Check for updates…'
+                    : 'Install…'}
+              </Button>
+              {availableUpdate && (
+                <span className="text-xs text-ok">
+                  FFmpeg {availableUpdate} available
+                </span>
+              )}
+            </div>
           </div>
         </SettingsRow>
       )}
@@ -188,6 +220,17 @@ const SettingsFfmpeg: FC<SettingsSectionProps> = ({ query }) => {
           </div>
         </SettingsRow>
       )}
+      {rowMatches(query, FFMPEG_SECTION, UPDATE_SCHEDULE_ROW) && (
+        <SettingsRow label={UPDATE_SCHEDULE_LABEL}>
+          <Select<FfmpegUpdateSchedule>
+            aria-label={UPDATE_SCHEDULE_LABEL}
+            size="sm"
+            options={UPDATE_SCHEDULE_OPTIONS}
+            value={updateSchedule}
+            onChange={setUpdateSchedule}
+          />
+        </SettingsRow>
+      )}
       {error && (
         <p role="alert" className="px-3 pb-2 text-xs text-danger">
           {error}
@@ -200,7 +243,7 @@ const SettingsFfmpeg: FC<SettingsSectionProps> = ({ query }) => {
 export const FFMPEG_SECTION = {
   id: 'ffmpeg',
   label: 'FFmpeg',
-  rows: [SYSTEM_ROW, MANAGED_ROW, SOURCE_ROW],
+  rows: [SYSTEM_ROW, MANAGED_ROW, SOURCE_ROW, UPDATE_SCHEDULE_ROW],
   alsoMatches: [
     'binary',
     'binaries',

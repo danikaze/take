@@ -5,6 +5,7 @@ import type {
   FfmpegBuildCatalog,
   FfmpegInstallProgress,
   FfmpegInstallResult,
+  FfmpegUpdateCheck,
 } from './ffmpeg-install';
 
 /** The binaries the app resolves as ONE set (see {@link BinaryName}). */
@@ -206,6 +207,7 @@ export type FfmpegApiNamespace = {
   /** Probe and select an external pair. Empty paths revert to system detection. */
   setPaths(paths: BinaryPaths): Promise<SetPathsResult>;
   listBuilds(): Promise<FfmpegBuildCatalog>;
+  getUpdateCheck(): Promise<FfmpegUpdateCheck | null>;
   installBuild(
     id: string,
     useInstalled?: boolean
@@ -226,6 +228,7 @@ export const FFMPEG_METHOD_NAMES = [
   'detectSystem',
   'setPaths',
   'listBuilds',
+  'getUpdateCheck',
   'installBuild',
   'cancelInstall',
   'chooseExisting',
@@ -239,6 +242,7 @@ export type FfmpegApiEvents = {
   /** The resolution changed — at launch, after `detectSystem`/`setPaths`. */
   'ffmpeg.statusChanged': FfmpegResolution;
   'ffmpeg.installProgress': FfmpegInstallProgress;
+  'ffmpeg.updateCheckChanged': FfmpegUpdateCheck;
 };
 
 /**
@@ -248,4 +252,5 @@ export type FfmpegApiEvents = {
 export const FFMPEG_EVENT_NAMES = [
   'ffmpeg.statusChanged',
   'ffmpeg.installProgress',
+  'ffmpeg.updateCheckChanged',
 ] as const satisfies readonly (keyof FfmpegApiEvents)[];

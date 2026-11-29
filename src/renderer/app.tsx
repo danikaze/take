@@ -16,6 +16,7 @@ import { WelcomeScreen } from '@renderer/screens/welcome-screen';
 import { WorkspaceScreen } from '@renderer/screens/workspace-screen';
 import { useAppConstants } from '@renderer/shared/app-constants';
 import {
+  useActiveFfmpegUpdate,
   useFfmpegAvailability,
   useFfmpegResolution,
   useFfmpegStatus,
@@ -27,6 +28,7 @@ import {
   closeFfmpegInstaller,
   installFfmpeg,
   openFfmpegInstaller,
+  openFfmpegManager,
   refreshFfmpegBuilds,
   useFfmpegInstallStep,
   useInstallAndUse,
@@ -79,6 +81,7 @@ const App: FC = () => {
   const { badgeCount, runningCount, pendingCount } = useJobsSummary();
   const ffmpegAvailability = useFfmpegAvailability();
   const ffmpegStatus = useFfmpegStatus();
+  const ffmpegUpdate = useActiveFfmpegUpdate();
   const { productName } = useAppConstants();
   const ffmpegWarning =
     ffmpegAvailability === 'missing' && ffmpegStatus
@@ -148,6 +151,14 @@ const App: FC = () => {
         onJobsClick={() => navigate({ screen: 'jobs' })}
         warning={ffmpegWarning}
         onWarningClick={openFfmpegInstaller}
+        update={
+          ffmpegUpdate
+            ? {
+                text: `FFmpeg ${ffmpegUpdate} available`,
+                onClick: openFfmpegManager,
+              }
+            : undefined
+        }
       />
       <AppFfmpegInstaller />
       {pendingRequest.request && media && (

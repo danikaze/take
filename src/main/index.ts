@@ -12,6 +12,7 @@ import {
   registerAppApi,
   registerLogging,
   registerMediaScheme,
+  startFfmpegUpdateChecks,
 } from './api';
 
 /** Dev-only IPC inspector (adds a "Devtron" tab to DevTools). Never loaded in packaged builds. */
@@ -65,6 +66,7 @@ function createWindow(): void {
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show();
+    startFfmpegUpdateChecks();
   });
   const fitRestoredWindow = () => growWindowToMinimum(mainWindow);
   mainWindow.on('restore', fitRestoredWindow);

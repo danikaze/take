@@ -21,6 +21,7 @@ import { isOneOf } from '@shared/utils/one-of';
 
 import { isFfmpegConfiguration } from './ffmpeg';
 import type { FfmpegConfiguration } from './ffmpeg';
+import type { FfmpegUpdateCheck } from './ffmpeg-install';
 
 /** The selectable color themes (see {@link ThemeName}). */
 export const THEME_NAMES = ['light', 'dark', 'system'] as const;
@@ -30,6 +31,14 @@ export type ThemeName = (typeof THEME_NAMES)[number];
 
 export const STARTUP_MODES = ['welcome', 'resume'] as const;
 export type StartupMode = (typeof STARTUP_MODES)[number];
+
+export const FFMPEG_UPDATE_SCHEDULES = [
+  'never',
+  'startup',
+  'weekly',
+  'monthly',
+] as const;
+export type FfmpegUpdateSchedule = (typeof FFMPEG_UPDATE_SCHEDULES)[number];
 
 /** Warning modes for overlapping cues in the Subtitles table. */
 export const OVERLAP_WARNINGS = ['never', 'same-language', 'always'] as const;
@@ -201,6 +210,8 @@ export type AppSettings = {
   ffprobePath: string;
   /** Main-owned source preference, installation paths, and last used system pair. */
   ffmpegConfiguration: FfmpegConfiguration | null;
+  ffmpegUpdateSchedule: FfmpegUpdateSchedule;
+  ffmpegUpdateCheck: FfmpegUpdateCheck | null;
 };
 
 /** A persisted setting's key. */
@@ -231,6 +242,8 @@ export const SETTING_DEFAULTS: AppSettings = {
   ffmpegPath: '',
   ffprobePath: '',
   ffmpegConfiguration: null,
+  ffmpegUpdateSchedule: 'weekly',
+  ffmpegUpdateCheck: null,
 };
 
 /** Every setting key, in {@link SETTING_DEFAULTS} order. */
@@ -246,6 +259,7 @@ export const MAIN_OWNED_SETTING_KEYS = [
   'ffmpegPath',
   'ffprobePath',
   'ffmpegConfiguration',
+  'ffmpegUpdateCheck',
   'recentFilePaths',
   'resumeFilePath',
 ] as const satisfies readonly SettingKey[];
@@ -408,6 +422,17 @@ const SETTING_VALIDATORS: {
   ffprobePath: isString,
   ffmpegConfiguration: (value): value is AppSettings['ffmpegConfiguration'] =>
     value === null || isFfmpegConfiguration(value),
+  ffmpegUpdateSchedule: isOneOf(FFMPEG_UPDATE_SCHEDULES),
+  ffmpegUpdateCheck: (value): value is AppSettings['ffmpegUpdateCheck'] => {
+    if (value === null) return true;
+    if (typeof value !== 'object') return false;
+    const check = value as Partial<FfmpegUpdateCheck>;
+    return (
+      isPositiveInteger(check.checkedAt) &&
+      isString(check.latestVersion) &&
+      check.latestVersion.length > 0
+    );
+  },
 };
 
 /**

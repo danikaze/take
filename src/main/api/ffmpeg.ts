@@ -6,12 +6,19 @@ import {
   createBinaryResolver,
   fetchFfmpegBuilds,
   installFfmpegBuild,
+  isFfmpegUpdateDue,
 } from '@main/binaries';
 import type { BinaryResolver, InstallableBuild } from '@main/binaries';
 import { log } from '@main/logs';
 import { readSetting, writeSetting } from '@main/settings';
-import { BINARY_NAMES, isBinaryPaths, isFfmpegSource } from '@shared/api';
+import {
+  BINARY_NAMES,
+  isBinaryPaths,
+  isFfmpegReady,
+  isFfmpegSource,
+} from '@shared/api';
 import type { AppApi, FfmpegStatus } from '@shared/api';
+import { compareFfmpegReleaseVersions } from '@shared/utils/ffmpeg-version';
 
 import { pickFile } from './dialogs';
 import { emitApiEvent } from './events';
@@ -77,6 +84,115 @@ export function getBinaryResolver(): BinaryResolver {
   return resolver;
 }
 
+async function logUpdateResult(
+  latest: string,
+  partial: boolean
+): Promise<void> {
+  const { managed } = await getBinaryResolver().resolution();
+  const installed = isFfmpegReady(managed) ? managed.ffmpeg.version : undefined;
+  if (!installed) {
+    log.info(
+      `FFmpeg update check: latest available version is ${latest}. No usable Take-managed pair is installed.`
+    );
+    return;
+  }
+
+  const comparison = compareFfmpegReleaseVersions(latest, installed);
+  if (comparison !== undefined && comparison > 0) {
+    log.info(`FFmpeg update available: ${installed} → ${latest}.`);
+  } else if (comparison === undefined) {
+    log.info(
+      `FFmpeg update check: could not compare installed version ${installed} with available version ${latest}.`
+    );
+  } else if (partial) {
+    log.info(
+      `FFmpeg update check: no newer build found for ${installed}. Some providers could not be checked.`
+    );
+  } else {
+    log.info(
+      `FFmpeg ${installed} is up to date. Latest available version: ${latest}.`
+    );
+  }
+}
+
+function requestCatalog(): ReturnType<typeof fetchFfmpegBuilds> {
+  catalogRequest ??= fetchFfmpegBuilds(process.platform, process.arch)
+    .then(async (result) => {
+      const newest = result.builds[0]?.version;
+      if (newest) {
+        const previous = readSetting('ffmpegUpdateCheck')?.latestVersion;
+        // A partial catalog can omit a newer build we already saw.
+        const keepPrevious =
+          previous &&
+          result.failures.length > 0 &&
+          (compareFfmpegReleaseVersions(previous, newest) ?? 0) > 0;
+        const check = {
+          checkedAt: Date.now(),
+          latestVersion: keepPrevious ? previous : newest,
+        };
+        writeSetting('ffmpegUpdateCheck', check);
+        emitApiEvent('ffmpeg.updateCheckChanged', check);
+        await logUpdateResult(newest, result.failures.length > 0).catch(
+          (error: unknown) => {
+            log.warn(
+              `FFmpeg update check: found version ${newest} but could not read the installed version:`,
+              error
+            );
+          }
+        );
+      } else if (result.failures.length > 0) {
+        log.warn(
+          'FFmpeg update check failed: no compatible builds could be retrieved.'
+        );
+      } else {
+        log.info('FFmpeg update check: no compatible builds available.');
+      }
+      return result;
+    })
+    .finally(() => {
+      catalogRequest = undefined;
+    });
+  return catalogRequest;
+}
+
+const CHECK_SCHEDULE_INTERVAL_MS = 60_000;
+const AUTOMATIC_RETRY_INTERVAL_MS = 60 * 60 * 1000;
+let updateTimer: NodeJS.Timeout | undefined;
+let lastAutomaticAttempt: number | undefined;
+
+async function checkScheduledUpdates(startup: boolean): Promise<void> {
+  const due = (): boolean => {
+    const schedule = readSetting('ffmpegUpdateSchedule');
+    const lastCheck = readSetting('ffmpegUpdateCheck');
+    const now = Date.now();
+    return (
+      isFfmpegUpdateDue(schedule, lastCheck?.checkedAt, now, startup) &&
+      (lastAutomaticAttempt === undefined ||
+        lastAutomaticAttempt > now ||
+        now - lastAutomaticAttempt >= AUTOMATIC_RETRY_INTERVAL_MS)
+    );
+  };
+
+  if (!due()) return;
+  const { managed } = await getBinaryResolver().resolution();
+  if (!isFfmpegReady(managed) || !due()) return;
+  lastAutomaticAttempt = Date.now();
+  await requestCatalog();
+}
+
+/** Start after the first window is visible. Closing or reopening it on macOS keeps the schedule. */
+export function startFfmpegUpdateChecks(): void {
+  if (updateTimer) return;
+  const check = (startup: boolean): void => {
+    void checkScheduledUpdates(startup).catch((error: unknown) => {
+      log.warn('Automatic FFmpeg update check failed:', error);
+    });
+  };
+  check(true);
+  updateTimer = setInterval(() => check(false), CHECK_SCHEDULE_INTERVAL_MS);
+  updateTimer.unref();
+}
+
 /**
  * Implementations of the `ffmpeg` API namespace (contract in
  * `src/shared/api/ffmpeg.ts`) over the binary resolver. Thin by design:
@@ -124,14 +240,13 @@ export const ffmpegHandlers: AppApi['ffmpeg'] = {
     return result;
   },
   async listBuilds() {
-    catalogRequest ??= fetchFfmpegBuilds(process.platform, process.arch);
-    try {
-      const result = await catalogRequest;
-      catalog = new Map(result.builds.map((build) => [build.id, build]));
-      return result;
-    } finally {
-      catalogRequest = undefined;
-    }
+    const result = await requestCatalog();
+    catalog = new Map(result.builds.map((build) => [build.id, build]));
+    return result;
+  },
+
+  async getUpdateCheck() {
+    return readSetting('ffmpegUpdateCheck');
   },
 
   async installBuild(id, useInstalled = false) {

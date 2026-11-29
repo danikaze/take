@@ -22,6 +22,7 @@ export {
   chooseExistingFfmpeg,
   installFfmpegBuild,
   listFfmpegBuilds,
+  getFfmpegUpdateCheck,
   detectSystemBinaries,
   getFfmpegResolution,
   selectFfmpegSource,

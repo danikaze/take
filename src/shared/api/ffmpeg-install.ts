@@ -28,3 +28,8 @@ export type FfmpegInstallProgress = {
 };
 
 export type FfmpegInstallResult = { ok: true } | { ok: false; error: string };
+
+export type FfmpegUpdateCheck = {
+  checkedAt: number;
+  latestVersion: string;
+};

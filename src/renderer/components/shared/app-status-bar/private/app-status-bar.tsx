@@ -35,6 +35,8 @@ export type AppStatusBarProps = {
    * section that fixes it). Omitted renders the warning as plain text.
    */
   onWarningClick?: () => void;
+  /** Optional update notice shown alongside the jobs summary. */
+  update?: { text: string; onClick: () => void };
 };
 
 /**
@@ -52,6 +54,7 @@ export const AppStatusBar: FC<AppStatusBarProps> = ({
   onJobsClick,
   warning,
   onWarningClick,
+  update,
 }) => {
   return (
     <footer className="flex items-center gap-2 border-t border-line bg-panel px-3 py-1 font-mono text-[11px] text-ink-soft">
@@ -68,6 +71,15 @@ export const AppStatusBar: FC<AppStatusBarProps> = ({
       )}
       {file ? <FileInfo file={file} /> : <span>no file loaded</span>}
       <span className="grow" />
+      {!warning && update && (
+        <button
+          type="button"
+          onClick={update.onClick}
+          className="cursor-pointer text-ok hover:underline"
+        >
+          {update.text}
+        </button>
+      )}
       {warning !== undefined ? (
         <WarningNotice text={warning} onClick={onWarningClick} />
       ) : onJobsClick ? (

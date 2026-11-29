@@ -94,6 +94,7 @@ const settingAtoms = {
   ),
   organizeRemoveTitleMatches: settingAtom('organizeRemoveTitleMatches'),
   fileLogLevel: settingAtom('fileLogLevel'),
+  ffmpegUpdateSchedule: settingAtom('ffmpegUpdateSchedule'),
 } satisfies Record<RendererSettingKey, unknown>;
 
 /**

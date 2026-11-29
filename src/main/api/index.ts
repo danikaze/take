@@ -16,6 +16,7 @@ import {
 import { settingsHandlers } from './settings';
 
 export { growWindowToMinimum } from './app';
+export { startFfmpegUpdateChecks } from './ffmpeg';
 
 export { registerLogging } from './logs';
 export { registerMediaScheme } from './media';
