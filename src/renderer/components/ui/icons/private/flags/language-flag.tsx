@@ -1,34 +1,25 @@
 import * as flags from 'country-flag-icons/react/3x2';
 import type { FC } from 'react';
 
-import {
-  normalizeCountryCode,
-  SINGLE_FLAG_LANGUAGES,
-} from '@renderer/shared/normalize-country-code';
+import { normalizeCountryCode } from '@renderer/shared/normalize-country-code';
 import { MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
+import {
+  LANGUAGE_FLAG_PAIRS,
+  FLAGGED_LANGUAGE_CODES,
+} from '@shared/media/stream-languages';
 
 import type { IconProps } from '../icon-base';
 
 type CountryFlagKey = Exclude<keyof typeof flags, 'default'>;
 
-/** Flag pairs used for bare language tags with multiple common regions. */
-const LANGUAGE_FLAG_PAIRS = new Map<
+const flagPairs: ReadonlyMap<
   string,
   readonly [CountryFlagKey, CountryFlagKey]
->([
-  ['ar', ['SA', 'EG']],
-  ['en', ['US', 'GB']],
-  ['es', ['ES', 'MX']],
-  ['pt', ['PT', 'BR']],
-  ['fr', ['FR', 'CA']],
-  ['de', ['DE', 'AT']],
-  ['nl', ['NL', 'BE']],
-  ['zh', ['CN', 'TW']],
-]);
+> = LANGUAGE_FLAG_PAIRS;
 
 const languageNames = new Intl.DisplayNames('en', { type: 'language' });
 const titleLanguageCodes = new Map<string, string>();
-for (const code of [...SINGLE_FLAG_LANGUAGES, ...LANGUAGE_FLAG_PAIRS.keys()]) {
+for (const code of FLAGGED_LANGUAGE_CODES) {
   const name = languageNames.of(code);
   if (name) {
     titleLanguageCodes.set(name.toLowerCase(), code);
@@ -60,7 +51,7 @@ type LanguageFlagProps = IconProps & {
 function getLanguageFlagPair(code: string | undefined) {
   const tag = code?.trim();
   if (!tag || !/^[a-z]{2,3}$/i.test(tag)) return undefined;
-  return LANGUAGE_FLAG_PAIRS.get(new Intl.Locale(tag).language);
+  return flagPairs.get(new Intl.Locale(tag).language);
 }
 
 /** Renders a rectangular country flag or a diagonal language flag pair. */

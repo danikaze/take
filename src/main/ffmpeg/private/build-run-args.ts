@@ -23,63 +23,83 @@ function extractArgs(output: ExtractOutput): string[] {
   ];
 }
 
-/**
- * Arguments of an edited output. `-map 0` takes every source stream, the
- * negative maps drop data streams and the removed ones, then each added
- * stream is mapped from its input. Output options are positional, so the
- * codec choice and the added streams' tags follow — tags by OUTPUT stream
- * index, which is where the kept streams end and the added ones start.
- */
+/** Maps source and added streams, then writes metadata by output index. */
 function editedArgs(output: EditedOutput, plan: RunPlan): string[] {
-  const keptStreams = output.streamOrder?.filter(
-    (index) => !output.removedStreams.includes(index)
+  const explicitOrder =
+    output.streamOrderWithAdditions ??
+    (output.streamOrder && [...output.streamOrder, ...output.addedStreams]);
+  const kept = explicitOrder?.filter(
+    (stream) =>
+      typeof stream !== 'number' || !output.removedStreams.includes(stream)
   );
-  const args = keptStreams
-    ? keptStreams.flatMap((index) => ['-map', `0:${index}`])
+  const args = kept
+    ? kept.flatMap((stream) => [
+        '-map',
+        typeof stream === 'number'
+          ? `0:${stream}`
+          : `${stream.input + 1}:${stream.streamIndex}`,
+      ])
     : [
         '-map',
         '0',
         '-map',
         '-0:d',
         ...output.removedStreams.flatMap((index) => ['-map', `-0:${index}`]),
+        ...output.addedStreams.flatMap((added) => [
+          '-map',
+          `${added.input + 1}:${added.streamIndex}`,
+        ]),
       ];
-  for (const added of output.addedStreams) {
-    args.push('-map', `${added.input + 1}:${added.streamIndex}`);
-  }
   args.push('-c', 'copy');
-  const firstKept = keptStreams?.[0];
-  if (firstKept !== undefined) {
+  const firstEmbedded =
+    kept?.findIndex((stream) => typeof stream === 'number') ?? -1;
+  const sourceIndex = kept?.[firstEmbedded];
+  if (typeof sourceIndex === 'number') {
     // An explicit disposition suppresses FFmpeg's automatic default assignment.
     args.push(
-      '-disposition:0',
-      output.defaultStreams?.includes(firstKept) ? '+default' : '-default'
+      `-disposition:${firstEmbedded}`,
+      output.defaultStreams?.includes(sourceIndex) ? '+default' : '-default'
     );
   }
   if (output.subtitleCodec !== 'copy') {
     args.push('-c:s', output.subtitleCodec);
   }
-  if (output.addedStreams.length > 0) {
+  const titles = new Map(output.streamTitles);
+  if (kept) {
+    kept.forEach((stream, index) => {
+      if (typeof stream === 'number') {
+        const title = titles.get(stream);
+        if (title !== undefined)
+          args.push(`-metadata:s:${index}`, `title=${title}`);
+      } else {
+        writeAddedTags(stream, index);
+      }
+    });
+  } else if (output.addedStreams.length > 0) {
     const { streamCount } = plan.source;
     if (streamCount === undefined) {
       throw new Error(
         `${output.path}: an edited output with added streams needs the source's stream count`
       );
     }
-    const kept =
-      keptStreams?.length ?? streamCount - output.removedStreams.length;
-    output.addedStreams.forEach((added, position) => {
-      const index = kept + position;
-      if (added.language !== undefined) {
-        args.push(`-metadata:s:${index}`, `language=${added.language}`);
-      }
-      if (added.title !== undefined) {
-        args.push(`-metadata:s:${index}`, `title=${added.title}`);
-      }
-    });
+    const keptCount = streamCount - output.removedStreams.length;
+    output.addedStreams.forEach((added, position) =>
+      writeAddedTags(added, keptCount + position)
+    );
   }
   if (output.preserveCueTimes) args.push('-avoid_negative_ts', 'disabled');
   args.push(output.path);
   return args;
+
+  function writeAddedTags(
+    added: EditedOutput['addedStreams'][number],
+    index: number
+  ): void {
+    if (added.language !== undefined)
+      args.push(`-metadata:s:${index}`, `language=${added.language}`);
+    if (added.title !== undefined)
+      args.push(`-metadata:s:${index}`, `title=${added.title}`);
+  }
 }
 
 /** The arguments of one output, by kind. */

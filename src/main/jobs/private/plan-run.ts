@@ -6,7 +6,11 @@ import type {
   RunPlan,
   RunSource,
 } from '@main/ffmpeg';
-import { isStructuralJob, MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
+import {
+  isStructuralJob,
+  MERGED_SUBTITLE_LANGUAGE,
+  orderStreamReferences,
+} from '@shared/jobs';
 import type { ExtractStreamJob, Job } from '@shared/jobs';
 import { subtitleCodecKind } from '@shared/media';
 import type { SubtitleCue } from '@shared/media';
@@ -101,8 +105,13 @@ export function planRun(jobs: readonly Job[]): RunPlan {
     const editedPath = firstStructural.input.outputPath;
     const removedStreams: number[] = [];
     const addedStreams: AddedStream[] = [];
+    const additionsById = new Map<string, AddedStream>();
     const reorder = structural.findLast(
       (job) => job.type === 'reorder-streams'
+    );
+    const placements = reorder?.input.addedStreamPlacements;
+    const addedTitles = new Map(
+      placements?.map(({ jobId, title }) => [jobId, title])
     );
     for (const job of structural) {
       if (job.input.outputPath !== editedPath) {
@@ -118,16 +127,19 @@ export function planRun(jobs: readonly Job[]): RunPlan {
           break;
         case 'add-stream': {
           const cues = job.input.editedCues ?? job.input.cues;
-          addedStreams.push({
+          const title =
+            addedTitles.get(job.id) ??
+            (job.input.cues
+              ? (job.input.subtitleTitle ?? job.input.file.name)
+              : undefined);
+          const added: AddedStream = {
             input: inputs.length,
             streamIndex: 0,
-            ...(job.input.cues
-              ? {
-                  language: MERGED_SUBTITLE_LANGUAGE,
-                  title: job.input.subtitleTitle ?? job.input.file.name,
-                }
-              : {}),
-          });
+            ...(job.input.cues ? { language: MERGED_SUBTITLE_LANGUAGE } : {}),
+            ...(title === undefined ? {} : { title }),
+          };
+          addedStreams.push(added);
+          additionsById.set(job.id, added);
           inputs.push({
             path: job.input.file.path,
             ...(cues ? { srt: serializeSrt(cues) } : {}),
@@ -150,6 +162,22 @@ export function planRun(jobs: readonly Job[]): RunPlan {
         ? {
             streamOrder: reorder.input.streamOrder,
             defaultStreams: reorder.input.defaultStreams,
+            ...(placements
+              ? {
+                  streamOrderWithAdditions: orderStreamReferences(
+                    reorder.input.streamOrder,
+                    [...additionsById.keys()],
+                    placements
+                  ).map((reference) =>
+                    typeof reference === 'number'
+                      ? reference
+                      : additionsById.get(reference)!
+                  ),
+                }
+              : {}),
+            ...(reorder.input.streamTitles
+              ? { streamTitles: reorder.input.streamTitles }
+              : {}),
           }
         : {}),
       ...(inputs.some((input) => input.srt !== undefined)

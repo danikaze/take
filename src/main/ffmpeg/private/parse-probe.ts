@@ -164,7 +164,8 @@ function parseStream(stream: JsonRecord): StreamDescriptor | undefined {
     index,
     codec: stringField(stream, 'codec_name') ?? 'unknown',
     language: language === 'und' ? undefined : language,
-    title: tag(stream, 'title'),
+    // FFprobe reports a MOV/MP4 track title written by FFmpeg as "name".
+    title: tag(stream, 'title') ?? tag(stream, 'name'),
     flags: streamFlags(stream),
   });
   switch (stream['codec_type']) {

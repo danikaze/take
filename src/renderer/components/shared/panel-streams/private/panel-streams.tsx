@@ -84,6 +84,9 @@ export type PanelStreamsProps = {
   onFilterChange?: (filter: StreamFilter) => void;
   /** Called when the "+ Add" button is clicked; omitted = the button is hidden. */
   onAddStream?: () => void;
+  /** Stages the preferred order and metadata changes. */
+  onOrganizeStreams?: (start: boolean) => void;
+  organizeDisabledReason?: string;
   /** Called with the stream index when a row is clicked. */
   onSelectStream?: (index: number, additive: boolean) => void;
   /** Called with the stream index by a row's "edit metadata" action; omitted = the action is hidden on every row. */
@@ -186,6 +189,8 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
   filter = 'all',
   onFilterChange,
   onAddStream,
+  onOrganizeStreams,
+  organizeDisabledReason,
   onSelectStream,
   onEditStream,
   onExtractStream,
@@ -279,6 +284,31 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
                 onClick={(event) => onMergeSelectedSubtitles(event.ctrlKey)}
               >
                 <MergeIcon size={13} />
+              </Button>
+            </Tooltip>
+          )}
+          {onOrganizeStreams && (
+            <Tooltip
+              align="end"
+              content={
+                <>
+                  Order audio and subtitles by preferred language. Settings can
+                  also enable naming and purging.
+                  <br />
+                  {organizeDisabledReason ??
+                    'Ctrl+click to start the jobs immediately.'}
+                </>
+              }
+            >
+              <Button
+                size="sm"
+                disabled={!!organizeDisabledReason}
+                className={
+                  organizeDisabledReason ? 'pointer-events-none' : undefined
+                }
+                onClick={(event) => onOrganizeStreams(event.ctrlKey)}
+              >
+                Organize
               </Button>
             </Tooltip>
           )}

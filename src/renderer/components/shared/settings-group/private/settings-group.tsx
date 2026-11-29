@@ -12,6 +12,8 @@ export type SettingsRowProps = {
   label: ReactNode;
   /** Muted explanation shown after the control (units, scope, caveats). */
   hint?: string;
+  /** Align the label with the top of a multi-line control. */
+  align?: 'start' | 'center';
   /** The setting's control(s): select, input, checkbox, radio group, …. */
   children: ReactNode;
 };
@@ -26,10 +28,13 @@ export type SettingsRowProps = {
 export const SettingsRow: FC<SettingsRowProps> = ({
   label,
   hint,
+  align = 'center',
   children,
 }) => {
   return (
-    <div className="flex min-h-8 items-center gap-2.5">
+    <div
+      className={`flex min-h-8 gap-2.5 ${align === 'start' ? 'items-start' : 'items-center'}`}
+    >
       <span className="w-55 flex-none text-xs text-ink-soft">{label}</span>
       {children}
       {hint && <span className="text-[11px] text-ink-soft">{hint}</span>}

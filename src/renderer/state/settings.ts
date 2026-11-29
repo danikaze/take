@@ -86,6 +86,13 @@ const settingAtoms = {
   defaultLayout: settingAtom('defaultLayout'),
   layout: settingAtom('layout'),
   waveformChannels: settingAtom('waveformChannels'),
+  preferredLanguageOrder: settingAtom('preferredLanguageOrder'),
+  organizeNameStreams: settingAtom('organizeNameStreams'),
+  organizeRemoveUnmatchedAudio: settingAtom('organizeRemoveUnmatchedAudio'),
+  organizeRemoveUnmatchedSubtitles: settingAtom(
+    'organizeRemoveUnmatchedSubtitles'
+  ),
+  organizeRemoveTitleMatches: settingAtom('organizeRemoveTitleMatches'),
   fileLogLevel: settingAtom('fileLogLevel'),
 } satisfies Record<RendererSettingKey, unknown>;
 

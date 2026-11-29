@@ -2,6 +2,7 @@ import type { FC } from 'react';
 
 import { PanelStreams } from '@renderer/components/shared/panel-streams';
 import { useNavigation } from '@renderer/state/navigation';
+import { useSetting } from '@renderer/state/settings';
 import { useStreamsPanel } from '@renderer/state/workspace';
 
 /**
@@ -19,6 +20,13 @@ import { useStreamsPanel } from '@renderer/state/workspace';
 export const WorkspaceStreams: FC = () => {
   const panel = useStreamsPanel();
   const { navigate } = useNavigation();
+  const [preferences] = useSetting('preferredLanguageOrder');
+  const organizeDisabledReason =
+    preferences.length === 0
+      ? 'Add a language in Settings → Streams → Preferred language order to enable Organize.'
+      : panel.probe.status !== 'ready' || !panel.organizeStreams
+        ? 'Organize is available when the media streams are ready to edit.'
+        : undefined;
 
   return (
     <PanelStreams
@@ -48,6 +56,8 @@ export const WorkspaceStreams: FC = () => {
       onExtractStream={panel.extractStream}
       onRemoveStream={panel.stageRemoveStream}
       onReorderStreams={panel.reorderStreams}
+      onOrganizeStreams={(start) => void panel.organizeStreams?.(start)}
+      organizeDisabledReason={organizeDisabledReason}
     />
   );
 };

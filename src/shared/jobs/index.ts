@@ -71,11 +71,14 @@ export type JobInputs = {
     /** Path of the produced file — the source's edited copy, never the source. */
     outputPath: string;
   };
-  /** Remux with the embedded streams in a new order. */
+  /** Remux with a new stream order or titles. */
   'reorder-streams': {
     source: FileDescriptor;
     streamOrder: readonly number[];
     defaultStreams: readonly number[];
+    /** Title overrides by source index. An empty title clears the metadata. */
+    streamTitles?: readonly (readonly [index: number, title: string])[];
+    addedStreamPlacements?: readonly AddedStreamPlacement[];
     outputPath: string;
   };
   /** Remux with one stream removed. */
@@ -369,10 +372,18 @@ export function isJobSpec<T extends JobType>(
             isSubtitleSnapshot(candidate.cues)))
       );
     case 'reorder-streams': {
-      const { defaultStreams, streamOrder } = candidate;
+      const {
+        addedStreamPlacements,
+        defaultStreams,
+        streamOrder,
+        streamTitles,
+      } = candidate;
       return (
         Array.isArray(streamOrder) &&
-        streamOrder.length > 1 &&
+        streamOrder.length >=
+          (streamTitles === undefined && addedStreamPlacements === undefined
+            ? 2
+            : 1) &&
         streamOrder.length === candidate.source.streamCount &&
         new Set(streamOrder).size === streamOrder.length &&
         streamOrder.every(
@@ -382,7 +393,27 @@ export function isJobSpec<T extends JobType>(
             index >= 0
         ) &&
         Array.isArray(defaultStreams) &&
-        defaultStreams.every((index: unknown) => streamOrder.includes(index))
+        defaultStreams.every((index: unknown) => streamOrder.includes(index)) &&
+        (streamTitles === undefined ||
+          (Array.isArray(streamTitles) &&
+            streamTitles.length > 0 &&
+            Array.from(streamTitles).every(
+              (entry: unknown) =>
+                Array.isArray(entry) &&
+                entry.length === 2 &&
+                streamOrder.includes(entry[0]) &&
+                typeof entry[1] === 'string' &&
+                (entry[1] === '' || entry[1].trim().length > 0) &&
+                !entry[1].includes('\0')
+            ))) &&
+        (addedStreamPlacements === undefined ||
+          (Array.isArray(addedStreamPlacements) &&
+            addedStreamPlacements.length > 0 &&
+            Array.from(addedStreamPlacements).every((placement: unknown) =>
+              isAddedStreamPlacement(placement, streamOrder)
+            ) &&
+            new Set(addedStreamPlacements.map(({ jobId }) => jobId)).size ===
+              addedStreamPlacements.length))
       );
     }
     case 'remove-stream':
@@ -401,4 +432,62 @@ export function isJobSpec<T extends JobType>(
             isSubtitleSnapshot(candidate.cues)))
       );
   }
+}
+/** Places an added stream immediately before an embedded stream, or at the end. */
+export type AddedStreamPlacement = {
+  jobId: string;
+  beforeIndex: number | null;
+  title?: string;
+};
+
+function isAddedStreamPlacement(
+  value: unknown,
+  streamOrder: readonly number[]
+): value is AddedStreamPlacement {
+  if (!value || typeof value !== 'object') return false;
+  const { jobId, beforeIndex, title } = value as Record<string, unknown>;
+  return (
+    typeof jobId === 'string' &&
+    jobId.length > 0 &&
+    (beforeIndex === null ||
+      (typeof beforeIndex === 'number' && streamOrder.includes(beforeIndex))) &&
+    (title === undefined ||
+      (typeof title === 'string' &&
+        (title === '' || title.trim().length > 0) &&
+        !title.includes('\0')))
+  );
+}
+
+/** Applies the saved order to live streams and appends streams without a live placement. */
+export function orderStreamReferences(
+  embeddedIndices: readonly number[],
+  additionIds: readonly string[],
+  placements: readonly AddedStreamPlacement[],
+  savedOrder?: readonly number[]
+): (number | string)[] {
+  const liveEmbedded = new Set(embeddedIndices);
+  const remainingEmbedded = new Set(liveEmbedded);
+  const orderedEmbedded = savedOrder
+    ? [
+        ...savedOrder.filter((index) => remainingEmbedded.delete(index)),
+        ...remainingEmbedded,
+      ]
+    : embeddedIndices;
+  const remaining = new Set(additionIds);
+  const before = new Map<number | null, string[]>();
+  for (const { jobId, beforeIndex } of placements) {
+    if (beforeIndex !== null && !liveEmbedded.has(beforeIndex)) continue;
+    if (!remaining.delete(jobId)) continue;
+    const group = before.get(beforeIndex);
+    if (group) group.push(jobId);
+    else before.set(beforeIndex, [jobId]);
+  }
+  return [
+    ...orderedEmbedded.flatMap((index) => [
+      ...(before.get(index) ?? []),
+      index,
+    ]),
+    ...(before.get(null) ?? []),
+    ...remaining,
+  ];
 }

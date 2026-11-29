@@ -12,6 +12,10 @@
  */
 import { isLogThreshold } from '@shared/logs';
 import type { LogThreshold } from '@shared/logs';
+import {
+  hasPreferredLanguageFlag,
+  ISO_639_1_LANGUAGE_NAMES,
+} from '@shared/media/stream-languages';
 import type { Seconds } from '@shared/types';
 import { isOneOf } from '@shared/utils/one-of';
 
@@ -24,6 +28,25 @@ export type ThemeName = (typeof THEME_NAMES)[number];
 /** Warning modes for overlapping cues in the Subtitles table. */
 export const OVERLAP_WARNINGS = ['never', 'same-language', 'always'] as const;
 export type OverlapWarning = (typeof OVERLAP_WARNINGS)[number];
+
+export const STREAM_NAMING_MODES = [
+  'add-missing',
+  'remove-canonical',
+  'unchanged',
+] as const;
+export type StreamNamingMode = (typeof STREAM_NAMING_MODES)[number];
+
+export const STREAM_TITLE_MATCH_MAX_LENGTH = 256;
+
+export function isStreamTitleMatch(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= STREAM_TITLE_MATCH_MAX_LENGTH &&
+    value.trim().length > 0 &&
+    !/[\n\r\u2028\u2029]/u.test(value) &&
+    !value.includes('\0')
+  );
+}
 
 /** The Timeline strip's height divisions (see {@link TimelineLayout}). */
 export const TIMELINE_LAYOUTS = ['split', 'cues', 'overlay'] as const;
@@ -131,6 +154,16 @@ export type AppSettings = {
   timelineLayout: TimelineLayout;
   /** How the timeline's waveform is read (see {@link WaveformChannelMode}). */
   waveformChannels: WaveformChannelMode;
+  /** Preferred language codes in priority order for the Streams organizer. */
+  preferredLanguageOrder: string[];
+  /** How Organize edits titles based on each track's language. */
+  organizeNameStreams: StreamNamingMode;
+  /** Stage unmatched audio streams for removal when organizing. */
+  organizeRemoveUnmatchedAudio: boolean;
+  /** Stage unmatched subtitle streams for removal when organizing. */
+  organizeRemoveUnmatchedSubtitles: boolean;
+  /** Remove tracks with titles containing any of these texts when organizing. */
+  organizeRemoveTitleMatches: string[];
   /**
    * How many jobs may run at once; the rest queue (`1` = queue everything).
    * NO settings row today: the job manager's queue is serial (roadmap 5.1 B —
@@ -174,6 +207,11 @@ export const SETTING_DEFAULTS: AppSettings = {
   warnOverlappingCues: 'same-language',
   timelineLayout: 'split',
   waveformChannels: 'stereo',
+  preferredLanguageOrder: [],
+  organizeNameStreams: 'unchanged',
+  organizeRemoveUnmatchedAudio: false,
+  organizeRemoveUnmatchedSubtitles: false,
+  organizeRemoveTitleMatches: [],
   maxParallelJobs: 2,
   defaultLayout: 'streams',
   layout: WORKSPACE_LAYOUT_PRESETS.streams,
@@ -327,6 +365,20 @@ const SETTING_VALIDATORS: {
   warnOverlappingCues: isOneOf(OVERLAP_WARNINGS),
   timelineLayout: isOneOf(TIMELINE_LAYOUTS),
   waveformChannels: isOneOf(WAVEFORM_CHANNEL_MODES),
+  preferredLanguageOrder: (value): value is string[] =>
+    Array.isArray(value) &&
+    Array.from(value).every(
+      (code: unknown) =>
+        typeof code === 'string' && hasPreferredLanguageFlag(code)
+    ) &&
+    new Set(value).size === value.length,
+  organizeNameStreams: isOneOf(STREAM_NAMING_MODES),
+  organizeRemoveUnmatchedAudio: isBoolean,
+  organizeRemoveUnmatchedSubtitles: isBoolean,
+  organizeRemoveTitleMatches: (value): value is string[] =>
+    Array.isArray(value) &&
+    Array.from(value).every(isStreamTitleMatch) &&
+    new Set(value).size === value.length,
   maxParallelJobs: isPositiveInteger,
   defaultLayout: isOneOf(DEFAULT_LAYOUTS),
   layout: isWorkspaceLayout,
@@ -389,6 +441,23 @@ export function sanitizeSettings(stored: unknown): AppSettings {
       : {};
   const settings: AppSettings = { ...SETTING_DEFAULTS };
   for (const key of SETTING_KEYS) assignIfValid(settings, key, source[key]);
+  if (source.organizeNameStreams === true)
+    settings.organizeNameStreams = 'add-missing';
+  const storedOrder = source.preferredLanguageOrder;
+  if (
+    Array.isArray(storedOrder) &&
+    Array.from(storedOrder).every(
+      (code: unknown): code is string =>
+        typeof code === 'string' &&
+        Object.hasOwn(ISO_639_1_LANGUAGE_NAMES, code)
+    )
+  ) {
+    assignIfValid(
+      settings,
+      'preferredLanguageOrder',
+      storedOrder.filter(hasPreferredLanguageFlag)
+    );
+  }
   if (source.layout === undefined) {
     settings.layout = migrateWorkspaceLayout(source) ?? settings.layout;
   }

@@ -12,10 +12,14 @@ export type InputProps = {
   onKeyDown?: KeyboardEventHandler<HTMLInputElement>;
   /** Muted hint shown while the input is empty. */
   placeholder?: string;
+  /** Maximum length of the field, in UTF-16 code units. */
+  maxLength?: number;
   /** Native input type. Defaults to `text`. */
   type?: 'text' | 'search' | 'password';
   /** Disables interaction and dims the control. */
   disabled?: boolean;
+  /** Focuses the field when its dialog opens. */
+  autoFocus?: boolean;
   /** Marks invalid content (red border), e.g. an unparseable timecode. */
   invalid?: boolean;
   /** Monospace text, for timecodes/paths/patterns. */
@@ -38,8 +42,10 @@ export const Input: FC<InputProps> = ({
   onChange,
   onKeyDown,
   placeholder,
+  maxLength,
   type = 'text',
   disabled,
+  autoFocus,
   invalid,
   mono,
   size = 'md',
@@ -50,7 +56,9 @@ export const Input: FC<InputProps> = ({
       type={type}
       value={value}
       placeholder={placeholder}
+      maxLength={maxLength}
       disabled={disabled}
+      autoFocus={autoFocus}
       invalid={invalid}
       onChange={(event) => onChange(event.target.value)}
       onKeyDown={onKeyDown}

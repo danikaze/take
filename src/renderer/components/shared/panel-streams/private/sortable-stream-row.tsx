@@ -5,6 +5,7 @@ import { getEmptyImage } from 'react-dnd-html5-backend';
 
 import { StreamListItem } from '@renderer/components/shared/stream-list-item';
 import type { StreamListItemProps } from '@renderer/components/shared/stream-list-item';
+import { ReorderGrip } from '@renderer/components/ui/reorder-grip';
 
 type StreamDrag = {
   index: number;
@@ -64,32 +65,14 @@ export const SortableStreamRow: FC<SortableStreamRowProps> = ({
         {...props}
         reordering={isDragging}
         reorderGrip={
-          <button
-            ref={connectGrip}
-            type="button"
-            aria-label={`Reorder ${label}`}
-            title={`Reorder ${label} (Up or Down)`}
-            className="flex size-6 cursor-grab items-center justify-center rounded hover:bg-black/10 focus-visible:outline-2 focus-visible:outline-accent active:cursor-grabbing"
-            onClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => {
-              const target =
-                event.key === 'ArrowUp'
-                  ? previous
-                  : event.key === 'ArrowDown'
-                    ? next
-                    : undefined;
-              if (target === undefined) return;
-              event.preventDefault();
-              event.stopPropagation();
-              onReorder(stream.index, target);
+          <ReorderGrip
+            label={label}
+            gripRef={connectGrip}
+            onMove={(direction) => {
+              const target = direction === -1 ? previous : next;
+              if (target !== undefined) onReorder(stream.index, target);
             }}
-          >
-            <span aria-hidden="true" className="grid grid-cols-2 gap-0.5">
-              {Array.from({ length: 6 }, (_, dot) => (
-                <span key={dot} className="size-0.5 rounded-full bg-current" />
-              ))}
-            </span>
-          </button>
+          />
         }
       />
     </div>

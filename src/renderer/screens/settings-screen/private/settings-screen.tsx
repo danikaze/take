@@ -12,6 +12,7 @@ import { SettingsNav } from './settings-nav';
 import { PLAYBACK_SECTION } from './settings-playback';
 import { sectionMatches } from './settings-section';
 import type { SettingsSectionDef } from './settings-section';
+import { STREAMS_SECTION } from './settings-streams';
 import { SUBTITLES_SECTION } from './settings-subtitles';
 import { useScrollSpy } from './use-scroll-spy';
 
@@ -26,6 +27,7 @@ const SECTIONS = [
   APPEARANCE_SECTION,
   PLAYBACK_SECTION,
   SUBTITLES_SECTION,
+  STREAMS_SECTION,
   ADVANCED_SECTION,
 ] as const satisfies readonly SettingsSectionDef[];
 

@@ -183,6 +183,39 @@ synchronization (global delay, per-line time and duration edits).
      index) carry `aria-label`s; the e2e scopes the rail by name and asserts
      all three theme modes drive the `dark` class (system via emulated
      `prefers-color-scheme`).
+     The Streams section persists **Preferred language order** as an ordered
+     list of language codes (empty by default). Its searchable Add language
+     picker offers the 178 ISO 639-1 base languages with configured flags, using
+     built-in English names and excluding already-added entries. Existing
+     preferences drop unflagged entries while preserving the remaining order.
+     Saved rows use the Streams drag handle with
+     keyboard reordering, and have a Remove icon button. Searching Settings
+     for Organize finds this section. The Purge streams row has Audio streams
+     and Subtitle streams checkboxes, both off by default. Its tooltip
+     explains that Organize should stage streams outside the preferred
+     languages for removal and keep streams with unknown languages.
+     The Streams panel's Organize button is disabled without a preferred
+     language and explains how to enable it in Settings. On probed media it
+     sorts audio and subtitle tracks in their existing type positions, then
+     places merged subtitles
+     after preferred languages and before unlisted languages. When tracks
+     share a language tag, existing canonical titles come first, followed by
+     unnamed tracks and custom titles. Other ties stay in order. Name streams
+     defaults to Don't change. Add name when missing fills blank titles with
+     the canonical language name and corrects titles that differ only by
+     case. Remove name when canonical clears matching titles, ignoring case.
+     The Remove streams setting holds single-line title matches of up to 256
+     characters. Organize checks existing titles for these substrings,
+     ignoring case, before other edits and stages matches for removal even
+     when the language is preferred. Purge options stage
+     separate removal jobs and keep merged subtitles and unknown languages.
+     Pending additions participate in Organize, with positions tied to the
+     add job ID for both the Streams panel and the edited output. While media
+     is probing or its stream list changes, the panel reconciles saved order
+     with live streams and appends tracks without a live placement. Purging an
+     unmatched pending addition discards its add job. Embedded streams
+     already staged for removal are skipped. Ctrl-click starts the edited
+     output through the same structural job group as manual stream edits.
    - 3.8 ✅ Jobs screen (HISTORY — since 5.12 commit 2, 2026-09-26, the
      screen lists RUN cards with their jobs as rows: `shared/run-card` +
      `shared/job-row`, one `private/run-list-item.tsx` per run; see 5.12

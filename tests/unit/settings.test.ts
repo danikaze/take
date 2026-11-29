@@ -110,6 +110,26 @@ describe('isSettingValue', () => {
 });
 
 describe('sanitizeSettings', () => {
+  it('migrates the Name streams checkbox to the equivalent naming mode', () => {
+    expect(
+      sanitizeSettings({ organizeNameStreams: true }).organizeNameStreams
+    ).toBe('add-missing');
+    expect(
+      sanitizeSettings({ organizeNameStreams: false }).organizeNameStreams
+    ).toBe('unchanged');
+  });
+
+  it('preserves a valid language order and filters legacy unflagged languages', () => {
+    const order = ['en', 'ja', 'es'];
+    expect(
+      sanitizeSettings({ preferredLanguageOrder: order }).preferredLanguageOrder
+    ).toEqual(order);
+    expect(
+      sanitizeSettings({ preferredLanguageOrder: ['en', 'ae', 'ja', 'es'] })
+        .preferredLanguageOrder
+    ).toEqual(order);
+  });
+
   it('returns the defaults for nothing, or for junk', () => {
     expect(sanitizeSettings(undefined)).toEqual(SETTING_DEFAULTS);
     expect(sanitizeSettings(null)).toEqual(SETTING_DEFAULTS);

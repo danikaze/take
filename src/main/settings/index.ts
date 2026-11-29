@@ -8,6 +8,8 @@
  * value crossing this boundary is validated against the contract's
  * per-key guards: what's read is sanitized, what's written is checked.
  */
+import { isDeepStrictEqual } from 'node:util';
+
 import { log } from '@main/logs';
 import {
   isSettingValue,
@@ -31,7 +33,9 @@ import { getStore } from './private/store';
 export function readSettings(): AppSettings {
   const stored = getStore().store;
   const settings = sanitizeSettings(stored);
-  const healed = SETTING_KEYS.filter((key) => stored[key] !== settings[key]);
+  const healed = SETTING_KEYS.filter(
+    (key) => !isDeepStrictEqual(stored[key], settings[key])
+  );
   for (const key of healed) {
     log.warn(
       `The stored "${key}" setting (${JSON.stringify(stored[key])}) is not valid: reset to ${JSON.stringify(settings[key])}`
