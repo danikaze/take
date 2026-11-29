@@ -113,6 +113,17 @@ export function planRun(jobs: readonly Job[]): RunPlan {
     const addedTitles = new Map(
       placements?.map(({ jobId, title }) => [jobId, title])
     );
+    const metadata = new Map(
+      reorder?.input.streamMetadata?.map((edit) => [edit.target, edit])
+    );
+    const streamTitles = new Map(reorder?.input.streamTitles);
+    const streamLanguages: [number, string][] = [];
+    for (const [target, edit] of metadata) {
+      if (typeof target !== 'number') continue;
+      if (edit.title !== undefined) streamTitles.set(target, edit.title);
+      if (edit.language !== undefined)
+        streamLanguages.push([target, edit.language]);
+    }
     for (const job of structural) {
       if (job.input.outputPath !== editedPath) {
         throw new Error(
@@ -127,7 +138,12 @@ export function planRun(jobs: readonly Job[]): RunPlan {
           break;
         case 'add-stream': {
           const cues = job.input.editedCues ?? job.input.cues;
+          const edit = metadata.get(job.id);
+          const language =
+            edit?.language ??
+            (job.input.cues ? MERGED_SUBTITLE_LANGUAGE : undefined);
           const title =
+            edit?.title ??
             addedTitles.get(job.id) ??
             (job.input.cues
               ? (job.input.subtitleTitle ?? job.input.file.name)
@@ -135,7 +151,7 @@ export function planRun(jobs: readonly Job[]): RunPlan {
           const added: AddedStream = {
             input: inputs.length,
             streamIndex: 0,
-            ...(job.input.cues ? { language: MERGED_SUBTITLE_LANGUAGE } : {}),
+            ...(language === undefined ? {} : { language }),
             ...(title === undefined ? {} : { title }),
           };
           addedStreams.push(added);
@@ -175,9 +191,10 @@ export function planRun(jobs: readonly Job[]): RunPlan {
                   ),
                 }
               : {}),
-            ...(reorder.input.streamTitles
-              ? { streamTitles: reorder.input.streamTitles }
+            ...(streamTitles.size > 0
+              ? { streamTitles: [...streamTitles] }
               : {}),
+            ...(streamLanguages.length > 0 ? { streamLanguages } : {}),
           }
         : {}),
       ...(inputs.some((input) => input.srt !== undefined)

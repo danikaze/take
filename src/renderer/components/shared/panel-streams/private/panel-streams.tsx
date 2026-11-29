@@ -22,10 +22,16 @@ import type { SelectOption } from '@renderer/components/ui/select';
 import { Spinner } from '@renderer/components/ui/spinner';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import type { MediaQueryErrorKind } from '@shared/api';
+import type { StreamMetadataEdit } from '@shared/jobs';
 import { canReorderStreamRow, moveStreamRows } from '@shared/media';
-import type { StreamDescriptor, StreamStagedState } from '@shared/media';
+import type {
+  FileDescriptor,
+  StreamDescriptor,
+  StreamStagedState,
+} from '@shared/media';
 
 import { SortableStreamRow, StreamDropList } from './sortable-stream-row';
+import { StreamInfoDialog } from './stream-info-dialog';
 
 /**
  * Stream-type filter of the Streams panel. `all` also reveals read-only
@@ -51,6 +57,11 @@ export type PanelStreamsItem = {
 export type PanelStreamsProps = {
   /** The streams of the loaded file, with their staged states. */
   items: readonly PanelStreamsItem[];
+  file?: FileDescriptor;
+  onSaveStreamMetadata?: (
+    index: number,
+    edit: Omit<StreamMetadataEdit, 'target'>
+  ) => Promise<void>;
   /**
    * The file is still being analyzed (the probe is running): the body shows
    * a loading state instead of the rows.
@@ -176,6 +187,8 @@ const PROBE_FAILURE_COPY: Record<MediaQueryErrorKind, string> = {
  */
 export const PanelStreams: FC<PanelStreamsProps> = ({
   items,
+  file,
+  onSaveStreamMetadata,
   loading,
   probeError,
   onSetUpFfmpeg,
@@ -202,6 +215,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
   );
 
   const [drag, setDrag] = useState<{ from: number; to: number }>();
+  const [inspectedItem, setInspectedItem] = useState<PanelStreamsItem>();
   const preview = drag
     ? moveStreamRows(visible, selectedIndices, drag.from, drag.to)
     : visible;
@@ -360,6 +374,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
               const row: StreamListItemProps = {
                 stream,
                 staged,
+                onInfo: () => setInspectedItem(item),
                 selected: selectedIndices.includes(stream.index),
                 secondaryTrack: stream.index === secondarySubtitleIndex,
                 onSelect: (event) =>
@@ -408,6 +423,20 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
           </StreamDropList>
         )}
       </div>
+      {inspectedItem && (
+        <StreamInfoDialog
+          stream={inspectedItem.stream}
+          totalBitrate={file?.bitrate}
+          onSave={
+            onSaveStreamMetadata &&
+            inspectedItem.staged !== 'removed' &&
+            !inspectedItem.reorderBlocked
+              ? (edit) => onSaveStreamMetadata(inspectedItem.stream.index, edit)
+              : undefined
+          }
+          onClose={() => setInspectedItem(undefined)}
+        />
+      )}
     </Card>
   );
 };

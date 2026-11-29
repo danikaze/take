@@ -100,6 +100,7 @@ export type EditedOutput = {
   streamOrderWithAdditions?: readonly (number | AddedStream)[];
   defaultStreams?: readonly number[];
   streamTitles?: readonly (readonly [index: number, title: string])[];
+  streamLanguages?: readonly (readonly [index: number, language: string])[];
   /** Streams appended from the extra inputs, in output order. */
   addedStreams: readonly AddedStream[];
   /** What happens to the subtitle streams (see {@link EditedSubtitleCodec}). */

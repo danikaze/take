@@ -71,13 +71,14 @@ export type JobInputs = {
     /** Path of the produced file — the source's edited copy, never the source. */
     outputPath: string;
   };
-  /** Remux with a new stream order or titles. */
+  /** Remux with a new stream order or metadata. */
   'reorder-streams': {
     source: FileDescriptor;
     streamOrder: readonly number[];
     defaultStreams: readonly number[];
     /** Title overrides by source index. An empty title clears the metadata. */
     streamTitles?: readonly (readonly [index: number, title: string])[];
+    streamMetadata?: readonly StreamMetadataEdit[];
     addedStreamPlacements?: readonly AddedStreamPlacement[];
     outputPath: string;
   };
@@ -377,11 +378,14 @@ export function isJobSpec<T extends JobType>(
         defaultStreams,
         streamOrder,
         streamTitles,
+        streamMetadata,
       } = candidate;
       return (
         Array.isArray(streamOrder) &&
         streamOrder.length >=
-          (streamTitles === undefined && addedStreamPlacements === undefined
+          (streamTitles === undefined &&
+          addedStreamPlacements === undefined &&
+          streamMetadata === undefined
             ? 2
             : 1) &&
         streamOrder.length === candidate.source.streamCount &&
@@ -394,6 +398,14 @@ export function isJobSpec<T extends JobType>(
         ) &&
         Array.isArray(defaultStreams) &&
         defaultStreams.every((index: unknown) => streamOrder.includes(index)) &&
+        (streamMetadata === undefined ||
+          (Array.isArray(streamMetadata) &&
+            streamMetadata.length > 0 &&
+            Array.from(streamMetadata).every((edit: unknown) =>
+              isStreamMetadataEdit(edit, streamOrder)
+            ) &&
+            new Set(streamMetadata.map(({ target }) => target)).size ===
+              streamMetadata.length)) &&
         (streamTitles === undefined ||
           (Array.isArray(streamTitles) &&
             streamTitles.length > 0 &&
@@ -433,6 +445,31 @@ export function isJobSpec<T extends JobType>(
       );
   }
 }
+/** Metadata override for an embedded index or an add-stream job ID. */
+export type StreamMetadataEdit = {
+  target: number | string;
+  language?: string;
+  title?: string;
+};
+
+function isStreamMetadataEdit(
+  value: unknown,
+  streamOrder: readonly number[]
+): value is StreamMetadataEdit {
+  if (!value || typeof value !== 'object') return false;
+  const { target, language, title } = value as Record<string, unknown>;
+  return (
+    (typeof target === 'number'
+      ? streamOrder.includes(target)
+      : typeof target === 'string' && target.length > 0) &&
+    (language !== undefined || title !== undefined) &&
+    (language === undefined ||
+      (typeof language === 'string' && /^(?:[a-z]{3})?$/.test(language))) &&
+    (title === undefined ||
+      (typeof title === 'string' && !title.includes('\0')))
+  );
+}
+
 /** Places an added stream immediately before an embedded stream, or at the end. */
 export type AddedStreamPlacement = {
   jobId: string;

@@ -42,7 +42,7 @@ function jobTitle(job: Job): string {
     case 'add-stream':
       return `Add ${job.input.subtitleTitle ?? job.input.file.name} → ${output}`;
     case 'reorder-streams':
-      return `${job.input.streamTitles ? 'Organize streams' : 'Reorder streams'} → ${output}`;
+      return `${job.input.streamMetadata ? 'Update stream metadata' : job.input.streamTitles ? 'Organize streams' : 'Reorder streams'} → ${output}`;
     case 'remove-stream':
       return `Remove stream #${job.input.stream.index} → ${output}`;
   }

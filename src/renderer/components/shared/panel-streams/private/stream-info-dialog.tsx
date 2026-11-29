@@ -1,0 +1,321 @@
+import { useState, type FC } from 'react';
+
+import {
+  LanguagePicker,
+  languages,
+  multipleLanguages,
+  PreferredLanguageFlag,
+} from '@renderer/components/shared/language-picker';
+import { Button } from '@renderer/components/ui/button';
+import { Dialog } from '@renderer/components/ui/dialog';
+import {
+  AttachmentStreamIcon,
+  AudioStreamIcon,
+  LanguageFlag,
+  SubtitleStreamIcon,
+  VideoStreamIcon,
+} from '@renderer/components/ui/icons';
+import { Input } from '@renderer/components/ui/input';
+import type { StreamMetadataEdit } from '@shared/jobs';
+import { subtitleCodecKind, type StreamDescriptor } from '@shared/media';
+import { STREAM_LANGUAGE_TAGS } from '@shared/media/stream-languages';
+import {
+  formatBitrate,
+  formatCodec,
+  formatFrameRate,
+  formatResolution,
+  formatSampleRate,
+  formatTimecode,
+} from '@shared/utils/format';
+
+type Detail = readonly [label: string, value: unknown];
+
+const STREAM_TYPES = {
+  video: { label: 'Video', Icon: VideoStreamIcon },
+  audio: { label: 'Audio', Icon: AudioStreamIcon },
+  subtitle: { label: 'Subtitle', Icon: SubtitleStreamIcon },
+  attachment: { label: 'Attachment', Icon: AttachmentStreamIcon },
+} as const;
+
+function probeTag(
+  probe: StreamDescriptor['probeDetails'],
+  name: string
+): unknown {
+  const tags = probe?.tags;
+  if (tags && typeof tags === 'object') {
+    return Object.entries(tags).find(
+      ([key]) => key.toLowerCase() === name
+    )?.[1];
+  }
+  return undefined;
+}
+
+function duration(probe: StreamDescriptor['probeDetails']): string | undefined {
+  const seconds = Number(probe?.duration);
+  if (Number.isFinite(seconds) && seconds >= 0)
+    return formatTimecode(seconds * 1000);
+  const tag = probeTag(probe, 'duration');
+  if (typeof tag === 'string') {
+    const match = /^(\d+):([0-5]\d):([0-5]\d(?:\.\d+)?)$/.exec(tag);
+    if (match) {
+      return formatTimecode(
+        (Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3])) *
+          1000
+      );
+    }
+  }
+  return undefined;
+}
+
+function typeDetails(stream: StreamDescriptor): readonly Detail[] {
+  const probe = stream.probeDetails;
+  switch (stream.type) {
+    case 'video':
+      return [
+        [
+          'Resolution',
+          formatResolution(
+            stream.width && stream.height
+              ? [stream.width, stream.height]
+              : undefined
+          ),
+        ],
+        ['Frame rate', formatFrameRate(stream.frameRate)],
+        ['Display aspect ratio', probe?.display_aspect_ratio],
+        ['Sample aspect ratio', probe?.sample_aspect_ratio],
+        ['Pixel format', probe?.pix_fmt],
+        ['Color range', probe?.color_range],
+        ['Color space', probe?.color_space],
+        ['Color primaries', probe?.color_primaries],
+        ['Transfer characteristics', probe?.color_transfer],
+        ['Field order', probe?.field_order],
+      ];
+    case 'audio':
+      return [
+        ['Channels', stream.channels],
+        ['Channel layout', stream.channelLayout],
+        ['Sample rate', formatSampleRate(stream.sampleRate)],
+        ['Sample format', probe?.sample_fmt],
+        [
+          'Bits per sample',
+          probe?.bits_per_raw_sample || probe?.bits_per_sample || undefined,
+        ],
+      ];
+    case 'subtitle': {
+      const kind = subtitleCodecKind(stream.codec);
+      return [
+        [
+          'Format',
+          kind === 'text' ? 'Text' : kind === 'bitmap' ? 'Bitmap' : 'Unknown',
+        ],
+        ['Cues', stream.cueCount],
+        ['Canvas width', probe?.width || undefined],
+        ['Canvas height', probe?.height || undefined],
+      ];
+    }
+    case 'attachment':
+      return [
+        ['File name', stream.fileName],
+        ['MIME type', stream.mimeType],
+        ['Width', probe?.width || undefined],
+        ['Height', probe?.height || undefined],
+      ];
+  }
+}
+
+function seconds(value: unknown): string | undefined {
+  return (typeof value === 'number' || typeof value === 'string') &&
+    value !== '' &&
+    Number.isFinite(Number(value))
+    ? `${value} s`
+    : undefined;
+}
+
+const DetailRows: FC<{ rows: readonly Detail[] }> = ({ rows }) => (
+  <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-1 text-xs">
+    {rows.map(([label, value]) =>
+      (typeof value === 'string' && value !== '' && value !== 'N/A') ||
+      typeof value === 'number' ? (
+        <div key={label} className="contents">
+          <dt className="wrap-anywhere text-ink-soft">{label}</dt>
+          <dd className="wrap-anywhere">{value}</dd>
+        </div>
+      ) : null
+    )}
+  </dl>
+);
+
+/** Displays the app's stream details alongside the original probe output. */
+export const StreamInfoDialog: FC<{
+  stream: StreamDescriptor;
+  totalBitrate?: number;
+  onSave?: (edit: Omit<StreamMetadataEdit, 'target'>) => Promise<void>;
+  onClose: () => void;
+}> = ({ stream, totalBitrate, onSave, onClose }) => {
+  const { label, Icon } = STREAM_TYPES[stream.type];
+  const [language, setLanguage] = useState(stream.language ?? '');
+  const [description, setDescription] = useState(stream.title ?? '');
+  const [pickingLanguage, setPickingLanguage] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const hasTagFields = stream.type === 'audio' || stream.type === 'subtitle';
+  const isMultiple = language === multipleLanguages.code;
+  const languageOption = isMultiple
+    ? multipleLanguages
+    : languages.find(
+        ({ code }) =>
+          code === language || STREAM_LANGUAGE_TAGS[code] === language
+      );
+  const changedLanguage = language !== (stream.language ?? '');
+  const changedTitle = description !== (stream.title ?? '');
+  async function save(): Promise<void> {
+    if (!onSave || saving || (!changedLanguage && !changedTitle)) return;
+    setSaving(true);
+    setSaveFailed(false);
+    try {
+      await onSave({
+        ...(changedLanguage ? { language } : {}),
+        ...(changedTitle ? { title: description } : {}),
+      });
+      onClose();
+    } catch {
+      setSaveFailed(true);
+      setSaving(false);
+    }
+  }
+
+  const probe = stream.probeDetails;
+  const flags = probe?.disposition;
+  const dispositions =
+    flags && typeof flags === 'object'
+      ? Object.entries(flags)
+          .filter(([, enabled]) => enabled === 1)
+          .map(([name]) => name.replaceAll('_', ' '))
+          .join(', ')
+      : stream.flags?.join(', ');
+  const bitrate = stream.type === 'audio' ? stream.bitrate : undefined;
+  const reportedBitrate = Number(probe?.bit_rate ?? probeTag(probe, 'bps'));
+  const streamBitrate = formatBitrate(
+    bitrate ?? (reportedBitrate > 0 ? reportedBitrate : undefined)
+  );
+
+  return (
+    <Dialog
+      open
+      title={
+        <span className="flex items-center gap-2">
+          <Icon size={16} />
+          {`${label} stream #${stream.index}`}
+        </span>
+      }
+      size="lg"
+      onClose={() => {
+        if (!saving) onClose();
+      }}
+    >
+      <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-2 select-text">
+        <DetailRows
+          rows={[
+            ['Codec', formatCodec(stream.codec)],
+            ['Codec full name', probe?.codec_long_name],
+            ['Profile', probe?.profile],
+            ['Title', hasTagFields ? undefined : stream.title],
+            ['Language', hasTagFields ? undefined : stream.language],
+            ['Flags', dispositions],
+            ['Start time', seconds(probe?.start_time)],
+            ...(stream.type === 'video'
+              ? ([
+                  ['Length', duration(probe) ?? 'Unavailable'],
+                  ['Data rate', streamBitrate || 'Unavailable'],
+                  [
+                    'Total bitrate',
+                    formatBitrate(totalBitrate) || 'Unavailable',
+                  ],
+                ] as const)
+              : ([
+                  ['Duration', duration(probe)],
+                  ['Bit rate', streamBitrate],
+                ] as const)),
+          ]}
+        />
+        {hasTagFields && (
+          <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-x-4 gap-y-2 text-xs">
+            <span className="text-ink-soft">Language tag</span>
+            <Button
+              size="sm"
+              className="justify-start"
+              disabled={!onSave || saving}
+              ariaLabel={`Language tag: ${languageOption?.name ?? (language || 'None')}`}
+              onClick={() => setPickingLanguage(true)}
+            >
+              {!isMultiple &&
+                (languageOption ? (
+                  <PreferredLanguageFlag code={languageOption.code} />
+                ) : (
+                  <LanguageFlag code={language} />
+                ))}
+              <span className="truncate">
+                {languageOption
+                  ? `${languageOption.name} (${language})`
+                  : language || 'None'}
+              </span>
+            </Button>
+            <label className="contents">
+              <span className="text-ink-soft">Description (name)</span>
+              <Input
+                value={description}
+                onChange={setDescription}
+                size="sm"
+                disabled={!onSave || saving}
+              />
+            </label>
+          </div>
+        )}
+        <DetailRows rows={typeDetails(stream)} />
+        {probe && (
+          <details className="border-t border-line pt-3 text-xs">
+            <summary className="cursor-pointer">Full ffprobe metadata</summary>
+            <pre className="mt-2 wrap-anywhere whitespace-pre-wrap text-ink-soft">
+              {JSON.stringify(probe, null, 2)}
+            </pre>
+          </details>
+        )}
+      </div>
+      {hasTagFields && onSave && (
+        <div className="mt-4 flex items-center justify-end gap-2">
+          {saveFailed && (
+            <p role="alert" className="mr-auto text-xs text-danger">
+              Could not stage metadata changes.
+            </p>
+          )}
+          <Button disabled={saving} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            disabled={saving || (!changedLanguage && !changedTitle)}
+            onClick={() => void save()}
+          >
+            Stage changes
+          </Button>
+        </div>
+      )}
+      {pickingLanguage && (
+        <LanguagePicker
+          title="Select language"
+          allowClear
+          allowMultiple
+          onClose={() => setPickingLanguage(false)}
+          onSelect={(code) => {
+            setLanguage(
+              code === multipleLanguages.code
+                ? code
+                : (STREAM_LANGUAGE_TAGS[code] ?? '')
+            );
+            setPickingLanguage(false);
+          }}
+        />
+      )}
+    </Dialog>
+  );
+};

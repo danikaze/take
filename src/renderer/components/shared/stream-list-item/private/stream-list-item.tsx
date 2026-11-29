@@ -11,6 +11,7 @@ import {
   AudioStreamIcon,
   EditIcon,
   ExtractIcon,
+  InfoIcon,
   LanguageFlag,
   RemoveIcon,
   SubtitleStreamIcon,
@@ -102,6 +103,8 @@ export type StreamListItemProps = {
   staged?: StreamStagedState;
   /** Called when the row is clicked. Ignored for read-only streams. */
   onSelect?: (event: MouseEvent<HTMLDivElement>) => void;
+  /** Opens the read-only stream details. */
+  onInfo?: () => void;
   /** Called by the row's "edit metadata" action; omitted = hidden. */
   onEdit?: () => void;
   /** Called by the row's "extract to file" action; omitted = hidden. */
@@ -139,6 +142,7 @@ export const StreamListItem: FC<StreamListItemProps> = ({
   secondaryTrack,
   staged,
   onSelect,
+  onInfo,
   onEdit,
   onExtract,
   extractBlocked,
@@ -249,7 +253,7 @@ export const StreamListItem: FC<StreamListItemProps> = ({
           className="block truncate text-[11px]"
         />
       </span>
-      {interactive && (onEdit ?? onExtract ?? onRemove) && (
+      {(onInfo || (interactive && (onEdit ?? onExtract ?? onRemove))) && (
         <span
           onClick={stopPropagation}
           className={clsx(
@@ -257,14 +261,21 @@ export const StreamListItem: FC<StreamListItemProps> = ({
             selected ? 'flex' : 'hidden'
           )}
         >
-          {onEdit && (
+          {onInfo && (
+            <Tooltip content="Stream info" align="end">
+              <Button size="sm" square ariaLabel="Stream info" onClick={onInfo}>
+                <InfoIcon size={13} />
+              </Button>
+            </Tooltip>
+          )}
+          {interactive && onEdit && (
             <Tooltip content="Edit this stream's metadata" align="end">
               <Button size="sm" square onClick={onEdit}>
                 <EditIcon size={13} title="Edit metadata" />
               </Button>
             </Tooltip>
           )}
-          {onExtract && (
+          {interactive && onExtract && (
             <Tooltip
               content={
                 extractBlocked ? (
@@ -290,7 +301,7 @@ export const StreamListItem: FC<StreamListItemProps> = ({
               </Button>
             </Tooltip>
           )}
-          {onRemove && (
+          {interactive && onRemove && (
             <Tooltip content="Stage this stream for removal" align="end">
               <Button variant="danger" size="sm" square onClick={onRemove}>
                 <RemoveIcon size={13} title="Stage removal" />

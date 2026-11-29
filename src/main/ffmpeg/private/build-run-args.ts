@@ -65,10 +65,14 @@ function editedArgs(output: EditedOutput, plan: RunPlan): string[] {
     args.push('-c:s', output.subtitleCodec);
   }
   const titles = new Map(output.streamTitles);
+  const languages = new Map(output.streamLanguages);
   if (kept) {
     kept.forEach((stream, index) => {
       if (typeof stream === 'number') {
         const title = titles.get(stream);
+        const language = languages.get(stream);
+        if (language !== undefined)
+          args.push(`-metadata:s:${index}`, `language=${language}`);
         if (title !== undefined)
           args.push(`-metadata:s:${index}`, `title=${title}`);
       } else {

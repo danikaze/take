@@ -42,6 +42,8 @@ export type FileDescriptor = {
   duration?: Milliseconds;
   /** File size; shown human-readable (e.g. `356 MB`). */
   size?: Bytes;
+  /** Average bitrate reported for the whole container. */
+  bitrate?: BitsPerSecond;
   /**
    * How many streams the probe listed (data streams excluded) — where a
    * stream added by an edited copy lands in its numbering (roadmap 5.12);
@@ -67,9 +69,11 @@ type StreamDescriptorBase = {
   title?: string;
   /** Container flags shown as tags (e.g. `default`, `forced`). */
   flags?: readonly string[];
+  /** Original ffprobe stream fields for read-only inspection. */
+  probeDetails?: Readonly<Record<string, unknown>>;
   /**
    * Read-only streams (attachments: fonts, cover art) are kept as-is in
-   * outputs but excluded from editing: dimmed, not selectable, no actions.
+   * outputs but excluded from selection and editing. Stream info is available.
    */
   readonly?: boolean;
 };
@@ -82,7 +86,7 @@ export type VideoStreamDescriptor = StreamDescriptorBase & {
   width?: Pixels;
   /** Frame height; only shown when `width` is also present. */
   height?: Pixels;
-  /** Frame rate; shown as `23.976 fps`. */
+  /** Frame rate; shown with up to two decimal places, e.g. `23.97 fps`. */
   frameRate?: FramesPerSecond;
 };
 

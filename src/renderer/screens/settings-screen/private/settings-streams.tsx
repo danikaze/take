@@ -3,17 +3,17 @@ import type { FC } from 'react';
 import { useDrag, useDrop } from 'react-dnd';
 
 import {
+  LanguagePicker,
+  PreferredLanguageFlag,
+  languages,
+} from '@renderer/components/shared/language-picker';
+import {
   SettingsGroup,
   SettingsRow,
 } from '@renderer/components/shared/settings-group';
 import { Button } from '@renderer/components/ui/button';
 import { Checkbox } from '@renderer/components/ui/checkbox';
-import { Dialog } from '@renderer/components/ui/dialog';
-import {
-  AddIcon,
-  LanguageFlag,
-  RemoveIcon,
-} from '@renderer/components/ui/icons';
+import { AddIcon, RemoveIcon } from '@renderer/components/ui/icons';
 import { Input } from '@renderer/components/ui/input';
 import { ReorderGrip } from '@renderer/components/ui/reorder-grip';
 import { Select, type SelectOption } from '@renderer/components/ui/select';
@@ -21,12 +21,7 @@ import { TooltipIcon } from '@renderer/components/ui/tooltip-icon';
 import { useSetting } from '@renderer/state/settings';
 import { isStreamTitleMatch, STREAM_TITLE_MATCH_MAX_LENGTH } from '@shared/api';
 import type { StreamNamingMode } from '@shared/api';
-import {
-  FLAGGED_LANGUAGE_CODES,
-  hasPreferredLanguageFlag,
-  ISO_639_1_LANGUAGE_NAMES,
-  PREFERRED_LANGUAGE_COUNTRIES,
-} from '@shared/media/stream-languages';
+import { ISO_639_1_LANGUAGE_NAMES } from '@shared/media/stream-languages';
 
 import { rowMatches } from './settings-section';
 import type { SettingsSectionProps } from './settings-section';
@@ -45,31 +40,6 @@ const NAME_STREAMS_ROW = [
 const PURGE_STREAMS_ROW = 'Purge streams';
 const REMOVE_STREAMS_ROW = 'Remove streams';
 const LANGUAGE_ROW = 'take-preferred-language-row';
-const languages = Object.entries(ISO_639_1_LANGUAGE_NAMES)
-  .filter(([code]) => hasPreferredLanguageFlag(code))
-  .map(([code, name]) => ({ code, name }))
-  .sort((a, b) => a.name.localeCompare(b.name, 'en'));
-
-const PreferredLanguageFlag: FC<{ code: string }> = ({ code }) => {
-  const flagCode = FLAGGED_LANGUAGE_CODES.has(code)
-    ? code
-    : PREFERRED_LANGUAGE_COUNTRIES[code];
-
-  return (
-    <span aria-hidden="true" className="inline-flex h-[12px] w-[18px] shrink-0">
-      {code === 'eo' ? (
-        <span className="size-full bg-[#008000] outline outline-line">
-          <span className="grid size-[6px] place-items-center bg-white text-[5px] leading-none text-[#008000]">
-            ★
-          </span>
-        </span>
-      ) : (
-        <LanguageFlag code={flagCode} />
-      )}
-    </span>
-  );
-};
-
 type PreferredLanguageRowProps = {
   code: string;
   onRemove: (code: string) => void;
@@ -149,13 +119,7 @@ const PreferredLanguageRow: FC<PreferredLanguageRowProps> = ({
 const PreferredLanguageOrder: FC = () => {
   const [order, setOrder] = useSetting('preferredLanguageOrder');
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [search, setSearch] = useState('');
   const available = languages.filter(({ code }) => !order.includes(code));
-  const query = search.trim().toLowerCase();
-  const results = available.filter(
-    ({ code, name }) =>
-      name.toLowerCase().includes(query) || code.includes(query)
-  );
 
   function reorder(code: string, target: string): void {
     const from = order.indexOf(code);
@@ -205,57 +169,24 @@ const PreferredLanguageOrder: FC = () => {
         <Button
           size="sm"
           disabled={available.length === 0}
-          onClick={() => {
-            setSearch('');
-            setPickerOpen(true);
-          }}
+          onClick={() => setPickerOpen(true)}
         >
           <AddIcon size={14} />
           Add language…
         </Button>
       </div>
 
-      <Dialog
-        open={pickerOpen}
-        onClose={() => setPickerOpen(false)}
-        title="Add language"
-        size="sm"
-      >
-        <label className="block">
-          <span className="sr-only">Search languages</span>
-          <Input
-            className="w-full"
-            type="search"
-            autoFocus
-            placeholder="Search languages…"
-            value={search}
-            onChange={setSearch}
-          />
-        </label>
-        {results.length > 0 ? (
-          <ul className="mt-2 max-h-[min(16rem,45vh)] overflow-auto">
-            {results.map(({ code, name }) => (
-              <li key={code}>
-                <Button
-                  className="w-full"
-                  variant="ghost"
-                  onClick={() => {
-                    setOrder([...order, code]);
-                    setPickerOpen(false);
-                  }}
-                >
-                  <span className="flex w-full items-center gap-2">
-                    <PreferredLanguageFlag code={code} />
-                    {name}
-                  </span>
-                </Button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-2 text-sm text-ink-soft">No matching languages.</p>
-        )}
-      </Dialog>
+      {pickerOpen && (
+        <LanguagePicker
+          title="Add language"
+          excluded={order}
+          onClose={() => setPickerOpen(false)}
+          onSelect={(code) => {
+            setOrder([...order, code]);
+            setPickerOpen(false);
+          }}
+        />
+      )}
     </SettingsRow>
   );
 };

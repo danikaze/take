@@ -61,8 +61,10 @@ describe('formatResolution', () => {
 });
 
 describe('formatFrameRate', () => {
-  it('appends the fps unit', () => {
-    expect(formatFrameRate(23.976)).toBe('23.976 fps');
+  it('truncates to at most two decimal places and appends the fps unit', () => {
+    expect(formatFrameRate(24000 / 1001)).toBe('23.97 fps');
+    expect(formatFrameRate(29.9)).toBe('29.9 fps');
+    expect(formatFrameRate(25)).toBe('25 fps');
   });
 
   it('returns the empty string for undefined', () => {

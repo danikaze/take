@@ -52,6 +52,7 @@ import type {
   AddStreamJob,
   Job,
   RemoveStreamJob,
+  StreamMetadataEdit,
 } from '@shared/jobs';
 import {
   moveStreamRows,
@@ -871,6 +872,9 @@ const workspaceStreamItemsAtom = atom<readonly WorkspaceStreamItem[]>((get) => {
   const reorder = get(stagedReorderAtom);
   const order = reorder?.input.streamOrder;
   const titles = new Map(reorder?.input.streamTitles);
+  const metadata = new Map(
+    reorder?.input.streamMetadata?.map((edit) => [edit.target, edit])
+  );
   const placements = reorder?.input.addedStreamPlacements ?? [];
   const stagedTitles = new Map(
     placements.map(({ jobId, title }) => [jobId, title])
@@ -879,9 +883,11 @@ const workspaceStreamItemsAtom = atom<readonly WorkspaceStreamItem[]>((get) => {
     media.streams.map((stream): [number, WorkspaceStreamItem] => [
       stream.index,
       {
-        stream: titles.has(stream.index)
-          ? { ...stream, title: titles.get(stream.index) }
-          : stream,
+        stream: withStreamMetadata(
+          stream,
+          titles.get(stream.index),
+          metadata.get(stream.index)
+        ),
         duplicateOf: duplicates.get(stream.index),
         staged: removals.has(stream.index) ? 'removed' : undefined,
         extractBlocked:
@@ -900,7 +906,7 @@ const workspaceStreamItemsAtom = atom<readonly WorkspaceStreamItem[]>((get) => {
         return [
           jobId,
           {
-            stream: title === undefined ? descriptor : { ...descriptor, title },
+            stream: withStreamMetadata(descriptor, title, metadata.get(jobId)),
             duplicateOf: duplicates.get(stream.index),
             staged: 'added',
             reorderBlocked: !editable,
@@ -922,6 +928,19 @@ const workspaceStreamItemsAtom = atom<readonly WorkspaceStreamItem[]>((get) => {
     return item ? [item] : [];
   });
 });
+
+function withStreamMetadata(
+  stream: StreamDescriptor,
+  organizedTitle?: string,
+  edit?: StreamMetadataEdit
+): StreamDescriptor {
+  if (organizedTitle === undefined && edit === undefined) return stream;
+  return {
+    ...stream,
+    title: edit?.title ?? organizedTitle ?? stream.title,
+    language: edit?.language ?? stream.language,
+  };
+}
 
 /** Whether the loaded file has staged (unapplied) stream changes. */
 const hasStagedChangesAtom = atom(
@@ -2068,7 +2087,8 @@ async function reorderStreams(from: number, to: number): Promise<void> {
     if (
       !needsEmbeddedOrder &&
       !needsPlacements &&
-      !existing?.input.streamTitles
+      !existing?.input.streamTitles &&
+      !existing?.input.streamMetadata
     ) {
       if (existing) await discardJobApi(existing.id);
       return;
@@ -2082,11 +2102,68 @@ async function reorderStreams(from: number, to: number): Promise<void> {
       ...(existing?.input.streamTitles
         ? { streamTitles: existing.input.streamTitles }
         : {}),
+      ...(existing?.input.streamMetadata
+        ? { streamMetadata: existing.input.streamMetadata }
+        : {}),
       ...(needsPlacements ? { addedStreamPlacements: placements } : {}),
     });
     discardIfOrphaned(job, media.file.path);
   } catch (error) {
     log.error('Could not stage stream reorder:', error);
+  } finally {
+    pendingReorders.delete(media.file.path);
+  }
+}
+
+/** Stages audio or subtitle tags in the same edited copy as other stream edits. */
+async function editStreamMetadata(
+  index: number,
+  edit: Omit<StreamMetadataEdit, 'target'>
+): Promise<void> {
+  const media = store.get(loadedMediaAtom);
+  const existing = store.get(stagedReorderAtom);
+  const row = store
+    .get(workspaceStreamItemsAtom)
+    .find(({ stream }) => stream.index === index);
+  const addition = store
+    .get(stagedAdditionsAtom)
+    .find(({ stream }) => stream.index === index);
+  if (
+    !media ||
+    media.probe.status !== 'ready' ||
+    store.get(isDemoVideoAtom) ||
+    !row ||
+    (row.stream.type !== 'audio' && row.stream.type !== 'subtitle') ||
+    row.staged === 'removed' ||
+    (addition && !addition.editable) ||
+    pendingReorders.has(media.file.path) ||
+    (existing && existing.status !== 'pending')
+  ) {
+    throw new Error('This stream is unavailable for editing.');
+  }
+
+  const target = addition?.jobId ?? index;
+  const metadata = new Map(
+    existing?.input.streamMetadata?.map((entry) => [entry.target, entry])
+  );
+  metadata.set(target, { ...metadata.get(target), ...edit, target });
+  pendingReorders.add(media.file.path);
+  try {
+    const job = await stageJob('reorder-streams', {
+      source: media.file,
+      streamOrder:
+        existing?.input.streamOrder ??
+        media.streams.map((stream) => stream.index),
+      defaultStreams:
+        existing?.input.defaultStreams ??
+        media.streams
+          .filter(({ flags }) => flags?.includes('default'))
+          .map(({ index: streamIndex }) => streamIndex),
+      streamTitles: existing?.input.streamTitles,
+      addedStreamPlacements: existing?.input.addedStreamPlacements,
+      streamMetadata: [...metadata.values()],
+    });
+    discardIfOrphaned(job, media.file.path);
   } finally {
     pendingReorders.delete(media.file.path);
   }
@@ -2196,7 +2273,7 @@ async function organizeStreams(start: boolean): Promise<void> {
         ({ beforeIndex, jobId }, position) =>
           beforeIndex !== null || jobId !== pendingAdditionIds[position]
       );
-    if (clearTitles && !keepsOrderEdit) {
+    if (clearTitles && !keepsOrderEdit && !existing.input.streamMetadata) {
       await discardJobApi(existing.id);
       existingJobId = undefined;
     } else if (changedOrder || titles.length > 0 || clearTitles) {
@@ -2208,6 +2285,9 @@ async function organizeStreams(start: boolean): Promise<void> {
           .filter(({ flags }) => flags?.includes('default'))
           .map(({ index }) => index),
         ...(streamTitles.length > 0 ? { streamTitles } : {}),
+        ...(existing?.input.streamMetadata
+          ? { streamMetadata: existing.input.streamMetadata }
+          : {}),
         ...(placements.length > 0 ? { addedStreamPlacements: placements } : {}),
       });
       discardIfOrphaned(job, path);
@@ -2464,26 +2544,29 @@ const mergeSourcesAtom = atom((get) => {
   const indices = get(selectedStreamIndicesAtom);
   if (indices.length < 2 || get(loadingMergeSelectionAtom)) return undefined;
   const additions = get(stagedAdditionsAtom);
-  const embedded = get(embeddedStreamsAtom);
+  const streams = new Map(
+    get(workspaceStreamItemsAtom).map(({ stream }) => [stream.index, stream])
+  );
   const reads = get(stagedSubtitleReadsAtom);
   const edits = get(cueEditsAtom);
   const sources: { cues: readonly SubtitleCue[]; languageName: string }[] = [];
   for (const index of indices) {
+    const stream = streams.get(index);
+    if (stream?.type !== 'subtitle') return undefined;
     const added = additions.find(({ stream }) => stream.index === index);
     if (added) {
-      if (added.stream.type !== 'subtitle') return undefined;
       const result = reads.get(added.jobId);
       const cues = added.cues ?? (result?.ok ? result.cues : undefined);
       if (!cues) return undefined;
       sources.push({
         cues: applyCueEdits(cues, edits.get(added.jobId)),
         languageName:
-          (added.merged ? added.stream.title : undefined) ??
-          subtitleLanguageName(added.stream.language),
+          (added.merged && stream.language === MERGED_SUBTITLE_LANGUAGE
+            ? stream.title
+            : undefined) ?? subtitleLanguageName(stream.language),
       });
     } else {
-      const stream = embedded?.find((entry) => entry.index === index);
-      if (!stream || !isEditableSubtitle(stream)) return undefined;
+      if (!isEditableSubtitle(stream)) return undefined;
       const cues = get(embeddedSubtitleCuesAtom)?.get(index);
       if (!cues) return undefined;
       sources.push({
@@ -2788,6 +2871,8 @@ export type StreamsPanelState = {
   /** Stages/un-stages a removal (see {@link stageRemoveStream}). */
   stageRemoveStream: (index: number) => void;
   reorderStreams?: (from: number, to: number) => Promise<void>;
+  editStreamMetadata?: typeof editStreamMetadata;
+  file?: FileDescriptor;
   organizeStreams?: (start: boolean) => Promise<void>;
   /** Stages an extraction (see {@link extractStream}). */
   extractStream: (index: number, start?: boolean) => void;
@@ -2807,6 +2892,7 @@ export function useStreamsPanel(): StreamsPanelState {
   const [filter, setFilter] = useAtom(streamFilterAtom);
   return {
     items: useAtomValue(workspaceStreamItemsAtom),
+    file: useAtomValue(loadedMediaAtom)?.file,
     probe: useAtomValue(probeStateAtom),
     filter,
     setFilter,
@@ -2829,6 +2915,10 @@ export function useStreamsPanel(): StreamsPanelState {
         ? undefined
         : reorderStreams,
     extractStream,
+    editStreamMetadata:
+      demo || (reorder && reorder.status !== 'pending')
+        ? undefined
+        : editStreamMetadata,
     hasStagedChanges: useAtomValue(hasStagedChangesAtom),
   };
 }

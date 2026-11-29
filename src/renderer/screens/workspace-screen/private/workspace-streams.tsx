@@ -11,8 +11,7 @@ import { useStreamsPanel } from '@renderer/state/workspace';
  * probe's state (loading while ffprobe runs, the failure copy when it
  * couldn't — with "Set up ffmpeg" leading to Settings → FFmpeg when no
  * ffprobe resolves, roadmap 4.6) and the staging actions. `onEditStream`
- * is deliberately not wired: metadata editing arrives with its action
- * (roadmap step 6). The Add picker is available when the probe can supply
+ * is handled by Stream info. The Add picker is available when the probe can supply
  * the stream list needed to stage a job.
  *
  * @returns The wired Streams panel.
@@ -31,6 +30,8 @@ export const WorkspaceStreams: FC = () => {
   return (
     <PanelStreams
       items={panel.items}
+      file={panel.file}
+      onSaveStreamMetadata={panel.editStreamMetadata}
       loading={panel.probe.status === 'loading'}
       probeError={
         panel.probe.status === 'failed' ? panel.probe.error.kind : undefined

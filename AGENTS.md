@@ -45,7 +45,19 @@ synchronization (global delay, per-line time and duration edits).
      header controls so selection actions can appear without shifting the
      list, and a 48px
      minimum row height that fits the action buttons and both text lines as
-     selection changes and details load). The Streams row shows a rectangular
+     selection changes and details load). Each stream row has an Info button
+     that opens a dialog without changing selection. The header shows the stream
+     type icon. Video shows stream length, stream data rate, and container total
+     bitrate when available. Audio and subtitle rows show the full codec name
+     when reported and can stage edits to their language tag and description
+     through the same structural job as reordering. The language selector reuses
+     Settings' flag and search picker and writes three-letter tags. It lists
+     Multiple languages (`mul`) first for stream metadata edits. Manual
+     overrides take precedence over Organize's generated titles and are tied to
+     the source index or, for pending additions, the add job ID. Probed streams
+     retain their original ffprobe stream object
+     for an expandable metadata view. Staged additions use the metadata already
+     available to their rows. The Streams row shows a rectangular
      `country-flag-icons` flag with a light outline when the language tag resolves
      to a country. `LanguageFlag` uses a single flag for explicit locale
      regions or configured bare-language defaults. Bare Arabic, English,
@@ -1920,7 +1932,8 @@ found` rows) and drives `setPaths` with paths that are missing/not
      current embedded cue edits. Cues retain their text and independent times,
      sorted by start time with ties in selection order. Merged tracks use the
      language tag `mul` and a title joining the source language names with
-     `+` in selection order. The staged track can
+     `+` in selection order, using the latest staged language tags from
+     both embedded tracks and pending additions. The staged track can
      be exported through its own extract job without applying the addition.
      Ctrl+click starts either action in the serial queue. Generated inputs are
      materialized during execution under `<temp>/take-media-tool/generated-subtitles/`

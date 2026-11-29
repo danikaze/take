@@ -107,7 +107,7 @@ describe('parseProbeOutput', () => {
       size: 83025,
       streamCount: 2,
     });
-    expect(streamAt(info?.streams ?? [], 0)).toEqual({
+    expect(streamAt(info?.streams ?? [], 0)).toMatchObject({
       index: 0,
       type: 'video',
       codec: 'h264',
@@ -154,8 +154,13 @@ describe('parseProbeOutput', () => {
       language: 'eng',
       title: 'English (forced)',
       flags: ['forced'],
+      probeDetails: {
+        codec_long_name: 'SubRip subtitle',
+        disposition: { forced: 1 },
+        tags: { title: 'English (forced)' },
+      },
     });
-    expect(streamAt(streams, 6)).toEqual({
+    expect(streamAt(streams, 6)).toMatchObject({
       index: 6,
       type: 'attachment',
       codec: 'png',
@@ -176,13 +181,14 @@ describe('parseProbeOutput', () => {
       container: 'mkv',
       duration: 5_412_480,
       size: 3_981_264_896,
+      bitrate: 5_885_000,
       streamCount: 8,
     });
     const streams = info?.streams ?? [];
     // The `data` stream (#8) is skipped; indexes are kept as ffprobe numbers them.
     expect(streams.map((s) => s.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     // `und` is not a language; upper-case Matroska tag keys are read too.
-    expect(streamAt(streams, 0)).toEqual({
+    expect(streamAt(streams, 0)).toMatchObject({
       index: 0,
       type: 'video',
       codec: 'hevc',
@@ -205,7 +211,7 @@ describe('parseProbeOutput', () => {
       channelLayout: 'stereo',
       flags: ['commentary'],
     });
-    expect(streamAt(streams, 3)).toEqual({
+    expect(streamAt(streams, 3)).toMatchObject({
       index: 3,
       type: 'subtitle',
       codec: 'hdmv_pgs_subtitle',
@@ -213,7 +219,7 @@ describe('parseProbeOutput', () => {
       title: 'Japanese (signs)',
       flags: ['default', 'forced'],
     });
-    expect(streamAt(streams, 4)).toEqual({
+    expect(streamAt(streams, 4)).toMatchObject({
       index: 4,
       type: 'subtitle',
       codec: 'dvd_subtitle',
@@ -222,7 +228,7 @@ describe('parseProbeOutput', () => {
       codec: 'ass',
       flags: ['sdh'],
     });
-    expect(streamAt(streams, 6)).toEqual({
+    expect(streamAt(streams, 6)).toMatchObject({
       index: 6,
       type: 'attachment',
       codec: 'ttf',

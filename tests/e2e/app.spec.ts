@@ -179,6 +179,16 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await window.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
   await expect(window.getByRole('heading', { name: 'Preview' })).toBeVisible();
   await expect(window.getByRole('heading', { name: 'Streams' })).toBeVisible();
+  const subtitleRow = window.locator('[data-stream-index="3"]');
+  const infoButton = subtitleRow.getByRole('button', { name: 'Stream info' });
+  await expect(infoButton).toBeHidden();
+  await subtitleRow.hover();
+  await infoButton.click();
+  const streamInfo = window.getByRole('dialog', { name: 'Subtitle stream #3' });
+  await expect(streamInfo.getByText('Text', { exact: true })).toBeVisible();
+  await expect(streamInfo.getByText('Cues', { exact: true })).toBeVisible();
+  await window.keyboard.press('Escape');
+  await expect(streamInfo).toHaveCount(0);
   await expect(window.getByRole('heading', { name: 'Subtitles' })).toHaveCount(
     0
   );

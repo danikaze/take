@@ -30,7 +30,7 @@ export type MediaDetails = {
   container?: string;
   /** Frame size; shown as `1920×1080`. */
   resolution?: Resolution;
-  /** Frame rate; shown as `23.976 fps`. */
+  /** Frame rate; shown with up to two decimal places, e.g. `23.97 fps`. */
   frameRate?: FramesPerSecond;
   /** Channel layout label, shown as-is (e.g. `5.1`, `stereo`). */
   channelLayout?: string;

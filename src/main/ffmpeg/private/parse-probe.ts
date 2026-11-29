@@ -149,6 +149,7 @@ type StreamBase = {
   language?: string;
   title?: string;
   flags?: string[];
+  probeDetails: JsonRecord;
 };
 
 /**
@@ -167,6 +168,7 @@ function parseStream(stream: JsonRecord): StreamDescriptor | undefined {
     // FFprobe reports a MOV/MP4 track title written by FFmpeg as "name".
     title: tag(stream, 'title') ?? tag(stream, 'name'),
     flags: streamFlags(stream),
+    probeDetails: stream,
   });
   switch (stream['codec_type']) {
     case 'video':
@@ -218,7 +220,7 @@ function parseAttachment(
   const fileName = tag(stream, 'filename');
   const extension = fileName ? fileExtension(fileName) : '';
   // Attachments carry no flags: dispositions are meaningless for them.
-  const { index, language, title } = base;
+  const { index, language, title, probeDetails } = base;
   return compact<AttachmentStreamDescriptor>({
     index,
     codec:
@@ -229,6 +231,7 @@ function parseAttachment(
     title,
     fileName,
     mimeType: tag(stream, 'mimetype'),
+    probeDetails,
     readonly: true,
   });
 }
@@ -270,6 +273,7 @@ export function parseProbeOutput(
     container: containerLabel(stringField(format, 'format_name'), path),
     duration: duration === undefined ? undefined : Math.round(duration * 1000),
     size: numberField(format, 'size'),
+    bitrate: numberField(format, 'bit_rate'),
     streamCount: streams.length,
   });
   return { file, streams };

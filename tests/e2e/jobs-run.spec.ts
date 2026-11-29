@@ -104,6 +104,112 @@ async function copyAsset(fileName: string): Promise<string> {
   return target;
 }
 
+test('applies stream metadata and uses staged subtitle languages in Merge', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 1280, height: 800 });
+    const status = await readFfmpegStatus(window);
+    test.skip(!isFfmpegReady(status), 'no ffmpeg/ffprobe install detected');
+    const ffprobe = status.ffprobe.path;
+    if (!ffprobe) throw new Error('ffprobe path missing after binary setup');
+    const source = await copyAsset('sample-multitrack.mkv');
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      source
+    );
+
+    for (const [index, type, name, codec] of [
+      [1, 'Audio', 'Main audio', 'AAC (Advanced Audio Coding)'],
+      [3, 'Subtitle', 'Main subtitles', 'SubRip subtitle'],
+    ] as const) {
+      const row = streamRow(window, index);
+      await row.hover();
+      await row.getByRole('button', { name: 'Stream info' }).click();
+      const info = window.getByRole('dialog', {
+        name: `${type} stream #${index}`,
+      });
+      await expect(info.getByText(codec, { exact: true })).toBeVisible();
+      await info.getByRole('button', { name: /Language tag/ }).click();
+      const picker = window.getByRole('dialog', { name: 'Select language' });
+      const firstLanguage = picker
+        .getByRole('list')
+        .getByRole('button')
+        .first();
+      await expect(firstLanguage).toHaveAccessibleName(
+        'Multiple languages (mul)'
+      );
+      if (type === 'Audio') {
+        await firstLanguage.click();
+      } else {
+        await picker.getByRole('searchbox').fill('jpn');
+        await picker.getByRole('button', { name: 'Japanese' }).click();
+      }
+      await info
+        .getByRole('textbox', { name: 'Description (name)' })
+        .fill(name);
+      await info.getByRole('button', { name: 'Stage changes' }).click();
+      await expect(row).toContainText(name);
+    }
+
+    await expect(window.getByText('1 job pending')).toBeVisible();
+    const subtitle = path.join(path.dirname(source), 'extra.srt');
+    await writeFile(subtitle, '1\n00:00:00,100 --> 00:00:00,400\nExtra cue\n');
+    await dropFile(window.getByRole('heading', { name: 'Preview' }), subtitle);
+    const staged = streamRow(window, 7);
+    await staged.hover();
+    await staged.getByRole('button', { name: 'Stream info' }).click();
+    const info = window.getByRole('dialog', { name: 'Subtitle stream #7' });
+    await info.getByRole('button', { name: 'Language tag: None' }).click();
+    const picker = window.getByRole('dialog', { name: 'Select language' });
+    await picker.getByRole('searchbox').fill('jpn');
+    await picker.getByRole('button', { name: 'Japanese' }).click();
+    await info.getByRole('button', { name: 'Stage changes' }).click();
+    await expect(staged.getByText('jpn', { exact: true })).toBeVisible();
+    await streamRow(window, 5).click();
+    await staged.click({ modifiers: ['Control'] });
+    await window
+      .getByRole('button', { name: 'Merge selected subtitles' })
+      .click();
+    await expect(streamRow(window, 8)).toContainText('English + Japanese');
+
+    await window.getByRole('button', { name: 'Run jobs', exact: true }).click();
+    await window
+      .getByRole('navigation', { name: 'Screens' })
+      .getByRole('button', { name: 'Jobs' })
+      .click();
+    await expect(
+      runCard(window, 'Update stream metadata').getByText('done', {
+        exact: true,
+      })
+    ).toBeVisible();
+    const edited = path.join(
+      path.dirname(source),
+      'sample-multitrack.edited.mkv'
+    );
+    const { stdout } = await promisify(execFile)(ffprobe, [
+      '-v',
+      'error',
+      '-show_entries',
+      'stream=index:stream_tags=title,language',
+      '-of',
+      'json',
+      edited,
+    ]);
+    expect(JSON.parse(stdout).streams).toEqual(
+      expect.arrayContaining([
+        { index: 1, tags: { language: 'mul', title: 'Main audio' } },
+        { index: 3, tags: { language: 'jpn', title: 'Main subtitles' } },
+        { index: 8, tags: { language: 'mul', title: 'English + Japanese' } },
+      ])
+    );
+  } finally {
+    await app.close();
+  }
+});
+
 test('Ctrl-click starts only the jobs from the single or bulk extract action', async () => {
   const app = await electron.launch({
     args: launchArgs(await createUserDataDir()),
