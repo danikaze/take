@@ -63,7 +63,7 @@
 }
 
 body {
-  @apply bg-app text-ink select-none;
+  @apply overflow-hidden bg-app text-ink select-none;
 }
 
 /* Shared insets and gaps for the full-width screens. */

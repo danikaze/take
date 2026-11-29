@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FC } from 'react';
 
 import { Card } from '@renderer/components/ui/card';
@@ -79,13 +79,22 @@ export const SettingsScreen: FC = () => {
     sectionRefs.current[id] = element;
   };
 
-  /** Scrolls the picked section into view (the scroll spy tracks it from there). */
-  const scrollToSection = (id: SectionId): void => {
-    sectionRefs.current[id]?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    });
-  };
+  /** Scrolls the settings column to a section without moving its ancestors. */
+  const scrollToSection = useCallback(
+    (id: SectionId, behavior: ScrollBehavior = 'smooth'): void => {
+      const body = bodyRef.current;
+      const section = sectionRefs.current[id];
+      if (!body || !section) return;
+      body.scrollTo({
+        top:
+          body.scrollTop +
+          section.getBoundingClientRect().top -
+          body.getBoundingClientRect().top,
+        behavior,
+      });
+    },
+    []
+  );
 
   // Arriving with a section parameter: jump there once the sections have
   // rendered (an unknown id is ignored; a filtered-out one has no element).
@@ -95,15 +104,15 @@ export const SettingsScreen: FC = () => {
     if (requestedSection === undefined || !isSectionId(requestedSection)) {
       return;
     }
-    sectionRefs.current[requestedSection]?.scrollIntoView({ block: 'start' });
-  }, [requestedSection]);
+    scrollToSection(requestedSection, 'instant');
+  }, [requestedSection, scrollToSection]);
 
   return (
-    <section className="screen-body flex h-full flex-col">
-      <h1 className="text-lg font-semibold text-ink">Settings</h1>
+    <section className="screen-body flex h-full flex-col overflow-clip">
+      <h1 className="shrink-0 text-lg font-semibold text-ink">Settings</h1>
       <div className="flex min-h-0 grow gap-2">
-        <Card className="w-42 flex-none self-start">
-          <div className="flex flex-col gap-3">
+        <Card className="max-h-full w-42 flex-none self-start">
+          <div className="flex min-h-0 flex-col gap-3">
             <SettingsNav
               sections={visibleSections}
               activeId={activeSection}
@@ -120,7 +129,9 @@ export const SettingsScreen: FC = () => {
         </Card>
         <div
           ref={bodyRef}
-          className="flex min-w-0 grow flex-col gap-2 overflow-y-auto"
+          role="region"
+          aria-label="Settings content"
+          className="flex min-w-0 grow flex-col gap-2 overflow-y-auto overscroll-contain"
         >
           {visibleSections.length === 0 ? (
             <EmptyState

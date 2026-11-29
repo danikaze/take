@@ -34,6 +34,45 @@ const ADD_SUBTITLE_FIXTURE = join(
   'sample-multitrack.mkv.3.srt'
 );
 
+test('scrolls settings beneath the fixed title and shell bars', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 900, height: 260 });
+    await window
+      .getByRole('navigation', { name: 'Screens' })
+      .getByRole('button', { name: 'Settings' })
+      .click();
+    const title = window.getByRole('heading', {
+      name: 'Settings',
+      exact: true,
+    });
+    const footer = window.getByRole('contentinfo');
+    const titleBox = await title.boundingBox();
+    const footerBox = await footer.boundingBox();
+    const advanced = window
+      .getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('button', { name: 'Advanced' });
+    const advancedHeading = window.getByRole('heading', { name: 'Advanced' });
+    await expect(advancedHeading).not.toBeInViewport();
+
+    await advanced.click();
+    await expect(advancedHeading).toBeInViewport();
+    await expect(advanced).toHaveAttribute('aria-current', 'true');
+    await expect(window.getByRole('searchbox')).toBeInViewport();
+    expect(await title.boundingBox()).toEqual(titleBox);
+    expect(await footer.boundingBox()).toEqual(footerBox);
+    const mainScroll = await window
+      .getByRole('main')
+      .evaluate((main) => main.scrollHeight - main.clientHeight);
+    expect(mainScroll).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
+
 /**
  * Launches the built app (run `npm run build` first) and verifies:
  * - the window boots and renders the app shell (top bar, nav rail, screen)
@@ -97,8 +136,8 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
     .getByRole('heading', { name: 'Appearance' })
     .locator('xpath=ancestor::section[1]');
   const appearance = (await appearanceCard.boundingBox())!;
-  const settingsBody = await appearanceCard
-    .locator('../..')
+  const settingsBody = await window
+    .getByRole('region', { name: 'Settings content' })
     .evaluate((body) => ({
       right: body.getBoundingClientRect().right,
       scrollbarWidth: body.getBoundingClientRect().width - body.clientWidth,

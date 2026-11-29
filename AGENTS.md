@@ -162,8 +162,10 @@ synchronization (global delay, per-line time and duration edits).
      everything fits on screen) with a text filter below it, the IMPLEMENTED
      settings on the right. Each section uses a separate panel-colored card
      without an internal heading divider. The index and filter share a
-     narrow card on the left. One screen-private component per section
-     (`private/settings-<section>.tsx`), each exporting its manifest (id +
+     narrow card on the left. The Settings title and shell bars stay fixed.
+     Section links scroll the settings column, and the index can scroll
+     within its card on short windows. Each screen-private section component
+     (`private/settings-<section>.tsx`) exports its manifest (id +
      nav label + DISPLAYED row texts + hidden `alsoMatches` topic synonyms +
      View, contract in `settings-section.ts`) that the screen's `SECTIONS`
      table assembles. The filter matches row texts and synonyms:
