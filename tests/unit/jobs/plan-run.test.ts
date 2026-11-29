@@ -99,7 +99,7 @@ describe('planRun', () => {
           kind: 'edited',
           path: '/media/sample.edited.mkv',
           removedStreams: [2],
-          addedStreams: [{ input: 0, streamIndex: 0 }],
+          addedStreams: [{ input: 0, streamIndex: 0, language: 'spa' }],
           subtitleCodec: 'copy',
         },
         {

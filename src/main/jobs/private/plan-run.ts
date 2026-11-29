@@ -16,6 +16,7 @@ import { subtitleCodecKind } from '@shared/media';
 import type { SubtitleCue } from '@shared/media';
 import { fileExtension } from '@shared/utils/file-path';
 import { formatTimecode } from '@shared/utils/format';
+import { inferStreamLanguage } from '@shared/utils/stream-file';
 
 import { needsMatroskaForSubtitleSnapshot } from './output-path';
 
@@ -141,7 +142,9 @@ export function planRun(jobs: readonly Job[]): RunPlan {
           const edit = metadata.get(job.id);
           const language =
             edit?.language ??
-            (job.input.cues ? MERGED_SUBTITLE_LANGUAGE : undefined);
+            (job.input.cues
+              ? MERGED_SUBTITLE_LANGUAGE
+              : inferStreamLanguage(job.input.file.name));
           const title =
             edit?.title ??
             addedTitles.get(job.id) ??

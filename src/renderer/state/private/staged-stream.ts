@@ -4,16 +4,15 @@ import type {
   SubtitleStreamDescriptor,
 } from '@shared/media';
 import { fileExtension } from '@shared/utils/file-path';
-import { addedStreamType } from '@shared/utils/stream-file';
+import {
+  addedStreamType,
+  inferStreamLanguage,
+} from '@shared/utils/stream-file';
 
 /**
  * Synthesizes the stream a staged add-stream job WOULD create, so the
- * Streams panel can show it as a staged "added" row. A mock guess from the
- * file name (`sample.forced.eng.srt` → forced English srt subtitle,
- * `sample.jpn.m4a` → Japanese audio); an audio file (by its extension, see
- * `addedStreamType`) becomes an audio row, anything else a subtitle row;
- * real probing of the added file arrives with the media queries (roadmap
- * 5.6).
+ * Streams panel can show it as a staged "added" row. The filename supplies
+ * the language hint and the extension identifies the stream type.
  *
  * @param file - The external file being added.
  * @param index - The container index the new stream would get.
@@ -24,9 +23,7 @@ export function stagedStreamFromFile(
   index: number
 ): AudioStreamDescriptor | SubtitleStreamDescriptor {
   const segments = file.name.split('.');
-  const language = segments
-    .slice(1, -1)
-    .find((segment) => /^[a-z]{2,3}$/.test(segment) && segment !== 'forced');
+  const language = inferStreamLanguage(file.name);
   const extension = fileExtension(file.name).toLowerCase();
   if (addedStreamType(file.name) === 'audio') {
     return {

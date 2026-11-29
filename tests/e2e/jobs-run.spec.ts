@@ -519,7 +519,7 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
 
   const source = await copyAsset('sample-multitrack.mkv');
   const outputs = path.dirname(source);
-  const subtitle = path.join(outputs, 'extra.ara.srt');
+  const subtitle = path.join(outputs, 'ar.srt');
   const arabicSrt = ADDED_SRT.replace('Bonjour.', 'مرحبًا.')
     .replace('00:00:02,500', '00:00:01,500')
     .replace('Au revoir.', 'وداعًا.');
@@ -538,7 +538,7 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
   await stubOpenDialog(app, subtitle);
   await window.getByRole('button', { name: 'Add', exact: true }).click();
   const subtitleRow = streamRow(window, 7);
-  await expect(subtitleRow).toContainText('extra.ara.srt');
+  await expect(subtitleRow).toContainText('ar.srt');
   await expect(subtitleRow.getByText('ara', { exact: true })).toBeVisible();
   await expect(subtitleRow.locator('svg[data-country="SA"]')).toBeVisible();
   await expect(subtitleRow.locator('svg[data-country="EG"]')).toBeVisible();
@@ -555,7 +555,7 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
     exact: true,
   });
   await subtitleSelect.click();
-  await window.getByRole('option', { name: /extra\.ara\.srt/ }).click();
+  await window.getByRole('option', { name: /ar\.srt/ }).click();
   await subtitleRow.click();
   const subtitles = window
     .getByRole('heading', { name: 'Subtitles' })
@@ -609,7 +609,7 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
   // command mapping both extra inputs.
   const navRail = window.getByRole('navigation', { name: 'Screens' });
   await navRail.getByRole('button', { name: 'Jobs' }).click();
-  const ADD_SUBTITLE_TITLE = 'Add extra.ara.srt → sample-multitrack.edited.mkv';
+  const ADD_SUBTITLE_TITLE = 'Add ar.srt → sample-multitrack.edited.mkv';
   const ADD_AUDIO_TITLE = 'Add commentary.m4a → sample-multitrack.edited.mkv';
   const planned = runCard(window, ADD_SUBTITLE_TITLE);
   await expect(jobRow(planned, ADD_AUDIO_TITLE)).toBeVisible();
@@ -645,6 +645,9 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
     .last();
   await expect(streams.getByText('srt', { exact: true })).toHaveCount(4);
   await expect(streams.getByText('2 cues')).toBeVisible();
+  await expect(
+    streamRow(window, 7).getByText('ara', { exact: true })
+  ).toBeVisible();
   const remuxed = await window.evaluate((file) => {
     const { appApi } = globalThis as unknown as { appApi: AppApi };
     return appApi.media.readSubtitles(file, 7);

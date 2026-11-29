@@ -3,9 +3,24 @@ import { describe, expect, it } from 'vitest';
 import {
   addedStreamType,
   AUDIO_FILE_EXTENSIONS,
+  inferStreamLanguage,
   SUBTITLE_FILE_EXTENSIONS,
 } from '@shared/utils/stream-file';
 import { VIDEO_FILE_EXTENSIONS } from '@shared/utils/video-file';
+
+describe('inferStreamLanguage', () => {
+  it('normalizes whole-stem and dotted language tokens to three letters', () => {
+    expect(inferStreamLanguage('ja.srt')).toBe('jpn');
+    expect(inferStreamLanguage('x.ja.srt')).toBe('jpn');
+    expect(inferStreamLanguage('x.JPN.forced.SRT')).toBe('jpn');
+    expect(inferStreamLanguage('commentary.eng.m4a')).toBe('eng');
+  });
+
+  it('skips unknown tokens and unsupported file types', () => {
+    expect(inferStreamLanguage('movie.zzz.srt')).toBeUndefined();
+    expect(inferStreamLanguage('ja.txt')).toBeUndefined();
+  });
+});
 
 describe('addedStreamType', () => {
   it('classifies text subtitle files as subtitle streams', () => {

@@ -53,7 +53,10 @@ synchronization (global delay, per-line time and duration edits).
      through the same structural job as reordering. The language selector reuses
      Settings' flag and search picker and writes three-letter tags. It lists
      Multiple languages (`mul`) first for stream metadata edits. Manual
-     overrides take precedence over Organize's generated titles and are tied to
+     language edits override filename inference for added audio and subtitles.
+     Recognized dot-separated language tokens, including a whole filename stem
+     such as `ja.srt`, infer three-letter tags for staging and output.
+     Manual title edits override Organize's generated titles. Edits are tied to
      the source index or, for pending additions, the add job ID. Probed streams
      retain their original ffprobe stream object
      for an expandable metadata view. Staged additions use the metadata already

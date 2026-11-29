@@ -1,4 +1,29 @@
-import { fileExtension } from '@shared/utils/file-path';
+import { STREAM_LANGUAGE_TAGS } from '@shared/media/stream-languages';
+import { fileExtension, fileStem } from '@shared/utils/file-path';
+
+const streamLanguageTags = new Set(Object.values(STREAM_LANGUAGE_TAGS));
+const languageNames = new Intl.DisplayNames('en', {
+  type: 'language',
+  fallback: 'none',
+});
+
+/** Finds the nearest recognized language token before the file extension. */
+export function inferStreamLanguage(name: string): string | undefined {
+  if (!addedStreamType(name)) return undefined;
+  for (const token of fileStem(name).toLowerCase().split(/[. ]/).reverse()) {
+    if (!/^[a-z]{2,3}$/.test(token)) continue;
+    const tag =
+      STREAM_LANGUAGE_TAGS[token] ??
+      STREAM_LANGUAGE_TAGS[new Intl.Locale(token).language];
+    if (tag) return tag;
+    if (
+      token.length === 3 &&
+      (streamLanguageTags.has(token) || languageNames.of(token))
+    )
+      return token;
+  }
+  return undefined;
+}
 
 /**
  * File extensions (lowercase, no leading dot) of the TEXT subtitle formats
