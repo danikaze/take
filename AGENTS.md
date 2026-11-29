@@ -152,8 +152,14 @@ synchronization (global delay, per-line time and duration edits).
      the ffmpeg row it carried until step 4 was DROPPED once the binaries
      became runtime-resolved, owner decision 2026-09; see "App identity &
      build info" below), links
-     from `ABOUT_LINKS` (`@shared/constants`; URLs still `undefined` →
-     rendered disabled), Copy info / Check for updates deferred. Along the
+     from `ABOUT_LINKS` (`@shared/constants`; the Take repository, issues,
+     and releases on GitHub), and local
+     License (MIT) and Third-party licenses
+     actions. The `app.openLicense` IPC opens them in the OS viewer. Packaged
+     builds copy both documents outside ASAR via `extraResources` and locate
+     them via `process.resourcesPath`. Update `THIRD-PARTY-NOTICES.txt` when
+     shipped dependencies or their notices change. Copy info / Check for
+     updates deferred. Along the
      way: the API gained **namespaces** (`app.getInfo`) and `src/main/api/`
      its one-file-per-namespace layout (see "IPC / application API pattern").
    - 3.7 ✅ Settings screen: section index on the left (scroll-to shortcuts,
@@ -2562,8 +2568,7 @@ itself once the extension's service worker registers.
   Advanced (`ffmpeg.getStatus()`, pushed live), the one place a bug
   report's "Copy info" will read them from too. `AppInfo` therefore carries
   no `ffmpegVersion` and holds `isPackaged` only.
-- About links live in `ABOUT_LINKS` (`src/shared/constants.ts`); an entry with
-  `url: undefined` renders disabled. Real links must stay `target="_blank"`
+- About web links live in `ABOUT_LINKS` (`src/shared/constants.ts`) and use `target="_blank"`
   anchors: the main process' `setWindowOpenHandler` deflects them to
   `shell.openExternal` — links open in the system browser, never in the app
   window. Copy info and Check for updates are deferred until properly

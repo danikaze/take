@@ -1,4 +1,7 @@
-import { app, BrowserWindow, screen } from 'electron';
+import { copyFile, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { app, BrowserWindow, screen, shell } from 'electron';
 import type { IpcMainInvokeEvent } from 'electron';
 
 import { LAYOUT_PANELS } from '@shared/api';
@@ -28,6 +31,25 @@ export const appHandlers: Omit<AppApi['app'], 'setWorkspacePanels'> = {
     // here — the preload bakes them into `window.appConstants` — and the
     // resolved binaries have their own pushed namespace (`./ffmpeg`).
     return { isPackaged: app.isPackaged };
+  },
+
+  async openLicense(document) {
+    if (document !== 'app' && document !== 'third-party') {
+      throw new Error('Invalid license document');
+    }
+    const directory = app.isPackaged ? process.resourcesPath : app.getAppPath();
+    const filename =
+      document === 'third-party' ? 'THIRD-PARTY-NOTICES.txt' : 'LICENSE.txt';
+    let path = join(directory, filename);
+    if (!app.isPackaged && document === 'app') {
+      // Windows needs a file extension to select the default text viewer.
+      const docsDirectory = join(app.getPath('userData'), 'licenses');
+      await mkdir(docsDirectory, { recursive: true });
+      path = join(docsDirectory, filename);
+      await copyFile(join(directory, 'LICENSE'), path);
+    }
+    const error = await shell.openPath(path);
+    if (error) throw new Error(error);
   },
 };
 

@@ -1,7 +1,7 @@
 import { atom, getDefaultStore, useAtomValue } from 'jotai';
 import { unwrap } from 'jotai/utils';
 
-import { getAppInfo } from '@renderer/api';
+import { getAppInfo, openLicense as openLicenseFile } from '@renderer/api';
 import type { AppInfo } from '@shared/api';
 
 const store = getDefaultStore();
@@ -47,4 +47,10 @@ export function useAppInfo(): AppInfo | undefined {
  */
 export function readAppInfo(): Promise<AppInfo> {
   return store.get(appInfoAtom);
+}
+
+export function openLicense(
+  document: Parameters<typeof openLicenseFile>[0]
+): Promise<void> {
+  return openLicenseFile(document);
 }

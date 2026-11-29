@@ -16,11 +16,8 @@ import type { LogLevel } from '@shared/logs';
 export type AboutLink = {
   /** The link's visible text. */
   text: string;
-  /**
-   * Destination URL — `undefined` while the destination doesn't exist yet
-   * (no public repo/site); the UI renders such links disabled.
-   */
-  url: string | undefined;
+  /** Destination URL. */
+  url: string;
 };
 
 /**
@@ -30,12 +27,9 @@ export type AboutLink = {
  * window.
  */
 export const ABOUT_LINKS: readonly AboutLink[] = [
-  { text: 'Website', url: undefined },
-  { text: 'GitHub', url: undefined },
-  { text: 'Report an issue', url: undefined },
-  { text: 'Release notes', url: undefined },
-  { text: 'License (MIT)', url: undefined },
-  { text: 'Third-party licenses', url: undefined },
+  { text: 'GitHub', url: 'https://github.com/danikaze/take' },
+  { text: 'Report an issue', url: 'https://github.com/danikaze/take/issues' },
+  { text: 'Release notes', url: 'https://github.com/danikaze/take/releases' },
 ];
 
 /**

@@ -1,10 +1,12 @@
 import { clsx } from 'clsx';
+import { useState } from 'react';
 import type { FC } from 'react';
 
 import appIcon from '@renderer/assets/app-icon.svg';
 import { Card } from '@renderer/components/ui/card';
 import { useAppConstants } from '@renderer/shared/app-constants';
 import type { AppConstantsValue } from '@renderer/shared/app-constants';
+import { openLicense } from '@renderer/state/app-info';
 import { ABOUT_LINKS } from '@shared/constants';
 import { formatIsoDate } from '@shared/utils/format';
 
@@ -26,17 +28,22 @@ function buildRows(
 }
 
 /**
- * The About screen: app identity, version + build-time commit info, links
- * (opened in the system browser — the main process deflects `target="_blank"`
- * to `shell.openExternal` — never in the app window), and the build-info
- * block. Everything renders synchronously from the preload-baked constants
- * (`useAppConstants`) — a purely static screen, no runtime state. Values
- * without a final source yet (link URLs) are rendered disabled.
+ * Displays build information, website links, and local license documents.
  *
  * @returns The rendered About screen.
  */
 export const AboutScreen: FC = () => {
   const constants = useAppConstants();
+  const [licenseError, setLicenseError] = useState('');
+
+  async function showLicense(document: Parameters<typeof openLicense>[0]) {
+    setLicenseError('');
+    try {
+      await openLicense(document);
+    } catch {
+      setLicenseError('Could not open the license file.');
+    }
+  }
 
   const commitDate = formatIsoDate(constants.commitDate);
   const copyrightYear = constants.commitDate
@@ -71,28 +78,37 @@ export const AboutScreen: FC = () => {
           </div>
 
           <div className="mt-3.5 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs">
-            {ABOUT_LINKS.map(({ text, url }) =>
-              url ? (
-                <a
-                  key={text}
-                  href={url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-accent hover:underline"
-                >
-                  {text}
-                </a>
-              ) : (
-                <span
-                  key={text}
-                  title="Coming soon"
-                  className="cursor-default text-ink-soft/60"
-                >
-                  {text}
-                </span>
-              )
-            )}
+            {ABOUT_LINKS.map(({ text, url }) => (
+              <a
+                key={text}
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-accent hover:underline"
+              >
+                {text}
+              </a>
+            ))}
+            <button
+              type="button"
+              className="cursor-pointer text-accent hover:underline"
+              onClick={() => void showLicense('app')}
+            >
+              License (MIT)
+            </button>
+            <button
+              type="button"
+              className="cursor-pointer text-accent hover:underline"
+              onClick={() => void showLicense('third-party')}
+            >
+              Third-party licenses
+            </button>
           </div>
+          {licenseError && (
+            <p role="alert" className="mt-2 text-xs text-ink-soft">
+              {licenseError}
+            </p>
+          )}
 
           <dl
             className={clsx(

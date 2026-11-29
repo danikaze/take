@@ -47,6 +47,8 @@ export type AppApiNamespace = {
   ping(message: string): Promise<PingResult>;
   /** Runtime-resolved information about the running application. */
   getInfo(): Promise<AppInfo>;
+  /** Opens the requested license document in the system viewer. */
+  openLicense(document: 'app' | 'third-party'): Promise<void>;
   /** Updates the native window minimum for the visible Workspace panels. */
   setWorkspacePanels(panels: LayoutPreset[]): Promise<void>;
 };
@@ -59,5 +61,6 @@ export type AppApiNamespace = {
 export const APP_METHOD_NAMES = [
   'ping',
   'getInfo',
+  'openLicense',
   'setWorkspacePanels',
 ] as const satisfies readonly (keyof AppApiNamespace & string)[];

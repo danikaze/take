@@ -15,6 +15,11 @@ files:
   - '!{eslint.config.mjs,vitest.config.ts,playwright.config.ts}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
   - '!{.nvmrc,AGENTS.md,CLAUDE.md,GEMINI.md,README.md}'
+extraResources:
+  - from: LICENSE
+    to: LICENSE.txt
+  - from: THIRD-PARTY-NOTICES.txt
+    to: THIRD-PARTY-NOTICES.txt
 # The OS icon, per platform: ONE 1024² PNG rendered from the master artwork
 # (src/renderer/assets/app-icon.svg) by `npm run icon:render` — electron-builder
 # derives the .icns/.ico from it. See AGENTS.md "App identity & build info".
