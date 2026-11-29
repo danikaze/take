@@ -245,8 +245,8 @@ synchronization (global delay, per-line time and duration edits).
    - 3.9 ✅ Workspace screen (finishes step 3): the drop-zone empty state
      (the WHOLE area clicks/drops — click loads the demo file, drop loads
      the real dropped file if any, see 3.10 — and since 3.18 the LOADED
-     state accepts drops too; the wireframe's "Recent files"
-     list stays out until that feature exists), the loaded state as a CSS
+     state accepts drops too; the empty state became the Welcome screen
+     in 3.20), the loaded state as a CSS
      grid switched by the toolbar's layout presets
      (`useLayoutPreset`; the All and Video + Subs icons show the Timeline
      as a full-width lower bar; auto-placement + a spanning timeline row, no named
@@ -620,6 +620,24 @@ synchronization (global delay, per-line time and duration edits).
      dev settings start fresh once (`…/Application Support/take`). The UI
      accent then followed the icon: the blue `--color-accent` family became
      the bamboo green (tokens only — no component changed).
+   - 3.20 ✅ **Welcome and recent files.** The Workspace nav entry shows
+     Welcome when there is no open file. Its heading pairs the full-color
+     app icon with `productName`. It accepts video drops and offers the
+     native file picker and the dev-only demo entry. Main remembers
+     successfully opened media paths in `settings.json`, newest first, with reopening moving the
+     path to the top. `media.listRecent` checks each remembered path when
+     Welcome opens and when the window regains focus. Available entries
+     reopen through the usual workspace action. Missing files stay in the
+     list with dimmed, struck-through text and a disabled row. Entries are
+     numbered from 1 in a separate column, with paths aligned under filenames.
+     The recent files list scrolls within Welcome, with its heading and open area fixed.
+     Settings →
+     Files & output → Recent files defaults to 10. It accepts whole numbers
+     starting at zero, saves on Enter or blur, and prunes the saved history
+     to the new limit. Zero disables history.
+     When binary resolution reports missing ffmpeg or ffprobe, Welcome replaces
+     its drop area with a warning naming the unavailable tools and a shortcut
+     to Settings → Advanced. Welcome ignores file drops in that state.
 4. ⏳ ffmpeg availability & invocation (design DECIDED — replaces the earlier
    "bundle via extraResources" idea: binaries are RESOLVED at runtime, never
    shipped in the installers, so the app never distributes ffmpeg — GPL
@@ -2562,7 +2580,7 @@ src/renderer/
              app-status-bar (jobs summary, or the degraded-state warning that
              replaces it — roadmap 4.6), discard-changes-dialog, open-media-error-dialog
              (the two dialogs the app shell drives from the workspace state)
- screens/    One component per screen: workspace-screen, jobs-screen, settings-screen,
+ screens/    One component per screen: welcome-screen, workspace-screen, jobs-screen, settings-screen,
              logs-screen and about-screen (both in the nav rail's bottom info
              slot, Logs above About).
              Screens are components too, but live directly under renderer/ rather

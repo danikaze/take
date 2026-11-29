@@ -13,6 +13,9 @@ import { bridge } from './bridge';
 
 export const openMediaFile: AppApi['media']['open'] = (path) =>
   bridge().media.open(path);
+/** Fetches the recent media history with fresh file status. */
+export const listRecentMediaFiles: AppApi['media']['listRecent'] = () =>
+  bridge().media.listRecent();
 export const closeMediaFile: AppApi['media']['close'] = () =>
   bridge().media.close();
 export const showMediaFolder: AppApi['media']['showFolder'] = () =>

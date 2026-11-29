@@ -18,11 +18,9 @@ import { log } from './logs';
  * defaults-then-flip flash; every later write updates the cache
  * synchronously and persists in the background. Components only ever see
  * the cache: {@link useSetting} reads and writes like `useState`. The
- * MAIN-OWNED keys (the binary paths — `MAIN_OWNED_SETTING_KEYS`) have no
- * per-key view here at all: they sit in the cached object, but only main
- * writes them (through `ffmpeg.setPaths`) and the renderer's view of the
- * binaries is `state/ffmpeg.ts`, so `RendererSettingKey` types every
- * accessor below and a `useSetting('ffmpegPath')` fails to compile.
+ * MAIN-OWNED keys (binary paths and recent media paths) have no per-key
+ * view here. The renderer reads binary status and checked history through
+ * their own APIs. `RendererSettingKey` limits the accessors below.
  */
 
 // The setting VALUE types are re-exported from their canonical home, the API
@@ -77,6 +75,7 @@ function settingAtom<K extends RendererSettingKey>(key: K): SettingAtom<K> {
  */
 const settingAtoms = {
   theme: settingAtom('theme'),
+  recentFileLimit: settingAtom('recentFileLimit'),
   shortJumpSpan: settingAtom('shortJumpSpan'),
   longJumpSpan: settingAtom('longJumpSpan'),
   convertPreviewAudio: settingAtom('convertPreviewAudio'),

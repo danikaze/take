@@ -24,8 +24,12 @@ describe('isSettingKey', () => {
 });
 
 describe('isMainOwnedSettingKey', () => {
-  it('names exactly the binary-path keys, which only main writes', () => {
-    expect(MAIN_OWNED_SETTING_KEYS).toEqual(['ffmpegPath', 'ffprobePath']);
+  it('reserves binary paths and recent file history for main', () => {
+    expect(MAIN_OWNED_SETTING_KEYS).toEqual([
+      'ffmpegPath',
+      'ffprobePath',
+      'recentFilePaths',
+    ]);
     for (const key of MAIN_OWNED_SETTING_KEYS) {
       expect(isSettingKey(key)).toBe(true);
       expect(isMainOwnedSettingKey(key)).toBe(true);
@@ -85,6 +89,9 @@ describe('isSettingValue', () => {
     expect(isSettingValue('maxParallelJobs', 4)).toBe(true);
     expect(isSettingValue('maxParallelJobs', 0)).toBe(false);
     expect(isSettingValue('maxParallelJobs', 1.5)).toBe(false);
+    expect(isSettingValue('recentFileLimit', 0)).toBe(true);
+    expect(isSettingValue('recentFileLimit', -1)).toBe(false);
+    expect(isSettingValue('recentFileLimit', 1.5)).toBe(false);
   });
 
   it('accepts a log threshold — a level, or off — for the log file', () => {

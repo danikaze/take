@@ -1,7 +1,11 @@
 import { _electron as electron, expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 
-import { dropAsset, dropBytes } from './drop';
+import { isFfmpegReady } from '@shared/api';
+import type { AppApi } from '@shared/api';
+
+import { openFromPicker } from './dialogs';
+import { assetPath, dropBytes } from './drop';
 import { createUserDataDir, launchArgs } from './launch';
 
 /**
@@ -47,14 +51,28 @@ type VideoElementLike = {
 };
 
 /**
- * The empty state's drop zone — the drop target of every test here (the
- * loaded workspace accepts drops too; `app.spec.ts` covers that).
+ * The Welcome drop target, which requires both media tools to be available.
  *
  * @param window - The app window.
  * @returns The drop zone's prompt text, inside the drop target.
  */
 const dropZone = (window: Page) =>
   window.getByText('Drop a video here to start working');
+
+/** Skips tests of the Welcome drop target when setup takes its place. */
+async function requireDropZone(
+  app: ElectronApplication,
+  window: Page
+): Promise<void> {
+  const status = await window.evaluate(() => {
+    const { appApi } = globalThis as unknown as { appApi: AppApi };
+    return appApi.ffmpeg.getStatus();
+  });
+  if (!isFfmpegReady(status)) {
+    await app.close();
+    test.skip(true, 'The Welcome drop area requires ffmpeg and ffprobe');
+  }
+}
 
 test.describe('real <video> playback (no ffmpeg/ffprobe involved)', () => {
   test('drives play/pause, seek, frame-step and volume on a real element', async () => {
@@ -76,7 +94,7 @@ test.describe('real <video> playback (no ffmpeg/ffprobe involved)', () => {
       mediaStatuses.push(response.status);
     });
 
-    await dropAsset(dropZone(window), PRIMARY_FIXTURE);
+    await openFromPicker(app, window, assetPath(PRIMARY_FIXTURE));
     await expect(
       window.getByRole('heading', { name: 'Preview' })
     ).toBeVisible();
@@ -199,7 +217,7 @@ test.describe('real <video> playback (no ffmpeg/ffprobe involved)', () => {
       const window = await app.firstWindow();
       await window.setViewportSize({ width: 1280, height: 800 });
 
-      await dropAsset(dropZone(window), fixture);
+      await openFromPicker(app, window, assetPath(fixture));
       const video = window.locator('video');
       await expect(video).toBeAttached();
 
@@ -234,6 +252,7 @@ test.describe('rejecting non-video drops', () => {
       args: launchArgs(await createUserDataDir()),
     });
     const window = await app.firstWindow();
+    await requireDropZone(app, window);
     await window.setViewportSize({ width: 1280, height: 800 });
 
     // Content doesn't matter — the drop zone gates on the file's extension
@@ -280,6 +299,7 @@ test.describe('rejecting non-video drops', () => {
         args: launchArgs(await createUserDataDir()),
       });
       const window = await app.firstWindow();
+      await requireDropZone(app, window);
       await window.setViewportSize({ width: 1280, height: 800 });
 
       await dropBytes(dropZone(window), Buffer.from([1]), name);
@@ -304,10 +324,8 @@ test.describe('undecodable-but-correctly-extensioned file', () => {
     await window.setViewportSize({ width: 1280, height: 800 });
 
     // `corrupted.mp4` (tests/assets/) is a truncated copy of sample-h264.mp4
-    // — a real container header with no playable data, so it passes the
-    // drop zone's extension gate (`isVideoFileName` only checks the name)
-    // but the `<video>` element itself can't decode it.
-    await dropAsset(dropZone(window), 'corrupted.mp4');
+    // with a real container header and no playable data.
+    await openFromPicker(app, window, assetPath('corrupted.mp4'));
 
     await expect(
       window.getByRole('heading', { name: 'Playback error' })
@@ -319,7 +337,7 @@ test.describe('undecodable-but-correctly-extensioned file', () => {
     await window.getByRole('button', { name: 'OK' }).click();
     await expect(window.getByRole('dialog')).toHaveCount(0);
     await expect(
-      window.getByText('Drop a video here to start working')
+      window.getByRole('heading', { name: 'Recent files' })
     ).toBeVisible();
     await expect(window.locator('video')).toHaveCount(0);
 
@@ -333,7 +351,7 @@ test.describe('undecodable-but-correctly-extensioned file', () => {
     const window = await app.firstWindow();
     await window.setViewportSize({ width: 1280, height: 800 });
 
-    await dropAsset(dropZone(window), 'corrupted.mp4');
+    await openFromPicker(app, window, assetPath('corrupted.mp4'));
     await expect(
       window.getByRole('heading', { name: 'Playback error' })
     ).toBeVisible({ timeout: 10_000 });
@@ -341,7 +359,7 @@ test.describe('undecodable-but-correctly-extensioned file', () => {
     await window.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(window.getByRole('dialog')).toHaveCount(0);
     await expect(
-      window.getByText('Drop a video here to start working')
+      window.getByRole('heading', { name: 'Recent files' })
     ).toBeVisible();
 
     await app.close();

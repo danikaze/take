@@ -1,0 +1,64 @@
+import { readFile, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { expect, it, vi } from 'vitest';
+
+import { mediaHandlers } from '@main/api/media';
+import { settingsHandlers } from '@main/api/settings';
+
+import { createTempDir } from './helpers/temp-dir';
+
+const { getPath } = vi.hoisted(() => ({ getPath: vi.fn() }));
+
+vi.mock('electron', () => ({ app: { getPath } }));
+
+vi.mock('electron-store', async (importOriginal) => {
+  const { default: ElectronStore } =
+    await importOriginal<typeof import('electron-store')>();
+  // Electron normally supplies the user-data directory to its store.
+  return {
+    default: class extends ElectronStore {
+      constructor(options: ConstructorParameters<typeof ElectronStore>[0]) {
+        super({ ...options, cwd: getPath() as string });
+      }
+    },
+  };
+});
+
+it('persists successful opens and keeps unavailable entries within the limit', async () => {
+  const userData = await createTempDir('recent-media');
+  getPath.mockReturnValue(userData);
+  const first = join(userData, 'first.mp4');
+  const second = join(userData, 'second.mp4');
+  const missing = join(userData, 'missing.mp4');
+  await Promise.all([writeFile(first, ''), writeFile(second, '')]);
+
+  expect((await settingsHandlers.getAll()).recentFileLimit).toBe(10);
+  for (const path of [first, second, first]) {
+    expect(await mediaHandlers.open(path)).toMatchObject({ ok: true });
+  }
+  expect(await mediaHandlers.open(missing)).toMatchObject({ ok: false });
+  await mediaHandlers.close();
+  await unlink(first);
+  expect(await mediaHandlers.listRecent()).toEqual([
+    { path: first, exists: false },
+    { path: second, exists: true },
+  ]);
+
+  await settingsHandlers.set('recentFileLimit', 1);
+  expect(
+    JSON.parse(await readFile(join(userData, 'settings.json'), 'utf8'))
+  ).toMatchObject({
+    recentFileLimit: 1,
+    recentFilePaths: [first],
+  });
+  expect(await mediaHandlers.listRecent()).toEqual([
+    { path: first, exists: false },
+  ]);
+
+  await settingsHandlers.set('recentFileLimit', 0);
+  await mediaHandlers.open(second);
+  await mediaHandlers.close();
+  expect(await mediaHandlers.listRecent()).toEqual([]);
+  expect((await settingsHandlers.getAll()).recentFilePaths).toEqual([]);
+});

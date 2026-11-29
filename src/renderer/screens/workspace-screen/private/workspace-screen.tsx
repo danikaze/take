@@ -1,21 +1,21 @@
 import { clsx } from 'clsx';
 import type { FC, ReactNode } from 'react';
 
+import { useFileDrop } from '@renderer/screens/use-file-drop';
 import {
+  addDroppedStream,
+  openDroppedFile,
   useLayoutPreset,
-  useLoadedMedia,
   useWorkspaceLayout,
   useWorkspacePanelOverrides,
   useWorkspaceWindowMinimum,
 } from '@renderer/state/workspace';
+import type { LoadedMedia } from '@renderer/state/workspace';
 import { LAYOUT_PANELS, WORKSPACE_LAYOUT_PRESETS } from '@shared/api';
 import type { LayoutPreset, WorkspaceLayout } from '@shared/api';
 import { PANEL_MIN_WIDTHS, WORKSPACE_ROW_MIN_HEIGHTS } from '@shared/constants';
 
 import { PanelResizeHandle } from './panel-resize-handle';
-import { useFileDrop } from './use-file-drop';
-import { WorkspaceDemoEntry } from './workspace-demo-entry';
-import { WorkspaceDropZone } from './workspace-drop-zone';
 import { WorkspacePreview } from './workspace-preview';
 import { WorkspaceStreams } from './workspace-streams';
 import { WorkspaceSubtitles } from './workspace-subtitles';
@@ -50,33 +50,21 @@ function distributeShares(weights: number[], available = 1): number[] {
   });
 }
 
+/** Props for {@link WorkspaceScreen}. */
+export type WorkspaceScreenProps = {
+  /** The media file and streams currently open in the editor. */
+  media: LoadedMedia;
+};
+
 /**
- * The Workspace screen: the drop-zone empty state until a file is loaded,
- * then the panels — preview, streams, subtitle editor, timeline — arranged
- * by the toolbar's layout presets. Each panel is wired in its own private
- * component so it subscribes only to its own state slice (playback ticks
- * re-render the preview and timeline, never the grid); the single-cell
- * `grid` wrappers stretch the panels to their grid tracks.
+ * Arranges the editor panels for a loaded file. Dropped videos replace the
+ * file through the usual discard confirmation, and dropped subtitle or
+ * audio files are staged as new streams.
  *
- * A file can be dropped in BOTH states — consistent with the top bar's
- * `Open media…`, which is always available: the empty state is the drop
- * zone itself (its click opens the OS picker, `pickAndOpenMedia`, like the
- * top bar; the dev-only demo entry, `WorkspaceDemoEntry`, sits under it),
- * the loaded state keeps its panels rendered and accepts the
- * drop over the whole screen, showing a "Drop to open" overlay while a file
- * drag hovers it. One `useFileDrop` instance gates both; every accepted
- * video goes to `openDroppedFile` (its OS path resolved by the preload, then
- * `openMedia`), which asks before discarding unsaved changes (the app shell
- * renders that dialog — see `state/workspace.ts`). While a file is loaded, a
- * dropped subtitle or audio file is added to it as a new stream instead
- * (`addDroppedStream` — a staged change, nothing to confirm); with nothing
- * loaded it is rejected like any other non-video file.
- *
+ * @param props - The loaded media to edit.
  * @returns The rendered Workspace screen.
  */
-export const WorkspaceScreen: FC = () => {
-  const { media, pickAndOpenMedia, openDroppedFile, addDroppedStream } =
-    useLoadedMedia();
+export const WorkspaceScreen: FC<WorkspaceScreenProps> = ({ media }) => {
   const [, setPreset] = useLayoutPreset();
   const [layout, setLayout] = useWorkspaceLayout();
   const [overrides, setOverrides] = useWorkspacePanelOverrides();
@@ -84,7 +72,7 @@ export const WorkspaceScreen: FC = () => {
     (panel) => overrides.visibility?.[panel] ?? Boolean(layout[panel])
   );
   const columns = visiblePanels.filter((panel) => panel !== 'timeline');
-  useWorkspaceWindowMinimum(media ? visiblePanels : []);
+  useWorkspaceWindowMinimum(visiblePanels);
   const columnMinimums = columns.map((panel) => COLUMN_MINIMUMS[panel]);
   const defaults = WORKSPACE_LAYOUT_PRESETS.all;
   const hasAddedColumn = columns.some((panel) => !layout[panel]);
@@ -147,22 +135,8 @@ export const WorkspaceScreen: FC = () => {
   };
   const { dropHandlers, isDragOver, UnsupportedFileDialog } = useFileDrop({
     onOpen: openDroppedFile,
-    onAddStream: media ? addDroppedStream : undefined,
+    onAddStream: addDroppedStream,
   });
-
-  if (!media) {
-    return (
-      <section className="screen-body flex h-full flex-col">
-        <WorkspaceDropZone
-          onClick={() => void pickAndOpenMedia()}
-          dropHandlers={dropHandlers}
-          isDragOver={isDragOver}
-        />
-        <WorkspaceDemoEntry />
-        <UnsupportedFileDialog />
-      </section>
-    );
-  }
 
   const columnContent: Record<(typeof columns)[number], ReactNode> = {
     preview: <WorkspacePreview media={media} />,

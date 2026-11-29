@@ -2542,7 +2542,7 @@ export function selectSubtitle(index: number | undefined): void {
 
 /** What {@link useLoadedMedia} returns. */
 export type LoadedMediaState = {
-  /** The loaded media; `undefined` shows the empty/drop state. */
+  /** The loaded media; `undefined` shows Welcome under the Workspace entry. */
   media: LoadedMedia | undefined;
   /**
    * Shows the OS open-file dialog and opens the pick — confirming first
@@ -2581,8 +2581,7 @@ export type LoadedMediaState = {
 };
 
 /**
- * The loaded file and its lifecycle actions — what the Workspace screen's
- * empty/loaded switch and the top bar's chip run on.
+ * The loaded file and its lifecycle actions, used by the app shell and editor.
  *
  * @returns The current {@link LoadedMediaState}.
  */

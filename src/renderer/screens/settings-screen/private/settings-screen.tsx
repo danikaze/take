@@ -8,6 +8,7 @@ import { useNavigation } from '@renderer/state/navigation';
 
 import { ADVANCED_SECTION } from './settings-advanced';
 import { APPEARANCE_SECTION } from './settings-appearance';
+import { FILES_SECTION } from './settings-files';
 import { SettingsNav } from './settings-nav';
 import { PLAYBACK_SECTION } from './settings-playback';
 import { sectionMatches } from './settings-section';
@@ -21,11 +22,12 @@ import { useScrollSpy } from './use-scroll-spy';
  * label, searchable rows, View) lives next to its component in
  * `private/settings-<section>.tsx` (see `settings-section.ts`). One entry
  * per group of IMPLEMENTED settings; the wireframe's other sections
- * (Files & output, …) join here together with their features.
+ * join here together with their features.
  */
 const SECTIONS = [
   APPEARANCE_SECTION,
   PLAYBACK_SECTION,
+  FILES_SECTION,
   SUBTITLES_SECTION,
   STREAMS_SECTION,
   ADVANCED_SECTION,

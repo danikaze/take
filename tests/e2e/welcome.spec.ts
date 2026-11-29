@@ -1,0 +1,119 @@
+import { copyFile, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { _electron as electron, expect, test } from '@playwright/test';
+
+import { openFromPicker } from './dialogs';
+import { assetPath } from './drop';
+import { createUserDataDir, launchArgs } from './launch';
+import { createTempDir } from './temp-dir';
+
+test('scrolls recent files without scrolling Welcome', async () => {
+  const mediaDir = await createTempDir('welcome-scroll');
+  const recentFilePaths = Array.from({ length: 20 }, (_, index) =>
+    join(mediaDir, `film-${index}.mp4`)
+  );
+  const userDataDir = await createUserDataDir({
+    recentFileLimit: recentFilePaths.length,
+    recentFilePaths,
+  });
+  const app = await electron.launch({ args: launchArgs(userDataDir) });
+  try {
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 960, height: 600 });
+    const list = window.getByRole('list', { name: 'Recent files' });
+    await expect(list.getByRole('listitem')).toHaveCount(
+      recentFilePaths.length
+    );
+    const scrollTop = await list.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+      return element.scrollTop;
+    });
+    expect(scrollTop).toBeGreaterThan(0);
+    expect(
+      await window
+        .getByRole('main')
+        .evaluate((element) => element.scrollHeight === element.clientHeight)
+    ).toBe(true);
+    await expect(
+      window.getByRole('heading', { name: 'Recent files' })
+    ).toBeInViewport();
+  } finally {
+    await app.close();
+  }
+});
+
+test('reopens recent files and keeps missing entries across restarts', async () => {
+  const userDataDir = await createUserDataDir();
+  const mediaDir = await createTempDir('welcome');
+  const first = join(mediaDir, 'first.mp4');
+  const second = join(mediaDir, 'second.mp4');
+  await Promise.all(
+    [first, second].map((path) => copyFile(assetPath('sample-h264.mp4'), path))
+  );
+
+  const app = await electron.launch({ args: launchArgs(userDataDir) });
+  try {
+    const window = await app.firstWindow();
+    const closeFile = window.getByRole('button', { name: 'Close file' });
+    const list = window.getByRole('list');
+    await expect(window.getByText('No recent files.')).toBeVisible();
+    await openFromPicker(app, window, first);
+    await closeFile.click();
+    await openFromPicker(app, window, second);
+    await closeFile.click();
+
+    const newest = list.getByRole('button').first();
+    await expect(newest.getByText('1.', { exact: true })).toBeVisible();
+    const fileName = newest.getByText('second.mp4', { exact: true });
+    const filePath = newest.getByText(second, { exact: true });
+    await expect(fileName).toBeVisible();
+    await expect(filePath).toBeVisible();
+    expect((await fileName.boundingBox())?.x).toBe(
+      (await filePath.boundingBox())?.x
+    );
+    await expect(
+      list.getByRole('button').nth(1).getByText('2.', { exact: true })
+    ).toBeVisible();
+    await list.getByRole('button', { name: /first\.mp4/ }).click();
+    await expect(closeFile).toBeVisible();
+    await closeFile.click();
+    await expect(newest.getByText('first.mp4', { exact: true })).toBeVisible();
+    await expect(newest.getByText('1.', { exact: true })).toBeVisible();
+    await expect(list.getByRole('button')).toHaveCount(2);
+  } finally {
+    await app.close();
+  }
+
+  await unlink(first);
+  const restarted = await electron.launch({ args: launchArgs(userDataDir) });
+  try {
+    const window = await restarted.firstWindow();
+    const list = window.getByRole('list');
+    const firstRow = list.getByRole('button', { name: /first\.mp4/ });
+    await expect(firstRow).toBeDisabled();
+    await expect(firstRow).toHaveCSS('text-decoration-line', 'line-through');
+    await expect(firstRow).toHaveCSS('opacity', '0.5');
+    await expect(
+      list.getByRole('button', { name: /second\.mp4/ })
+    ).toBeEnabled();
+
+    const screens = window.getByRole('navigation', { name: 'Screens' });
+    await screens.getByRole('button', { name: 'Settings' }).click();
+    const limit = window.getByRole('textbox', { name: 'Recent files' });
+    await expect(limit).toHaveValue('10');
+    await limit.fill('1');
+    await limit.fill('11');
+    await limit.press('Enter');
+    await screens.getByRole('button', { name: 'Workspace' }).click();
+    await expect(list.getByRole('button')).toHaveCount(2);
+
+    await screens.getByRole('button', { name: 'Settings' }).click();
+    await limit.fill('1');
+    await screens.getByRole('button', { name: 'Workspace' }).click();
+    await expect(list.getByRole('button')).toHaveCount(1);
+    await expect(firstRow).toBeVisible();
+  } finally {
+    await restarted.close();
+  }
+});

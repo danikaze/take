@@ -1,4 +1,4 @@
-import type { ElectronApplication } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 
 /**
  * Replaces main's `dialog.showOpenDialog` with a stub resolving to `picked`
@@ -21,4 +21,20 @@ export async function stubOpenDialog(
         ? { canceled: true, filePaths: [] }
         : { canceled: false, filePaths: [path] };
   }, picked);
+}
+
+/**
+ * Opens a real file through the top bar with the native picker stubbed.
+ *
+ * @param app - The launched app.
+ * @param window - The app window.
+ * @param path - The file the picker returns.
+ */
+export async function openFromPicker(
+  app: ElectronApplication,
+  window: Page,
+  path: string
+): Promise<void> {
+  await stubOpenDialog(app, path);
+  await window.getByRole('button', { name: 'Open media…' }).click();
 }

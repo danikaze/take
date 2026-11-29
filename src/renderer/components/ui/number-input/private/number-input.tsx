@@ -8,8 +8,10 @@ import { useCaretRestore } from '@renderer/shared/caret';
 export type NumberInputProps = {
   /** Current value (controlled). */
   value: number;
-  /** Called with the new value when the typed text parses within bounds. */
+  /** Called with the new valid value when the edit commits. */
   onChange: (value: number) => void;
+  /** Commits valid drafts on blur or Enter instead of on each keystroke. */
+  commitOnBlur?: boolean;
   /** Smallest accepted value, inclusive. Unbounded when omitted. */
   min?: number;
   /** Largest accepted value, inclusive. Unbounded when omitted. */
@@ -145,7 +147,8 @@ function parseBoundedNumber(
 /**
  * Controlled numeric text input with declarative validation. The user edits
  * a text draft: every keystroke that parses to a number within `min`/`max`/
- * `step` is committed through `onChange` immediately; anything else keeps
+ * `step` is committed through `onChange` immediately by default. With
+ * `commitOnBlur`, Enter or leaving the field commits the draft. Invalid text keeps
  * the last committed value and marks the input invalid until corrected. A
  * `value` change from outside (another control writing the same state)
  * replaces the draft. `↑`/`↓` step the value like the native number input —
@@ -164,6 +167,7 @@ function parseBoundedNumber(
 export const NumberInput: FC<NumberInputProps> = ({
   value,
   onChange,
+  commitOnBlur,
   min,
   max,
   step,
@@ -186,17 +190,26 @@ export const NumberInput: FC<NumberInputProps> = ({
 
   const bounds: NumberBounds = { min, max, step };
 
-  /** Tracks the raw text and commits it once it parses within bounds. */
-  const handleChange = (next: string): void => {
-    setText(next);
-    const parsed = parseBoundedNumber(next, bounds);
-    if (parsed === undefined) return;
-    lastCommitted.current = parsed;
-    onChange(parsed);
+  const commit = (next: number | undefined): void => {
+    if (next === undefined || (commitOnBlur && next === lastCommitted.current))
+      return;
+    lastCommitted.current = next;
+    onChange(next);
   };
 
-  /** Steps and commits on `↑`/`↓` (an unparsable draft steps from `value`). */
+  const updateDraft = (next: string): void => {
+    setText(next);
+    if (!commitOnBlur) {
+      commit(parseBoundedNumber(next, bounds));
+    }
+  };
+
+  /** Steps on `↑`/`↓` (an unparsable draft steps from `value`). */
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (commitOnBlur && event.key === 'Enter') {
+      commit(parseBoundedNumber(text, bounds));
+      return;
+    }
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
     event.preventDefault();
     const input = event.currentTarget;
@@ -207,8 +220,9 @@ export const NumberInput: FC<NumberInputProps> = ({
     const next = stepFrom(current, direction, stepFactor(event), bounds);
     const nextText = String(next);
     setText(nextText);
-    lastCommitted.current = next;
-    onChange(next);
+    if (!commitOnBlur) {
+      commit(next);
+    }
     // Keep the caret's distance from the RIGHT edge: a step changes digits
     // on the left ("9.5" → "19.5"), so this keeps it on the same decimal
     // place — and exactly in place when the text length doesn't change.
@@ -227,8 +241,13 @@ export const NumberInput: FC<NumberInputProps> = ({
       placeholder={placeholder}
       disabled={disabled}
       value={text}
-      onChange={handleChange}
+      onChange={updateDraft}
       onKeyDown={handleKeyDown}
+      onBlur={
+        commitOnBlur
+          ? () => commit(parseBoundedNumber(text, bounds))
+          : undefined
+      }
       invalid={parseBoundedNumber(text, bounds) === undefined}
     />
   );

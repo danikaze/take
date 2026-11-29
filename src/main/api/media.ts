@@ -17,7 +17,7 @@ import {
 } from '@main/ffmpeg';
 import type { QueryError } from '@main/ffmpeg';
 import { log } from '@main/logs';
-import { onSettingChange, readSetting } from '@main/settings';
+import { onSettingChange, readSetting, writeSetting } from '@main/settings';
 import type { BinaryName } from '@shared/api';
 import {
   audioProxyUrl,
@@ -204,6 +204,21 @@ async function describeMediaFile(path: string): Promise<MediaOpenResult> {
  * sync with the contract.
  */
 export const mediaHandlers: AppApi['media'] = {
+  async listRecent() {
+    const paths = readSetting('recentFilePaths')
+      .filter(isAbsolute)
+      .slice(0, readSetting('recentFileLimit'));
+    return Promise.all(
+      paths.map(async (path) => {
+        try {
+          return { path, exists: (await stat(path)).isFile() };
+        } catch {
+          return { path, exists: false };
+        }
+      })
+    );
+  },
+
   async open(path) {
     assertMediaPath(path);
     const result = await describeMediaFile(path);
@@ -214,6 +229,16 @@ export const mediaHandlers: AppApi['media'] = {
       openPath = path;
       openQueries = new AbortController();
       log.info(`Opened ${path}`);
+      try {
+        const limit = readSetting('recentFileLimit');
+        if (limit > 0) {
+          const history = readSetting('recentFilePaths');
+          const paths = [path, ...history.filter((item) => item !== path)];
+          writeSetting('recentFilePaths', paths.slice(0, limit));
+        }
+      } catch (error) {
+        log.warn('Could not save recent files:', error);
+      }
     } else {
       log.warn(
         `Could not open ${path} (${result.error.kind}): ${result.error.message}`

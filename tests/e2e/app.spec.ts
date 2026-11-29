@@ -23,9 +23,6 @@ import {
 } from './drop';
 import { createUserDataDir, launchArgs } from './launch';
 
-/** The Workspace's empty-state prompt (its click opens the OS picker). */
-const DROP_ZONE_TEXT = 'Drop a video here to start working';
-
 /** The dev-only demo entry under the drop zone (see `WorkspaceDemoEntry`). */
 const DEMO_BUTTON_LABEL = 'Load demo file';
 
@@ -68,16 +65,10 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   );
   expect(minimumSize).toEqual([WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT]);
 
-  // Shell boots with the Workspace screen active. The title arrives async
-  // from appApi.app.getInfo() — its source of truth is electron-builder.yml's
-  // productName (this literal is the one unavoidable duplicate; see AGENTS.md
-  // "App identity & build info").
-  await expect(window.getByText('Take', { exact: true })).toBeVisible();
-  await expect(window.getByText(DROP_ZONE_TEXT)).toBeVisible();
-  const workspace = (await window
-    .getByRole('button', { name: /Drop a video here/ })
-    .boundingBox())!;
-  const workspaceRight = workspace.x + workspace.width;
+  // The Workspace entry shows Welcome until a file is open.
+  await expect(
+    window.getByRole('heading', { name: 'Take', exact: true })
+  ).toBeVisible();
 
   // Nav rail: switch to Jobs, then Settings. Scoped to the rail by its
   // accessible name — other shell buttons may mention the screen names too
@@ -94,8 +85,7 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
     .getByText('Nothing here yet')
     .locator('..')
     .boundingBox())!;
-  expect(jobs.x).toBe(workspace.x);
-  expect(jobs.x + jobs.width).toBe(workspaceRight);
+  const jobsRight = jobs.x + jobs.width;
 
   await navRail.getByRole('button', { name: 'Settings' }).click();
   await expect(window.getByRole('heading', { name: 'Settings' })).toBeVisible();
@@ -113,10 +103,10 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
       right: body.getBoundingClientRect().right,
       scrollbarWidth: body.getBoundingClientRect().width - body.clientWidth,
     }));
-  expect(settingsIndex.x).toBe(workspace.x);
-  expect(settingsBody.right).toBe(workspaceRight);
+  expect(settingsIndex.x).toBe(jobs.x);
+  expect(settingsBody.right).toBe(jobsRight);
   expect(appearance.x + appearance.width + settingsBody.scrollbarWidth).toBe(
-    workspaceRight
+    jobsRight
   );
 
   // The theme setting is live: Dark toggles the `dark` class on the document
@@ -206,7 +196,9 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await expect(window.getByText('1 job pending')).toBeVisible();
   await window.getByRole('button', { name: 'Close file' }).click();
   await window.getByRole('button', { name: 'Discard and close' }).click();
-  await expect(window.getByText(DROP_ZONE_TEXT)).toBeVisible();
+  await expect(
+    window.getByRole('heading', { name: 'Recent files' })
+  ).toBeVisible();
   await expect(window.getByText('no background jobs')).toBeVisible();
 
   // app.ping(): round-trip through ipcMain.handle. The shell/About only call
@@ -658,7 +650,9 @@ test('confirms before discarding unsaved changes on open, drop, and close', asyn
 
   // Close (nothing unsaved) → the empty workspace, its demo entry back.
   await window.getByRole('button', { name: 'Close file' }).click();
-  await expect(window.getByText(DROP_ZONE_TEXT)).toBeVisible();
+  await expect(
+    window.getByRole('heading', { name: 'Recent files' })
+  ).toBeVisible();
 
   // Close with unsaved work: confirm → the empty workspace, job discarded.
   await window.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
@@ -668,7 +662,9 @@ test('confirms before discarding unsaved changes on open, drop, and close', asyn
   await window.getByRole('button', { name: 'Close file' }).click();
   await window.getByRole('button', { name: 'Discard and close' }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(window.getByText(DROP_ZONE_TEXT)).toBeVisible();
+  await expect(
+    window.getByRole('heading', { name: 'Recent files' })
+  ).toBeVisible();
   await expect(window.getByText('no background jobs')).toBeVisible();
 
   await app.close();

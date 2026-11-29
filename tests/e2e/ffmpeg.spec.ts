@@ -58,6 +58,12 @@ test('resolves the binaries at launch and reports them in the shell and Settings
   if (isFfmpegReady(status)) {
     await expect(window.getByText('no background jobs')).toBeVisible();
     await expect(window.getByText(WARNING_TEXT)).toHaveCount(0);
+    await expect(
+      window.getByRole('button', { name: /Drop a video here/ })
+    ).toBeVisible();
+    await expect(
+      window.getByRole('main').getByRole('button', { name: 'Set up ffmpeg' })
+    ).toHaveCount(0);
     await navRail.getByRole('button', { name: 'Settings' }).click();
   } else {
     const warning = window.getByRole('button', { name: WARNING_TEXT });

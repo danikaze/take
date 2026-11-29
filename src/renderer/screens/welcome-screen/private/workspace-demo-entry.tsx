@@ -3,7 +3,7 @@ import type { FC } from 'react';
 import { Button } from '@renderer/components/ui/button';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { useAppInfo } from '@renderer/state/app-info';
-import { useLoadedMedia } from '@renderer/state/workspace';
+import { openDemoMedia } from '@renderer/state/workspace';
 
 /**
  * The empty state's dev-only "Load demo file" entry. The built-in demo
@@ -12,14 +12,12 @@ import { useLoadedMedia } from '@renderer/state/workspace';
  * lands, and since the drop zone's click opens the OS picker (roadmap 5.9)
  * the demo needs its own way in. Shown only once `useAppInfo()` CONFIRMS
  * `isPackaged === false` (hidden while that resolves), and `loadDemoMedia`
- * itself is a no-op for a packaged install as defense in depth. A SIBLING of
- * the drop zone, not a child: the zone is itself a `<button>`.
+ * itself is a no-op for a packaged install as defense in depth.
  *
  * @returns The entry, or `null` outside a development/unpacked run.
  */
 export const WorkspaceDemoEntry: FC = () => {
   const info = useAppInfo();
-  const { openDemoMedia } = useLoadedMedia();
   if (info?.isPackaged !== false) return null;
 
   return (

@@ -39,6 +39,7 @@ export {
 export { listLogEntries, showLogsFolder, writeLogEntry } from './private/logs';
 export {
   closeMediaFile,
+  listRecentMediaFiles,
   showMediaFolder,
   openMediaFile,
   prepareMediaAudioProxy,

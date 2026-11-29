@@ -160,8 +160,18 @@ export type AudioProxyProgress = {
   outTime: Milliseconds;
 };
 
+/** A remembered media file and the result of checking its path on disk. */
+export type RecentMediaFile = {
+  /** Absolute path used to open the file. */
+  path: string;
+  /** Whether the path still points to a regular file. */
+  exists: boolean;
+};
+
 /** Methods of the `media` namespace: the open file, as main knows it. */
 export type MediaApiNamespace = {
+  /** Lists remembered media paths, newest first, after checking them on disk. */
+  listRecent(): Promise<RecentMediaFile[]>;
   /**
    * Opens a media file by its absolute path: main checks it is an existing,
    * readable regular file, describes it (`fs.stat`), and from then on serves
@@ -251,6 +261,7 @@ export type MediaApiNamespace = {
  * misspelled or non-existent method name.
  */
 export const MEDIA_METHOD_NAMES = [
+  'listRecent',
   'open',
   'close',
   'showFolder',

@@ -22,8 +22,7 @@ export const settingsHandlers: AppApi['settings'] = {
 
   async set(key, value) {
     // IPC arguments are untrusted: never write an unknown key or an
-    // out-of-contract value to disk — and never a main-owned key (the
-    // binary paths), which only `ffmpeg.setPaths` writes, after probing.
+    // out-of-contract value to disk, or a key reserved for main.
     if (
       !isSettingKey(key) ||
       isMainOwnedSettingKey(key) ||

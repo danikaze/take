@@ -77,6 +77,13 @@ export function writeSetting<K extends SettingKey>(
   if (!isSettingValue(key, value)) {
     throw new Error(`Invalid setting: ${key} = ${JSON.stringify(value)}`);
   }
+  if (key === 'recentFileLimit' && typeof value === 'number') {
+    getStore().set({
+      recentFileLimit: value,
+      recentFilePaths: readSetting('recentFilePaths').slice(0, value),
+    });
+    return;
+  }
   getStore().set(key, value);
 }
 

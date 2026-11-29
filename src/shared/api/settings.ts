@@ -136,6 +136,10 @@ export const MIN_JUMP_SPAN: Seconds = 1;
 export type AppSettings = {
   /** Color theme, applied as the `dark` class on the document root. */
   theme: ThemeName;
+  /** Maximum number of recent media files to remember; zero disables history. */
+  recentFileLimit: number;
+  /** Main-owned history of opened media paths, newest first. */
+  recentFilePaths: string[];
   /** Span of the transport's jump back/forward buttons (`←`/`→`). */
   shortJumpSpan: Seconds;
   /** Span of the long jump (`Shift+←`/`Shift+→`). */
@@ -201,6 +205,8 @@ export type SettingKey = keyof AppSettings;
 /** Default value of every setting — what a fresh install starts with. */
 export const SETTING_DEFAULTS: AppSettings = {
   theme: 'light',
+  recentFileLimit: 10,
+  recentFilePaths: [],
   shortJumpSpan: 5,
   longJumpSpan: 30,
   convertPreviewAudio: true,
@@ -226,19 +232,17 @@ export const SETTING_KEYS = Object.keys(
 ) as readonly SettingKey[];
 
 /**
- * The keys only MAIN writes (see {@link MainOwnedSettingKey}): the binary
- * paths, which must never reach the store unprobed. `settings.set` rejects
- * them; the renderer's per-key setting views don't exist for them.
+ * The keys only main writes (see {@link MainOwnedSettingKey}).
+ * `settings.set` rejects them.
  */
 export const MAIN_OWNED_SETTING_KEYS = [
   'ffmpegPath',
   'ffprobePath',
+  'recentFilePaths',
 ] as const satisfies readonly SettingKey[];
 
 /**
- * A setting key whose value main derives and stores itself — through the
- * `ffmpeg` namespace's probe-validated `setPaths`, later the managed
- * download — rather than the renderer choosing it.
+ * A setting key whose value main derives and stores itself.
  */
 export type MainOwnedSettingKey = (typeof MAIN_OWNED_SETTING_KEYS)[number];
 
@@ -359,6 +363,12 @@ const SETTING_VALIDATORS: {
   readonly [K in SettingKey]: (value: unknown) => value is AppSettings[K];
 } = {
   theme: isOneOf(THEME_NAMES),
+  recentFileLimit: (value): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0,
+  recentFilePaths: (value): value is string[] =>
+    Array.isArray(value) &&
+    Array.from(value).every(isString) &&
+    new Set(value).size === value.length,
   shortJumpSpan: isNumberAtLeast(MIN_JUMP_SPAN),
   longJumpSpan: isNumberAtLeast(MIN_JUMP_SPAN),
   convertPreviewAudio: isBoolean,
@@ -441,6 +451,10 @@ export function sanitizeSettings(stored: unknown): AppSettings {
       : {};
   const settings: AppSettings = { ...SETTING_DEFAULTS };
   for (const key of SETTING_KEYS) assignIfValid(settings, key, source[key]);
+  settings.recentFilePaths = settings.recentFilePaths.slice(
+    0,
+    settings.recentFileLimit
+  );
   if (source.organizeNameStreams === true)
     settings.organizeNameStreams = 'add-missing';
   const storedOrder = source.preferredLanguageOrder;

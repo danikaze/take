@@ -10,6 +10,7 @@ import { AboutScreen } from '@renderer/screens/about-screen';
 import { JobsScreen } from '@renderer/screens/jobs-screen';
 import { LogsScreen } from '@renderer/screens/logs-screen';
 import { SettingsScreen } from '@renderer/screens/settings-screen';
+import { WelcomeScreen } from '@renderer/screens/welcome-screen';
 import { WorkspaceScreen } from '@renderer/screens/workspace-screen';
 import { useAppConstants } from '@renderer/shared/app-constants';
 import { useFfmpegAvailability, useFfmpegStatus } from '@renderer/state/ffmpeg';
@@ -27,13 +28,9 @@ import { fileBaseName } from '@shared/utils/file-path';
 import { formatFfmpegWarning, formatJobsStatus } from '@shared/utils/format';
 
 /**
- * The active screen's view per screen name. Static JSX is fine while no
- * screen takes parameters; a screen that grows some (see
- * `state/navigation.ts`) graduates to a function of its `ActiveScreen`
- * variant.
+ * Views that do not depend on which media file is open.
  */
-const SCREEN_VIEWS: Record<ScreenName, ReactNode> = {
-  workspace: <WorkspaceScreen />,
+const SCREEN_VIEWS: Record<Exclude<ScreenName, 'workspace'>, ReactNode> = {
   jobs: <JobsScreen />,
   settings: <SettingsScreen />,
   logs: <LogsScreen />,
@@ -113,7 +110,15 @@ const App: FC = () => {
           jobsCount={badgeCount}
         />
         <main className="min-w-0 grow overflow-y-auto">
-          {SCREEN_VIEWS[activeScreen.screen]}
+          {activeScreen.screen === 'workspace' ? (
+            media ? (
+              <WorkspaceScreen media={media} />
+            ) : (
+              <WelcomeScreen />
+            )
+          ) : (
+            SCREEN_VIEWS[activeScreen.screen]
+          )}
         </main>
       </div>
       <AppStatusBar

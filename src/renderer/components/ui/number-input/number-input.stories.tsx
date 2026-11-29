@@ -15,7 +15,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /** Whole seconds between 1 and 60 — try `0`, `2.5`, or `99`. */
-const BoundedExample: FC = () => {
+const BoundedExample: FC<{ commitOnBlur?: boolean }> = ({ commitOnBlur }) => {
   const [seconds, setSeconds] = useState(5);
 
   return (
@@ -25,6 +25,7 @@ const BoundedExample: FC = () => {
         className="w-16"
         value={seconds}
         onChange={setSeconds}
+        commitOnBlur={commitOnBlur}
         min={1}
         max={60}
         step={1}
@@ -41,6 +42,11 @@ const BoundedExample: FC = () => {
 export const Bounded: Story = {
   args: { value: 5, onChange: () => undefined },
   render: () => <BoundedExample />,
+};
+
+export const CommitOnBlur: Story = {
+  args: { value: 5, onChange: () => undefined, commitOnBlur: true },
+  render: () => <BoundedExample commitOnBlur />,
 };
 
 /** No bounds: any finite number commits, including negatives and decimals. */

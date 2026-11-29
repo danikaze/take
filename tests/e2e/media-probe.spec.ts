@@ -4,7 +4,8 @@ import type { Page } from '@playwright/test';
 import { isFfmpegReady } from '@shared/api';
 import type { AppApi, FfmpegStatus } from '@shared/api';
 
-import { dropAsset } from './drop';
+import { openFromPicker } from './dialogs';
+import { assetPath, dropAsset } from './drop';
 import { createUserDataDir, launchArgs } from './launch';
 
 /** The empty state's drop zone (see `video-playback.spec.ts`). */
@@ -374,13 +375,13 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
 });
 
 /**
- * The degraded flow's panel skeleton (roadmap 4.6): with no usable ffprobe
- * the Streams panel says so and offers "Set up ffmpeg", which lands on
+ * The degraded flow (roadmap 4.6): with unavailable binaries, Welcome
+ * and the Streams panel offer "Set up ffmpeg", which lands on
  * Settings → Advanced. Deterministic on ANY machine: the user-data dir is
  * seeded with binary paths that exist nowhere, so main resolves them as
  * configured-but-missing.
  */
-test('offers the way to Settings when no ffprobe is available', async () => {
+test('offers binary setup from Welcome and Streams when ffprobe is unavailable', async () => {
   const app = await electron.launch({
     args: launchArgs(
       await createUserDataDir({
@@ -392,12 +393,26 @@ test('offers the way to Settings when no ffprobe is available', async () => {
   const window = await app.firstWindow();
   await window.setViewportSize({ width: 1280, height: 800 });
 
-  // The status bar already warns; the panel is what this test is about.
   await expect(
     window.getByRole('button', { name: /not available · set up/ })
   ).toBeVisible();
+  const welcome = window.getByRole('main');
+  await expect(
+    welcome.getByText('ffmpeg and ffprobe are unavailable.', { exact: true })
+  ).toBeVisible();
+  await expect(dropZone(window)).toHaveCount(0);
+  await dropAsset(welcome, 'sample-h264.mp4');
+  await expect(welcome.locator('video')).toHaveCount(0);
+  await welcome.getByRole('button', { name: 'Set up ffmpeg' }).click();
+  await expect(
+    window.getByRole('heading', { name: 'Advanced' })
+  ).toBeInViewport();
+  await window
+    .getByRole('navigation', { name: 'Screens' })
+    .getByRole('button', { name: 'Workspace' })
+    .click();
 
-  await dropAsset(dropZone(window), 'sample-h264.mp4');
+  await openFromPicker(app, window, assetPath('sample-h264.mp4'));
   const panel = streamsPanel(window);
   await expect(panel.getByText(/is not available/)).toBeVisible();
   await panel.getByRole('button', { name: 'Set up ffmpeg' }).click();

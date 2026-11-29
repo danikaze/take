@@ -1,6 +1,6 @@
 import { Input as HeadlessInput } from '@headlessui/react';
 import { clsx } from 'clsx';
-import type { FC, KeyboardEventHandler } from 'react';
+import type { FC, FocusEventHandler, KeyboardEventHandler } from 'react';
 
 /** Props for {@link Input}. */
 export type InputProps = {
@@ -10,6 +10,8 @@ export type InputProps = {
   onChange: (value: string) => void;
   /** Key handler forwarded to the native input (e.g. ↑/↓ stepping). */
   onKeyDown?: KeyboardEventHandler<HTMLInputElement>;
+  /** Called when the input loses focus. */
+  onBlur?: FocusEventHandler<HTMLInputElement>;
   /** Muted hint shown while the input is empty. */
   placeholder?: string;
   /** Maximum length of the field, in UTF-16 code units. */
@@ -41,6 +43,7 @@ export const Input: FC<InputProps> = ({
   value,
   onChange,
   onKeyDown,
+  onBlur,
   placeholder,
   maxLength,
   type = 'text',
@@ -62,6 +65,7 @@ export const Input: FC<InputProps> = ({
       invalid={invalid}
       onChange={(event) => onChange(event.target.value)}
       onKeyDown={onKeyDown}
+      onBlur={onBlur}
       className={clsx(
         'rounded-md border border-line bg-app text-ink placeholder:text-ink-soft/70',
         'focus:outline-none data-focus:border-accent',
