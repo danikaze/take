@@ -10,6 +10,7 @@ import {
   CancelJobIcon,
   CloseIcon,
   CopyIcon,
+  DiscardIcon,
   RetryIcon,
   RunJobIcon,
 } from '@renderer/components/ui/icons';
@@ -31,6 +32,8 @@ export type RunCardProps = {
   children: ReactNode;
   /** Planned only: called by "Run now" — the whole run. */
   onRun?: () => void;
+  /** Planned only: discards every job in a multi-job run. */
+  onDiscardAll?: () => void;
   /** Queued/running only: called by "Cancel". */
   onCancel?: () => void;
   /** Failed only: called by "Retry". */
@@ -69,6 +72,7 @@ export const RunCard: FC<RunCardProps> = ({
   run,
   children,
   onRun,
+  onDiscardAll,
   onCancel,
   onRetry,
   onChooseFfmpegVersion,
@@ -93,6 +97,14 @@ export const RunCard: FC<RunCardProps> = ({
             </span>
           )}
           <span className="grow" />
+          {run.status === 'planned' &&
+            run.jobIds.length > 1 &&
+            onDiscardAll && (
+              <Button variant="danger" size="sm" onClick={onDiscardAll}>
+                <DiscardIcon size={13} />
+                Discard all
+              </Button>
+            )}
           {run.status === 'planned' && onRun && (
             <Button variant="primary" size="sm" onClick={onRun}>
               <RunJobIcon size={13} />

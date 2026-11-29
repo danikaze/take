@@ -1,6 +1,9 @@
 import { clsx } from 'clsx';
 import type { FC } from 'react';
 
+import { Button } from '@renderer/components/ui/button';
+import { RunJobIcon } from '@renderer/components/ui/icons';
+import { runAllJobs, useHasPlannedRuns } from '@renderer/state/jobs';
 import type { LayoutPresetName } from '@renderer/state/workspace';
 import { LAYOUT_PANELS } from '@shared/api';
 import type { LayoutPreset } from '@shared/api';
@@ -63,7 +66,7 @@ export type WorkspaceToolbarProps = {
 
 /**
  * The workspace toolbar (visible while a file is loaded): the layout-preset
- * switches for quick panel arrangements.
+ * switches for quick panel arrangements and a shortcut to run planned jobs.
  *
  * @param props - {@link WorkspaceToolbarProps}.
  * @returns The rendered toolbar.
@@ -73,6 +76,8 @@ export const WorkspaceToolbar: FC<WorkspaceToolbarProps> = ({
   visiblePanels,
   onTogglePanel,
 }) => {
+  const hasPlannedRuns = useHasPlannedRuns();
+
   return (
     <div
       className={clsx(
@@ -132,6 +137,17 @@ export const WorkspaceToolbar: FC<WorkspaceToolbarProps> = ({
           );
         })}
       </div>
+      {hasPlannedRuns && (
+        <Button
+          variant="primary"
+          size="sm"
+          className="ml-auto"
+          onClick={runAllJobs}
+        >
+          <RunJobIcon size={13} />
+          Run jobs
+        </Button>
+      )}
     </div>
   );
 };

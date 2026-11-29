@@ -176,6 +176,11 @@ export const jobsHandlers: AppApi['jobs'] = {
     getManager().discard(jobId);
   },
 
+  async discardPlanned(runId) {
+    if (runId !== undefined) assertId(runId);
+    getManager().discardPlanned(runId);
+  },
+
   async dismiss(runId) {
     assertId(runId);
     getManager().dismiss(runId);

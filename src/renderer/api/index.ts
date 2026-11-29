@@ -33,6 +33,7 @@ export {
   cancelRun,
   createJob,
   discardJob,
+  discardPlannedRuns,
   dismissDoneRuns,
   dismissRun,
   listJobs,

@@ -29,6 +29,8 @@ export const cancelRun: AppApi['jobs']['cancel'] = (runId) =>
   bridge().jobs.cancel(runId);
 export const discardJob: AppApi['jobs']['discard'] = (jobId) =>
   bridge().jobs.discard(jobId);
+export const discardPlannedRuns: AppApi['jobs']['discardPlanned'] = (runId) =>
+  bridge().jobs.discardPlanned(runId);
 export const dismissRun: AppApi['jobs']['dismiss'] = (runId) =>
   bridge().jobs.dismiss(runId);
 export const dismissDoneRuns: AppApi['jobs']['dismissDone'] = () =>

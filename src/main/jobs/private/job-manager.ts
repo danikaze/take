@@ -194,6 +194,8 @@ export type JobManager = {
    * @param jobId - The job to remove.
    */
   discard(jobId: string): void;
+  /** Discards one planned run, or all planned runs when no ID is supplied. */
+  discardPlanned(runId?: string): void;
   /**
    * Removes a finished (`done`/`failed`) run together with its jobs — the
    * card's Dismiss. Any other status is a no-op.
@@ -1013,6 +1015,21 @@ export function createJobManager(options: JobManagerOptions): JobManager {
         } else if (owner.status !== 'planned') {
           updateRun(runId, { jobIds: remaining.map((member) => member.id) });
         }
+      }
+      replan();
+    },
+
+    discardPlanned(runId) {
+      const planned = runs.filter(
+        (run) =>
+          run.status === 'planned' && (runId === undefined || run.id === runId)
+      );
+      if (planned.length === 0) return;
+      for (const run of planned) {
+        for (const jobId of run.jobIds) removeJob(jobId);
+        log.debug(
+          `Discarded planned run ${run.id} with ${run.jobIds.length} job(s)`
+        );
       }
       replan();
     },

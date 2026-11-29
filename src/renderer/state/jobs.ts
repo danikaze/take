@@ -97,6 +97,10 @@ const hasPlannedRunsAtom = atom((get) =>
   get(runsAtom).some((run) => run.status === 'planned')
 );
 
+const hasMultiplePlannedRunsAtom = atom(
+  (get) => get(runsAtom).filter((run) => run.status === 'planned').length > 1
+);
+
 /**
  * Whether any run is successfully finished (`done`) — gates "Clear
  * finished", which deliberately leaves failed runs alone (see
@@ -242,6 +246,16 @@ export function discardJob(jobId: string): void {
   sendJobRequest(`discard job ${jobId}`, api.discardJob(jobId));
 }
 
+/** Discards a planned run's jobs, or all planned jobs when called without an ID. */
+function discardPlannedRuns(runId?: string): void {
+  sendJobRequest(
+    runId === undefined
+      ? 'discard all planned runs'
+      : `discard planned run ${runId}`,
+    api.discardPlannedRuns(runId)
+  );
+}
+
 /**
  * Removes a finished (done/failed) run with its jobs — the card's Dismiss,
  * plain housekeeping: nothing is undone, outputs stay on disk.
@@ -274,6 +288,7 @@ const JOB_ACTIONS = {
   cancelRun,
   retryRun,
   discardJob,
+  discardPlannedRuns,
   dismissRun,
   runAllJobs,
   dismissDoneRuns,
@@ -364,6 +379,11 @@ export function useJobsSummary(): JobsSummary {
  */
 export function useHasPlannedRuns(): boolean {
   return useAtomValue(hasPlannedRunsAtom);
+}
+
+/** Whether the Jobs header can discard more than one planned run. */
+export function useHasMultiplePlannedRuns(): boolean {
+  return useAtomValue(hasMultiplePlannedRunsAtom);
 }
 
 /**

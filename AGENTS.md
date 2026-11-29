@@ -252,7 +252,10 @@ synchronization (global delay, per-line time and duration edits).
      grid switched by the toolbar's layout presets
      (`useLayoutPreset`; the All and Video + Subs icons show the Timeline
      as a full-width lower bar; auto-placement + a spanning timeline row, no named
-     areas). Panel gaps are resize handles: drag sideways between columns
+     areas). The toolbar's primary Run jobs button starts all planned runs
+     through the Jobs screen's Run all action while staying in Workspace.
+     It appears only when there are planned runs.
+     Panel gaps are resize handles: drag sideways between columns
      or vertically above the Timeline, or focus a handle and use the arrow
      keys. The grid enforces the panel width minimums and 200px/120px minimums
      for the upper row and Timeline. Selecting a preset applies its default
@@ -2676,6 +2679,12 @@ per-type body component (`extract-stream-job`, `add-stream-job`, `remove-stream-
 `merge-subtitles-job`, …), plus the job-level actions (pending: "Run only this" — only
 while the run holds another output — and Discard · done: type-specific, e.g. Show in
 folder, Open in editor).
+
+Pending cards with multiple jobs offer **Discard all** for that card. The
+Jobs header offers **Discard all** when at least two cards are pending.
+Both use `jobs.discardPlanned`, which removes the selected planned runs'
+jobs in main and replans once. Queued, running, and finished runs stay in
+the list.
 
 ### State management — jotai (decided)
 

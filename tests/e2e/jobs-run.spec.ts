@@ -37,6 +37,57 @@ const runCard = (window: Page, text: string) =>
 const jobRow = (card: Locator, title: string) =>
   card.locator('li', { hasText: title });
 
+test('discards every pending job in one card or across all pending cards', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    const directory = await createTempDir('discard-jobs');
+    const stageRemoval = (name: string, index: number) =>
+      window.evaluate(
+        ({ source, index }) => {
+          const { appApi } = globalThis as unknown as { appApi: AppApi };
+          return appApi.jobs.create('remove-stream', {
+            source,
+            stream: { index, type: 'audio', codec: 'aac' },
+          });
+        },
+        { source: { path: path.join(directory, name), name }, index }
+      );
+
+    await stageRemoval('first.mkv', 1);
+    await stageRemoval('first.mkv', 2);
+    await stageRemoval('second.mkv', 1);
+    await window
+      .getByRole('navigation', { name: 'Screens' })
+      .getByRole('button', { name: 'Jobs' })
+      .click();
+
+    const headerDiscard = window
+      .getByRole('heading', { name: 'Jobs' })
+      .locator('..')
+      .getByRole('button', { name: 'Discard all', exact: true });
+    const first = runCard(window, 'first.mkv');
+    const second = runCard(window, 'second.mkv');
+    await expect(headerDiscard).toBeVisible();
+    await expect(
+      second.getByRole('button', { name: 'Discard all' })
+    ).toHaveCount(0);
+    await first.getByRole('button', { name: 'Discard all' }).click();
+    await expect(first).toHaveCount(0);
+    await expect(second).toBeVisible();
+    await expect(headerDiscard).toHaveCount(0);
+
+    await stageRemoval('first.mkv', 1);
+    await headerDiscard.click();
+    await expect(window.getByText('Nothing here yet')).toBeVisible();
+    await expect(headerDiscard).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
 /**
  * A private copy of a `tests/assets` fixture in a fresh temp directory: a
  * run writes its outputs NEXT TO the source (roadmap 5.5's default), and
@@ -127,7 +178,7 @@ test('Ctrl-click starts only the jobs from the single or bulk extract action', a
  *   elapsed time, ffmpeg's own log, and the SRT on disk holding the
  *   track's cues (inline tags included); the removal stays planned, its
  *   preview without the extract
- * - Run all on the remaining run: the edited copy of the source, minus the
+ * - Run jobs from Workspace: the edited copy of the source, minus the
  *   removed stream, written next to it
  * - Clear finished sweeping both
  * - an output that already exists: refused BEFORE spawning while no
@@ -218,9 +269,16 @@ test('previews the merged run, runs an extraction alone and a removal for real, 
   ).toHaveCount(0);
   await expect(window.getByText('1 job pending')).toBeVisible();
 
-  // Run all: the structural job runs as the source's edited copy — every
+  // Run jobs from Workspace: the structural job runs as the edited copy — every
   // stream but the removed one (and data streams), copied — next to it.
-  await window.getByRole('button', { name: 'Run all' }).click();
+  await navRail.getByRole('button', { name: 'Workspace' }).click();
+  const runJobs = window.getByRole('button', { name: 'Run jobs', exact: true });
+  await runJobs.click();
+  await expect(
+    window.getByRole('group', { name: 'Workspace panels' })
+  ).toBeVisible();
+  await expect(runJobs).toHaveCount(0);
+  await navRail.getByRole('button', { name: 'Jobs' }).click();
   await expect(removeCard.getByText('done', { exact: true })).toBeVisible();
   await expect(removeCard).toContainText('-map 0 -map -0:d -map -0:2');
   await expect(removeCard).toContainText('-c copy');

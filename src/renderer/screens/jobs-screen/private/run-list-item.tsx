@@ -30,8 +30,15 @@ export const RunListItem: FC<RunListItemProps> = ({ id }) => {
   const run = useRun(id);
   const ffmpeg = useFfmpegStatus()?.ffmpeg;
   const jobs = useRunJobs(run?.jobIds ?? []);
-  const { runNow, runOnly, cancelRun, retryRun, discardJob, dismissRun } =
-    useJobActions();
+  const {
+    runNow,
+    runOnly,
+    cancelRun,
+    retryRun,
+    discardJob,
+    discardPlannedRuns,
+    dismissRun,
+  } = useJobActions();
 
   if (!run) return null;
 
@@ -49,6 +56,7 @@ export const RunListItem: FC<RunListItemProps> = ({ id }) => {
     <RunCard
       run={run}
       onRun={() => runNow(id)}
+      onDiscardAll={() => discardPlannedRuns(id)}
       onCancel={() => cancelRun(id)}
       onRetry={() => retryRun(id)}
       onChooseFfmpegVersion={

@@ -45,6 +45,8 @@ export type JobsApiNamespace = {
   cancel(runId: string): Promise<void>;
   /** Removes a job: Discard on a pending intent (its run is cancelled first when active). */
   discard(jobId: string): Promise<void>;
+  /** Discards one planned run, or all planned runs when no ID is supplied. */
+  discardPlanned(runId?: string): Promise<void>;
   /** Removes a finished (`done`/`failed`) run with its jobs (Dismiss). */
   dismiss(runId: string): Promise<void>;
   /** Removes every `done` run with its jobs (Clear finished); failed ones stay. */
@@ -66,6 +68,7 @@ export const JOBS_METHOD_NAMES = [
   'runAll',
   'cancel',
   'discard',
+  'discardPlanned',
   'dismiss',
   'dismissDone',
 ] as const satisfies readonly (keyof JobsApiNamespace & string)[];

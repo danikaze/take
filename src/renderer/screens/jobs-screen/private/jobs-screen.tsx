@@ -2,9 +2,15 @@ import type { FC } from 'react';
 
 import { Button } from '@renderer/components/ui/button';
 import { EmptyState } from '@renderer/components/ui/empty-state';
-import { CloseIcon, JobsIcon, RunJobIcon } from '@renderer/components/ui/icons';
+import {
+  CloseIcon,
+  DiscardIcon,
+  JobsIcon,
+  RunJobIcon,
+} from '@renderer/components/ui/icons';
 import {
   useHasDoneRuns,
+  useHasMultiplePlannedRuns,
   useHasPlannedRuns,
   useJobActions,
   useRunIds,
@@ -26,7 +32,8 @@ export const JobsScreen: FC = () => {
   const runIds = useRunIds();
   const hasPlannedRuns = useHasPlannedRuns();
   const hasDoneRuns = useHasDoneRuns();
-  const { runAllJobs, dismissDoneRuns } = useJobActions();
+  const hasMultiplePlannedRuns = useHasMultiplePlannedRuns();
+  const { runAllJobs, discardPlannedRuns, dismissDoneRuns } = useJobActions();
 
   return (
     <section className="screen-body flex h-full flex-col overflow-y-auto">
@@ -37,6 +44,16 @@ export const JobsScreen: FC = () => {
           <Button size="sm" onClick={dismissDoneRuns}>
             <CloseIcon size={13} />
             Clear finished
+          </Button>
+        )}
+        {hasMultiplePlannedRuns && (
+          <Button
+            variant="danger"
+            size="sm"
+            onClick={() => discardPlannedRuns()}
+          >
+            <DiscardIcon size={13} />
+            Discard all
           </Button>
         )}
         {hasPlannedRuns && (
