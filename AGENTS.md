@@ -73,7 +73,9 @@ synchronization (global delay, per-line time and duration edits).
      panned) through the state's `zoomBy(factor)` (the buttons are
      `zoomBy(0.5)`/`zoomBy(2)`) — its blocks drag-edit cues per the
      wireframe (body = move preserving duration, edge handles = start/end
-     preserving the other bound; 10 ms snap, 200 ms minimum; dragging also
+     preserving the other bound; 10 ms snap, 200 ms minimum; cue bars retain
+     their full duration at the current zoom and the viewport clips offscreen
+     portions, including their resize handles; dragging also
      selects, so table + details strip track it live) — the strip fills the
      panel's height: ruler on top, then waveform and cue lane arranged per
      the "Timeline layout" SETTING (`timelineLayout`): 50/50 split

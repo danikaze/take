@@ -301,7 +301,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
       ? clampWindowStart(panCenter - windowDuration / 2)
       : clampWindowStart(playhead - windowDuration * PLAYHEAD_WINDOW_FRACTION));
 
-  /** Horizontal position of a timestamp as a fraction of the window (0–1). */
+  /** Horizontal position relative to the window, with 0 and 1 at its edges. */
   const fraction = (time: Milliseconds): number =>
     (time - windowStart) / windowDuration;
 
@@ -565,8 +565,8 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
                 const style = {
                   top: `calc(${top * 100}% + ${top * CUE_LANE_GAP}px)`,
                   bottom: `calc(${bottom * 100}% + ${bottom * CUE_LANE_GAP}px)`,
-                  left: `${Math.max(0, left) * 100}%`,
-                  width: `${(Math.min(1, right) - Math.max(0, left)) * 100}%`,
+                  left: `${left * 100}%`,
+                  width: `${(right - left) * 100}%`,
                 };
                 const blockClass = clsx(
                   'absolute flex items-start overflow-hidden text-left',
