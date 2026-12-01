@@ -155,6 +155,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
     (duration === undefined ||
       duration <= 0 ||
       cues.every((cue) => cue.end < duration));
+  const canAddCue = !!stream && !readOnly && !loading && !readError;
 
   return (
     <Card
@@ -179,6 +180,16 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
       flush
       actions={
         <>
+          {onAddCueAfter && (
+            <Button
+              size="sm"
+              disabled={!canAddCue}
+              onClick={() => onAddCueAfter()}
+            >
+              <AddIcon size={13} />
+              Add cue
+            </Button>
+          )}
           <Input
             size="sm"
             value={search}
@@ -239,12 +250,10 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
         <p className="px-3 py-4 text-xs text-ink-soft">
           {READ_FAILURE_COPY[readError]}
         </p>
-      ) : cues.length === 0 && stream && !readOnly && onAddCueAfter ? (
-        <div className="flex-1 px-3 py-4">
-          <Button size="sm" onClick={() => onAddCueAfter()}>
-            <AddIcon size={13} /> Add cue
-          </Button>
-        </div>
+      ) : !stream && cues.length === 0 && onAddCueAfter ? (
+        <p className="flex-1 px-3 py-4 text-xs text-ink-soft">
+          Select a text subtitle track in Streams to add cues.
+        </p>
       ) : (
         <CueTable
           items={visibleItems}

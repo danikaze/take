@@ -82,8 +82,10 @@ synchronization (global delay, per-line time and duration edits).
      (owner-requested deviation: the wireframe derived it); the timeline is
      synchronized with cue insertions and removals. Hover or keyboard-focus a
      cue row to reveal Add cue after and Remove cue. A new cue starts at the
-     preceding cue's end and is selected for editing. An empty editable track
-     offers Add cue at the playhead. Save snapshots the edited cue list into
+     preceding cue's end and is selected for editing. The Subtitles header
+     offers Add cue at the playhead for any editable track, including after
+     staging a zero-byte SRT.
+     Save snapshots the edited cue list into
      the pending addition, including edits originating from embedded tracks.
      Cue projections retain unchanged objects and keep renderer keys through
      edits, so memoized cue rows and Timeline blocks remain mounted when a

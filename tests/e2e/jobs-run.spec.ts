@@ -506,6 +506,46 @@ test('marks later matching subtitle streams while leaving the first unmarked', a
  *   file's two cues
  * (The empty state rejecting these files is `video-playback.spec.ts`'s.)
  */
+test('adds the first cue to an empty SRT', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    test.skip(
+      !isFfmpegReady(await readFfmpegStatus(window)),
+      'no ffmpeg/ffprobe install detected'
+    );
+    const source = await copyAsset('sample-multitrack.mkv');
+    const subtitle = path.join(path.dirname(source), 'empty.eng.srt');
+    await writeFile(subtitle, '');
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      source
+    );
+    await expect(streamRow(window, 3).getByText('3 cues')).toBeVisible();
+    await stubOpenDialog(app, subtitle);
+    await window.getByRole('button', { name: 'Add', exact: true }).click();
+    await streamRow(window, 7).click();
+    await window.getByRole('button', { name: 'Add cue', exact: true }).click();
+    await window.locator('textarea').fill('First cue');
+    const save = window.getByRole('button', { name: 'Save', exact: true });
+    await save.click();
+    await expect(save).toBeDisabled();
+    await expect(window.getByRole('cell', { name: 'First cue' })).toBeVisible();
+    await window.getByRole('button', { name: 'Run jobs', exact: true }).click();
+    await window
+      .getByRole('navigation', { name: 'Screens' })
+      .getByRole('button', { name: 'Jobs' })
+      .click();
+    await expect(
+      runCard(window, 'Add empty.eng.srt').getByText('done', { exact: true })
+    ).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
 test('inserts and removes subtitle cues from row actions before saving', async () => {
   const app = await electron.launch({
     args: launchArgs(await createUserDataDir()),

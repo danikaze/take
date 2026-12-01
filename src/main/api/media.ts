@@ -40,7 +40,7 @@ import { TEMP_FOLDER_NAME } from '@shared/constants';
 import type { FileDescriptor, WaveformChannels } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 import { parseByteRange } from '@shared/utils/byte-range';
-import { fileBaseName } from '@shared/utils/file-path';
+import { fileBaseName, fileExtension } from '@shared/utils/file-path';
 import { addedStreamType } from '@shared/utils/stream-file';
 import { videoMimeType } from '@shared/utils/video-file';
 
@@ -366,6 +366,11 @@ export const mediaHandlers: AppApi['media'] = {
     }
     const cues = input.editedCues ?? input.cues;
     if (cues) return { ok: true, cues };
+    if (fileExtension(input.file.path).toLowerCase() === 'srt') {
+      const stats = await stat(input.file.path).catch(() => undefined);
+      if (query?.signal.aborted) return cancelledQuery(input.source.path);
+      if (stats?.isFile() && stats.size === 0) return { ok: true, cues: [] };
+    }
     return querySubtitles(input.file.path, 0, query?.signal);
   },
 

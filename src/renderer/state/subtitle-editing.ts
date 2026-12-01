@@ -425,7 +425,7 @@ function applyCueOverride(
   });
 }
 
-/** Inserts a blank cue after the given row, or at the playhead in an empty track. */
+/** Inserts a blank cue after the given row, or at the playhead. */
 function addCueAfter(index?: number): void {
   const key = store.get(editedCueKeyAtom);
   const status = store.get(editedReadStateAtom)?.status;
@@ -437,24 +437,32 @@ function addCueAfter(index?: number): void {
   )
     return;
   const cues = store.get(editedCuesAtom);
-  if (index === undefined ? cues.length !== 0 : !cues[index]) return;
+  if (index !== undefined && !cues[index]) return;
 
-  const position = index === undefined ? 0 : index + 1;
+  const position = index === undefined ? cues.length : index + 1;
+  const duration = store.get(playbackDurationAtom);
   const start =
     index === undefined
-      ? Math.round(
-          playbackPositionAt(store.get(playbackClockAtom), performance.now())
+      ? Math.max(
+          0,
+          Math.min(
+            Math.round(
+              playbackPositionAt(
+                store.get(playbackClockAtom),
+                performance.now()
+              )
+            ),
+            duration > 0 ? duration - 1 : Infinity
+          )
         )
       : cues[index]!.end;
-  const order = cueIndicesByStart(cues);
-  const nextIndex =
-    index === undefined ? undefined : order[order.indexOf(index) + 1];
-  const nextStart =
-    nextIndex === undefined ? undefined : cues[nextIndex]?.start;
-  const duration = store.get(playbackDurationAtom);
+  const nextStart = cues.reduce(
+    (next, cue) => (cue.start > start ? Math.min(next, cue.start) : next),
+    Infinity
+  );
   const end = Math.min(
     start + 2_000,
-    nextStart !== undefined && nextStart > start ? nextStart : Infinity,
+    nextStart,
     duration > start ? duration : Infinity
   );
   updateCueEdits(key, () => ({
@@ -463,6 +471,7 @@ function addCueAfter(index?: number): void {
   }));
   store.set(cueSearchAtom, '');
   selectCue(position);
+  store.set(cueRevealRequestAtom, (request) => request + 1);
 }
 
 /** Deletes a row while keeping the selection on the same cue when possible. */

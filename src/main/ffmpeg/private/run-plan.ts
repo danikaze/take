@@ -34,6 +34,8 @@ export type RunSource = {
 
 /** An extra input of a run: an external file whose stream an edited output adds. */
 export type RunInput = {
+  /** Demuxer to use when an empty external input cannot be auto-detected. */
+  format?: 'srt';
   /** Generated SRT materialized only for execution. */
   srt?: string;
   /** Absolute path of the file. */

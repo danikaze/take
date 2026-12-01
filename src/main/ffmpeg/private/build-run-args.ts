@@ -146,9 +146,10 @@ export function buildRunArgs(plan: RunPlan): string[] {
     plan.overwrite ? '-y' : '-n',
     '-i',
     plan.source.path,
-    ...plan.inputs.flatMap((input) =>
-      input.srt === '' ? ['-f', 'srt', '-i', input.path] : ['-i', input.path]
-    ),
+    ...plan.inputs.flatMap((input) => {
+      const format = input.format ?? (input.srt === '' ? 'srt' : undefined);
+      return [...(format ? ['-f', format] : []), '-i', input.path];
+    }),
     ...outputs,
   ];
 }

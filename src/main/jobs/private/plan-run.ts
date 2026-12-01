@@ -161,7 +161,12 @@ export function planRun(jobs: readonly Job[]): RunPlan {
           additionsById.set(job.id, added);
           inputs.push({
             path: job.input.file.path,
-            ...(cues ? { srt: serializeSrt(cues) } : {}),
+            ...(cues
+              ? { srt: serializeSrt(cues) }
+              : job.input.file.size === 0 &&
+                  fileExtension(job.input.file.path).toLowerCase() === 'srt'
+                ? { format: 'srt' as const }
+                : {}),
           });
           break;
         }
