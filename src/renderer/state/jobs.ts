@@ -83,9 +83,10 @@ const runningCountAtom = atom(
   (get) => get(jobsAtom).filter((job) => job.status === 'running').length
 );
 
-/** The running run, if any — for a status-bar progress ticker later. */
-const runningRunAtom = atom((get) =>
-  get(runsAtom).find((run) => run.status === 'running')
+/** Progress of the single active run. Log updates do not change this value. */
+const runningPercentAtom = atom(
+  (get) =>
+    get(runsAtom).find((run) => run.status === 'running')?.progress?.percent
 );
 
 /**
@@ -345,15 +346,18 @@ export function useRunJobs(jobIds: readonly string[]): readonly Job[] {
 
 /** What {@link useJobsSummary} returns. */
 export type JobsSummary = {
-  /** Active (pending + queued + running) jobs — the nav-rail badge count. */
-  badgeCount: number;
   /** Jobs waiting to run (pending + queued). */
   pendingCount: number;
   /** Jobs currently running. */
   runningCount: number;
-  /** The running run, for the status bar's live progress later. */
-  runningRun: Run | undefined;
+  /** Measured percent of the currently running jobs. */
+  runningPercent?: number;
 };
+
+/** Active (pending, queued, and running) jobs for the nav-rail badge. */
+export function useJobsBadgeCount(): number {
+  return useAtomValue(badgeCountAtom);
+}
 
 /**
  * Aggregate job counts for the app shell (nav-rail badge, status bar). The
@@ -364,10 +368,9 @@ export type JobsSummary = {
  */
 export function useJobsSummary(): JobsSummary {
   return {
-    badgeCount: useAtomValue(badgeCountAtom),
     pendingCount: useAtomValue(pendingCountAtom),
     runningCount: useAtomValue(runningCountAtom),
-    runningRun: useAtomValue(runningRunAtom),
+    runningPercent: useAtomValue(runningPercentAtom),
   };
 }
 

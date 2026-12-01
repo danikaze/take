@@ -258,7 +258,7 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
     selectionStart: number | null;
   };
   await window.getByRole('cell', { name: 'ここはどこだ？' }).click();
-  const startInput = window.getByLabel('Start');
+  const startInput = window.getByLabel('Start', { exact: true });
   await expect(startInput).toHaveValue('00:00:12.400');
   const subtitlePanel = window
     .getByRole('heading', { name: 'Subtitles' })

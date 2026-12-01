@@ -19,7 +19,10 @@ import { Tag } from '@renderer/components/ui/tag';
 import type { TagVariant } from '@renderer/components/ui/tag';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import type { Run, RunStatus } from '@shared/jobs';
-import { formatJobDuration } from '@shared/utils/format';
+import {
+  formatJobDuration,
+  formatRunRemainingTime,
+} from '@shared/utils/format';
 
 /**
  * Props for {@link RunCard}. Every action callback is optional and gates its
@@ -133,10 +136,17 @@ export const RunCard: FC<RunCardProps> = ({
         <ul className="divide-y divide-line-soft">{children}</ul>
         {run.command && <RunCommand key={run.command} command={run.command} />}
         {run.status === 'running' && (
-          <ProgressBar
-            value={run.progress?.percent}
-            indeterminate={run.progress?.percent === undefined}
-          />
+          <>
+            <ProgressBar
+              value={run.progress?.percent}
+              indeterminate={run.progress?.percent === undefined}
+            />
+            <RunRemainingTime
+              key={run.startedAt}
+              startedAt={run.startedAt}
+              percent={run.progress?.percent}
+            />
+          </>
         )}
         {run.status === 'failed' && run.error && (
           <p className="font-mono text-[11px] text-danger select-text">
@@ -156,6 +166,25 @@ export const RunCard: FC<RunCardProps> = ({
         {run.log && <ExecutionLog>{run.log}</ExecutionLog>}
       </div>
     </Card>
+  );
+};
+
+/** Refreshes the estimate independently of the command, log, and job rows. */
+const RunRemainingTime: FC<{ startedAt?: number; percent?: number }> = ({
+  startedAt,
+  percent,
+}) => {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (startedAt === undefined) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [startedAt]);
+
+  return (
+    <p className="text-xs text-ink-soft tabular-nums">
+      {formatRunRemainingTime(percent, startedAt, now)}
+    </p>
   );
 };
 

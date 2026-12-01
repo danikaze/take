@@ -3,10 +3,11 @@ import type { FC } from 'react';
 
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
-import { LanguageFlag } from '@renderer/components/ui/icons';
+import { CueMoveIcon, LanguageFlag } from '@renderer/components/ui/icons';
 import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { useAppConstants } from '@renderer/shared/app-constants';
+import type { CueMoveMode, MoveCueGroup } from '@renderer/shared/cue-move';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import type { CueLanguages } from '@renderer/shared/subtitle-cue-languages';
 import type { AudioStreamDescriptor, SubtitleCue } from '@shared/media';
@@ -30,6 +31,7 @@ export type TimelineProps = {
   onSelectSecondaryCue?: (index: number) => void;
   /** Edits the times of a cue in the lower lane. */
   onChangeSecondaryCue?: (index: number, cue: SubtitleCue) => void;
+  onMoveSecondaryCueGroup?: MoveCueGroup;
   /**
    * The playback clock anchor: the strip interpolates it per animation
    * frame, so the playhead (and the window following it) move smoothly
@@ -76,6 +78,7 @@ export type TimelineProps = {
    * (the other bound preserved). Omit to disable drag-editing.
    */
   onChangeCue?: (index: number, cue: SubtitleCue) => void;
+  onMoveCueGroup?: MoveCueGroup;
   /** Called with the timestamp under the pointer while clicking or dragging the ruler (seek/scrub). */
   onSeek?: (position: Milliseconds) => void;
   /** Whether the window can be narrowed or widened. */
@@ -92,6 +95,21 @@ export type TimelineProps = {
    */
   onZoomBy?: (factor: number) => void;
 };
+
+const CUE_MOVE_MODES = [
+  { mode: 'single', label: 'Move one cue', filled: [1] },
+  { mode: 'all', label: 'Move all cues in the track', filled: [0, 1, 2] },
+  {
+    mode: 'later',
+    label: 'Move this cue and all cues starting at or after it',
+    filled: [1, 2],
+  },
+  {
+    mode: 'earlier',
+    label: 'Move this cue and all cues starting at or before it',
+    filled: [0, 1],
+  },
+] as const;
 
 /** The waveform-source label for one audio stream (`audio #1 (jpn)`). */
 function audioSourceLabel(stream: AudioStreamDescriptor): string {
@@ -121,6 +139,7 @@ export const Timeline: FC<TimelineProps> = ({
   secondaryCueLanguages,
   onSelectSecondaryCue,
   onChangeSecondaryCue,
+  onMoveSecondaryCueGroup,
   clock,
   duration,
   windowDuration,
@@ -134,6 +153,7 @@ export const Timeline: FC<TimelineProps> = ({
   onSelectCue,
   onClearCueSelection,
   onChangeCue,
+  onMoveCueGroup,
   onSeek,
   canZoomIn = true,
   canZoomOut = duration <= 0 || windowDuration < duration,
@@ -149,6 +169,7 @@ export const Timeline: FC<TimelineProps> = ({
    * `state/subtitle-editing.ts`.
    */
   const [panCenter, setPanCenter] = useState<Milliseconds>();
+  const [cueMoveMode, setCueMoveMode] = useState<CueMoveMode>('single');
   const jumpToPrimaryCue = useCallback(
     (index: number) => {
       setPanCenter(undefined);
@@ -201,6 +222,24 @@ export const Timeline: FC<TimelineProps> = ({
       flush
       actions={
         <>
+          {(onMoveCueGroup || onMoveSecondaryCueGroup) && (
+            <div role="group" aria-label="Cue move mode" className="flex gap-1">
+              {CUE_MOVE_MODES.map(({ mode, label, filled }) => (
+                <Tooltip key={mode} content={label}>
+                  <Button
+                    size="sm"
+                    square
+                    ariaLabel={label}
+                    ariaPressed={cueMoveMode === mode}
+                    variant={cueMoveMode === mode ? 'primary' : 'secondary'}
+                    onClick={() => setCueMoveMode(mode)}
+                  >
+                    <CueMoveIcon size={14} filled={filled} />
+                  </Button>
+                </Tooltip>
+              ))}
+            </div>
+          )}
           <Tooltip
             content={
               panCenter === undefined
@@ -275,6 +314,7 @@ export const Timeline: FC<TimelineProps> = ({
         secondaryCueLanguages={secondaryCueLanguages}
         onSelectSecondaryCue={onSelectSecondaryCue}
         onChangeSecondaryCue={onChangeSecondaryCue}
+        onMoveSecondaryCueGroup={onMoveSecondaryCueGroup}
         clock={clock}
         duration={duration}
         windowDuration={windowDuration}
@@ -288,6 +328,8 @@ export const Timeline: FC<TimelineProps> = ({
         onSelectCue={onSelectCue}
         onClearCueSelection={onClearCueSelection}
         onChangeCue={onChangeCue}
+        onMoveCueGroup={onMoveCueGroup}
+        cueMoveMode={cueMoveMode}
         onSeek={onSeek}
       />
     </Card>

@@ -6,8 +6,9 @@ import { promisify } from 'node:util';
 import { _electron as electron, expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
-import { apiChannel, isFfmpegReady } from '@shared/api';
+import { apiChannel, apiEventChannel, isFfmpegReady } from '@shared/api';
 import type { AppApi, FfmpegStatus } from '@shared/api';
+import type { Run } from '@shared/jobs';
 
 import { stubOpenDialog } from './dialogs';
 import { assetPath, dropFile } from './drop';
@@ -36,6 +37,64 @@ const runCard = (window: Page, text: string) =>
 /** A job row inside a run card, by its headline. */
 const jobRow = (card: Locator, title: string) =>
   card.locator('li', { hasText: title });
+
+test('shows running progress in the status bar and refreshes the estimate', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    test.skip(
+      !isFfmpegReady(await readFfmpegStatus(window)),
+      'no ffmpeg/ffprobe install detected'
+    );
+    const source = await copyAsset('sample-multitrack.mkv');
+    const job = await window.evaluate((file) => {
+      const { appApi } = globalThis as unknown as { appApi: AppApi };
+      return appApi.jobs.create('extract-stream', {
+        source: { path: file, name: 'sample-multitrack.mkv' },
+        stream: { index: 1, type: 'audio', codec: 'aac' },
+      });
+    }, source);
+    await expect(
+      window.getByRole('button', { name: '1 job pending' })
+    ).toBeVisible();
+    const running: Run = {
+      id: job.runId,
+      status: 'running',
+      jobIds: [job.id],
+      source: job.input.source,
+      startedAt: Date.now() - 20_000,
+      progress: { percent: 23 },
+      log: 'Processing',
+    };
+    await app.evaluate(
+      ({ BrowserWindow }, { jobChannel, runChannel, job, running }) => {
+        const contents = BrowserWindow.getAllWindows()[0]!.webContents;
+        contents.send(jobChannel, { ...job, status: 'running' });
+        contents.send(runChannel, running);
+      },
+      {
+        jobChannel: apiEventChannel('jobs.changed'),
+        runChannel: apiEventChannel('jobs.runChanged'),
+        job,
+        running,
+      }
+    );
+    await window.getByRole('button', { name: '1 job running (23%)' }).click();
+    await expect(window.getByRole('progressbar')).toHaveAttribute(
+      'aria-valuenow',
+      '23'
+    );
+    const eta = window.getByText(/^About \d+:\d{2} remaining$/);
+    await expect(eta).toBeVisible();
+    const initial = await eta.textContent();
+    await expect(eta).not.toHaveText(initial!);
+    await expect(window.getByText('ffmpeg log')).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
 
 test('discards every pending job in one card or across all pending cards', async () => {
   const app = await electron.launch({

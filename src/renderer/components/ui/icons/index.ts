@@ -40,3 +40,4 @@ export { RetryIcon } from './private/retry-icon';
 export { SearchIcon } from './private/search-icon';
 export { VolumeIcon } from './private/volume-icon';
 export { ChevronDownIcon } from './private/chevron-down-icon';
+export { CueMoveIcon } from './private/cue-move-icon';

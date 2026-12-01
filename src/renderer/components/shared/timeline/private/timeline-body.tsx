@@ -1,10 +1,24 @@
 import { clsx } from 'clsx';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { FC, PointerEvent } from 'react';
 
 import { SubtitleText } from '@renderer/components/ui/subtitle-text';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { cueKey, cueTimingSource } from '@renderer/shared/cue-identity';
+import { cueMoveTargets } from '@renderer/shared/cue-move';
+import type {
+  CueMoveMode,
+  CueMoveTarget,
+  MoveCueGroup,
+} from '@renderer/shared/cue-move';
 import { usePlaybackPosition } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import type { CueLanguages } from '@renderer/shared/subtitle-cue-languages';
@@ -58,6 +72,7 @@ export type TimelineBodyProps = {
   onSelectSecondaryCue?: (index: number) => void;
   /** Edits the times of a cue in the lower lane. */
   onChangeSecondaryCue?: (index: number, cue: SubtitleCue) => void;
+  onMoveSecondaryCueGroup?: MoveCueGroup;
   /** The playback clock, interpolated per animation frame while playing. */
   clock: PlaybackClock;
   /** Total media duration (bounds the window). */
@@ -100,6 +115,8 @@ export type TimelineBodyProps = {
    * (the other bound preserved). Omit to disable drag-editing.
    */
   onChangeCue?: (index: number, cue: SubtitleCue) => void;
+  onMoveCueGroup?: MoveCueGroup;
+  cueMoveMode?: CueMoveMode;
   /** Called with the timestamp under the pointer while clicking or dragging the ruler (seek/scrub). */
   onSeek?: (position: Milliseconds) => void;
 };
@@ -220,6 +237,12 @@ type CueDrag = {
   changeCue: (index: number, cue: SubtitleCue) => void;
   /** What was grabbed: the body moves the cue, an edge resizes it. */
   mode: 'move' | 'start' | 'end';
+  group?: {
+    targets: readonly CueMoveTarget[];
+    move: MoveCueGroup;
+    minShift: number;
+    maxShift: number;
+  };
   /** Index of the dragged cue. */
   index: number;
   /** Pointer X when grabbed. */
@@ -253,6 +276,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   secondaryCueLanguages,
   onSelectSecondaryCue,
   onChangeSecondaryCue,
+  onMoveSecondaryCueGroup,
   clock,
   duration,
   windowDuration,
@@ -266,6 +290,8 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   onSelectCue,
   onClearCueSelection,
   onChangeCue,
+  onMoveCueGroup,
+  cueMoveMode = 'single',
   onSeek,
 }) => {
   const playhead = usePlaybackPosition(clock, duration);
@@ -285,6 +311,28 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   const stripRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<CueDrag | undefined>(undefined);
   const suppressClickRef = useRef(false);
+  const cueGroupRef = useRef({
+    cues,
+    secondaryCues,
+    cueMoveMode,
+    onMoveCueGroup,
+    onMoveSecondaryCueGroup,
+  });
+  useLayoutEffect(() => {
+    cueGroupRef.current = {
+      cues,
+      secondaryCues,
+      cueMoveMode,
+      onMoveCueGroup,
+      onMoveSecondaryCueGroup,
+    };
+  }, [
+    cues,
+    secondaryCues,
+    cueMoveMode,
+    onMoveCueGroup,
+    onMoveSecondaryCueGroup,
+  ]);
 
   /**
    * While a pointer gesture is active (ruler scrub or block drag), the
@@ -393,17 +441,45 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
       index: number,
       cue: SubtitleCue,
       selectCue: CueDrag['selectCue'],
-      changeCue: CueDrag['changeCue'] | undefined
+      changeCue: CueDrag['changeCue'] | undefined,
+      secondary: boolean
     ): void => {
       suppressClickRef.current = false;
       const width = stripRef.current?.clientWidth;
       if (!changeCue || event.button !== 0 || !width) return;
       event.currentTarget.setPointerCapture(event.pointerId);
-      const mode = (event.target as HTMLElement).dataset.dragMode;
+      const handle = (event.target as HTMLElement).dataset.dragMode;
+      const mode = handle === 'start' || handle === 'end' ? handle : 'move';
+      const model = cueGroupRef.current;
+      const move = secondary
+        ? model.onMoveSecondaryCueGroup
+        : model.onMoveCueGroup;
+      const lane = secondary ? model.secondaryCues : model.cues;
+      let group: CueDrag['group'];
+      if (mode === 'move' && model.cueMoveMode !== 'single' && move && lane) {
+        const targets = cueMoveTargets(lane, cue, model.cueMoveMode);
+        group = {
+          targets,
+          move,
+          minShift: targets.reduce(
+            (limit, target) => Math.max(limit, -target.start),
+            -Infinity
+          ),
+          maxShift:
+            duration > 0
+              ? targets.reduce(
+                  (limit, target) =>
+                    Math.min(limit, Math.max(0, duration - target.end)),
+                  Infinity
+                )
+              : Infinity,
+        };
+      }
       dragRef.current = {
         selectCue,
         changeCue,
-        mode: mode === 'start' || mode === 'end' ? mode : 'move',
+        mode,
+        group,
         index,
         originX: event.clientX,
         cue,
@@ -412,7 +488,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
       };
       setPinnedWindowStart(windowStart);
     },
-    [windowDuration, windowStart]
+    [duration, windowDuration, windowStart]
   );
 
   /**
@@ -432,6 +508,11 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
         drag.selectCue?.(drag.index);
       }
       const delta = Math.round(deltaX / drag.pxPerMs / DRAG_SNAP) * DRAG_SNAP;
+      if (drag.group) {
+        const { targets, move, minShift, maxShift } = drag.group;
+        move(targets, Math.min(Math.max(delta, minShift), maxShift));
+        return;
+      }
       let { start, end } = drag.cue;
       if (drag.mode === 'move') {
         const shift = Math.min(Math.max(delta, -start), duration - end);
@@ -608,7 +689,8 @@ type TimelineCueBlockProps = {
     index: number,
     cue: SubtitleCue,
     selectCue: CueDrag['selectCue'],
-    changeCue: CueDrag['changeCue'] | undefined
+    changeCue: CueDrag['changeCue'] | undefined,
+    secondary: boolean
   ) => void;
   moveDrag: (event: PointerEvent<HTMLButtonElement>) => void;
   endDrag: () => void;
@@ -700,7 +782,7 @@ const TimelineCueBlock = memo(function TimelineCueBlock({
       type="button"
       lang={language}
       onPointerDown={(event) =>
-        beginDrag(event, index, cue, selectCue, changeCue)
+        beginDrag(event, index, cue, selectCue, changeCue, secondary)
       }
       onPointerMove={moveDrag}
       onPointerUp={endDrag}

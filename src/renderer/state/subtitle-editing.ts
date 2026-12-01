@@ -3,6 +3,7 @@ import { atomFamily } from 'jotai-family';
 import type { Getter } from 'jotai/vanilla';
 import { useCallback } from 'react';
 
+import type { MoveCueGroup } from '@renderer/shared/cue-move';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import { playbackPositionAt } from '@renderer/shared/playback';
 import { matchCueLanguages } from '@renderer/shared/subtitle-cue-languages';
@@ -22,6 +23,7 @@ import {
   EMPTY_CUE_EDITS,
   isEmptyCueEdits,
   withTextOverride,
+  withCueGroupShift,
   withTimeShift,
   type CueEdits,
 } from './private/cue-edits';
@@ -404,6 +406,33 @@ function changeStagedCue(
   applyCueOverride(staged.jobId, cueIndex, cue, original);
 }
 
+/** Applies one drag delta to the originating track's cue group. */
+function moveTrackCues(
+  key: number | string | undefined,
+  staged:
+    | { jobId: string; editable: boolean; result?: MediaSubtitlesResult }
+    | undefined,
+  targets: Parameters<MoveCueGroup>[0],
+  shift: Milliseconds
+): void {
+  if (typeof key === 'number') {
+    const cues = store.get(loadedMediaAtom)?.cuesByStream.get(key);
+    if (cues)
+      updateCueEdits(key, (edits) =>
+        withCueGroupShift(edits, cues, targets, shift)
+      );
+  } else if (
+    staged?.editable &&
+    staged.result?.ok &&
+    !store.get(savingStagedCuesAtom).has(staged.jobId)
+  ) {
+    const { cues } = staged.result;
+    updateCueEdits(staged.jobId, (edits) =>
+      withCueGroupShift(edits, cues, targets, shift)
+    );
+  }
+}
+
 /** Records text and timing differences against the latest saved cue. */
 function applyCueOverride(
   key: number | string,
@@ -696,6 +725,7 @@ export type TimelineView = {
   /** Edits the second embedded stream's cues by their index. */
   changeSecondaryCue:
     ((cueIndex: number, cue: SubtitleCue) => void) | undefined;
+  moveSecondaryCueGroup?: MoveCueGroup;
   /**
    * The playback clock anchor: the timeline interpolates it per animation
    * frame for a smooth playhead (and window follow) — see
@@ -724,6 +754,7 @@ export type TimelineView = {
   selectCue: (cueIndex: number) => void;
   /** Edits a cue's times — the timeline's block drags (see {@link changeCue}). */
   changeCue: ((cueIndex: number, cue: SubtitleCue) => void) | undefined;
+  moveCueGroup?: MoveCueGroup;
   /** Whether the window can be narrowed or widened. */
   canZoomIn: boolean;
   canZoomOut: boolean;
@@ -773,6 +804,16 @@ export function useTimeline(): TimelineView {
     },
     [secondaryKey, secondaryStaged]
   );
+  const movePrimaryCueGroup = useCallback<MoveCueGroup>(
+    (targets, shift) =>
+      moveTrackCues(primaryIndex, primaryStaged, targets, shift),
+    [primaryIndex, primaryStaged]
+  );
+  const moveSecondaryCueGroup = useCallback<MoveCueGroup>(
+    (targets, shift) =>
+      moveTrackCues(secondaryKey, secondaryStaged, targets, shift),
+    [secondaryKey, secondaryStaged]
+  );
   return {
     cues: useAtomValue(primaryCuesAtom),
     cueLanguages: useAtomValue(primaryCueLanguagesAtom),
@@ -785,6 +826,7 @@ export function useTimeline(): TimelineView {
         !savingStagedCues.has(secondaryStaged.jobId))
         ? changeSecondaryCue
         : undefined,
+    moveSecondaryCueGroup,
     clock: useAtomValue(playbackClockAtom),
     duration,
     windowDuration,
@@ -798,6 +840,7 @@ export function useTimeline(): TimelineView {
       (primaryStaged?.editable && !savingStagedCues.has(primaryStaged.jobId))
         ? changePrimaryCue
         : undefined,
+    moveCueGroup: movePrimaryCueGroup,
     canZoomIn: windowDuration > min,
     canZoomOut: windowDuration < max,
     zoomIn,

@@ -245,8 +245,28 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
     return (await secondCue.boundingBox())!;
   };
 
+  const modes = timeline.getByRole('group', { name: 'Cue move mode' });
+  const moveOne = modes.getByRole('button', { name: 'Move one cue' });
+  const moveAll = modes.getByRole('button', {
+    name: 'Move all cues in the track',
+  });
+  await expect(moveOne).toHaveAttribute('aria-pressed', 'true');
+  const neighbor = timeline.getByRole('button', { name: '静かに。誰か来る。' });
+  const neighborBefore = (await neighbor.boundingBox())!;
+  const movedAlone = await dragSecondCue('body');
+  expect(movedAlone.x).toBeGreaterThan(secondBlock.x);
+  expect(await neighbor.boundingBox()).toEqual(neighborBefore);
+
+  await moveAll.click();
+  await expect(moveOne).toHaveAttribute('aria-pressed', 'false');
+  await expect(moveAll).toHaveAttribute('aria-pressed', 'true');
   const moved = await dragSecondCue('body');
-  expect(moved.x).toBeGreaterThan(secondBlock.x);
+  const neighborMoved = (await neighbor.boundingBox())!;
+  expect(moved.x).toBeGreaterThan(movedAlone.x);
+  expect(moved.x - movedAlone.x).toBeCloseTo(
+    neighborMoved.x - neighborBefore.x,
+    0
+  );
   expect(moved.width).toBeCloseTo(secondBlock.width, 0);
   const trimmed = await dragSecondCue('start');
   expect(trimmed.x).toBeGreaterThan(moved.x);
@@ -254,6 +274,7 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   const extended = await dragSecondCue('end');
   expect(extended.x).toBeCloseTo(trimmed.x, 0);
   expect(extended.width).toBeGreaterThan(trimmed.width);
+  expect(await neighbor.boundingBox()).toEqual(neighborMoved);
   expect(await firstCue.boundingBox()).toEqual(firstBlock);
   await expect(cueText).toHaveValue('ここはどこだ？');
 

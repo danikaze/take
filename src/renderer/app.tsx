@@ -3,6 +3,7 @@ import type { FC, ReactNode } from 'react';
 
 import { AppNavBar } from '@renderer/components/shared/app-nav-bar';
 import { AppStatusBar } from '@renderer/components/shared/app-status-bar';
+import type { AppStatusBarProps } from '@renderer/components/shared/app-status-bar';
 import { AppTopBar } from '@renderer/components/shared/app-top-bar';
 import { DiscardChangesDialog } from '@renderer/components/shared/discard-changes-dialog';
 import { FfmpegInstallDialog } from '@renderer/components/shared/ffmpeg-install-dialog';
@@ -35,7 +36,7 @@ import {
   useInstallAndUse,
   selectInstalledFfmpeg,
 } from '@renderer/state/ffmpeg-install';
-import { useJobsSummary } from '@renderer/state/jobs';
+import { useJobsBadgeCount, useJobsSummary } from '@renderer/state/jobs';
 import { useNavigation } from '@renderer/state/navigation';
 import type { ScreenName } from '@renderer/state/navigation';
 import { useThemeClass } from '@renderer/state/settings';
@@ -79,7 +80,7 @@ const App: FC = () => {
   const { media, pickAndOpenMedia, closeFile, isDemoVideo } = useLoadedMedia();
   const pendingRequest = usePendingMediaRequest();
   const openFailure = useMediaOpenFailure();
-  const { badgeCount, runningCount, pendingCount } = useJobsSummary();
+  const badgeCount = useJobsBadgeCount();
   const ffmpegAvailability = useFfmpegAvailability();
   const ffmpegStatus = useFfmpegStatus();
   const ffmpegUpdate = useActiveFfmpegUpdate();
@@ -147,10 +148,9 @@ const App: FC = () => {
           </ScreenErrorBoundary>
         </main>
       </div>
-      <AppStatusBar
+      <AppJobsStatusBar
         file={media?.file}
         onShowFolder={isDemoVideo ? undefined : showMediaFolder}
-        jobsStatus={formatJobsStatus(runningCount, pendingCount)}
         onJobsClick={() => navigate({ screen: 'jobs' })}
         warning={ffmpegWarning}
         onWarningClick={openFfmpegInstaller}
@@ -189,6 +189,17 @@ const App: FC = () => {
         />
       )}
     </div>
+  );
+};
+
+/** Keeps progress subscriptions in the status bar below the active screen. */
+const AppJobsStatusBar: FC<Omit<AppStatusBarProps, 'jobsStatus'>> = (props) => {
+  const { runningCount, pendingCount, runningPercent } = useJobsSummary();
+  return (
+    <AppStatusBar
+      {...props}
+      jobsStatus={formatJobsStatus(runningCount, pendingCount, runningPercent)}
+    />
   );
 };
 

@@ -13,6 +13,7 @@ import {
   formatLogTime,
   formatLogTimestamp,
   formatMediaDuration,
+  formatRunRemainingTime,
   formatSecondsBrief,
   formatTimecode,
   formatResolution,
@@ -203,6 +204,33 @@ describe('formatJobsStatus', () => {
   it('joins running and pending with · and drops the second unit', () => {
     expect(formatJobsStatus(2, 1)).toBe('2 jobs running · 1 pending');
     expect(formatJobsStatus(1, 4)).toBe('1 job running · 4 pending');
+  });
+
+  it('shows only the active run percentage beside the running count', () => {
+    expect(formatJobsStatus(4, 0, 22.8)).toBe('4 jobs running (23%)');
+    expect(formatJobsStatus(2, 1, 0)).toBe('2 jobs running (0%) · 1 pending');
+    expect(formatJobsStatus(0, 3, 23)).toBe('3 jobs pending');
+  });
+});
+
+describe('formatRunRemainingTime', () => {
+  it('updates the estimate with elapsed time and reported progress', () => {
+    expect(formatRunRemainingTime(25, 1_000, 11_000)).toBe(
+      'About 0:30 remaining'
+    );
+    expect(formatRunRemainingTime(25, 1_000, 12_000)).toBe(
+      'About 0:33 remaining'
+    );
+    expect(formatRunRemainingTime(50, 1_000, 12_000)).toBe(
+      'About 0:11 remaining'
+    );
+  });
+
+  it('handles runs without measurable progress and fully processed runs', () => {
+    expect(formatRunRemainingTime(0, 1_000, 11_000)).toBe(
+      'Estimating time remaining…'
+    );
+    expect(formatRunRemainingTime(100, 1_000, 11_000)).toBe('Finishing…');
   });
 });
 

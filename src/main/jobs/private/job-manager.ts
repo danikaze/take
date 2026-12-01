@@ -656,6 +656,7 @@ export function createJobManager(options: JobManagerOptions): JobManager {
   async function executeAttempt(attempt: RunAttempt): Promise<void> {
     const { runId, controller } = attempt;
     const startedAt = now();
+    patchAttemptRun(attempt, { startedAt });
     const fail = (error: RunError): void => {
       finishRun(attempt, startedAt, 'failed', { error }, () => ({
         status: 'failed',

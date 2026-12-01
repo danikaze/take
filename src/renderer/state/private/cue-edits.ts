@@ -2,6 +2,7 @@ import {
   preserveCueKey,
   preserveCueTimingSource,
 } from '@renderer/shared/cue-identity';
+import type { CueMoveTarget } from '@renderer/shared/cue-move';
 import type { SubtitleCue } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 
@@ -42,6 +43,31 @@ export const EMPTY_CUE_EDITS: CueEdits = {
   textOverrides: new Map(),
   timeShifts: new Map(),
 };
+
+/** Writes a group's timing changes in one overlay update. */
+export function withCueGroupShift(
+  edits: CueEdits,
+  pristine: readonly SubtitleCue[],
+  targets: readonly CueMoveTarget[],
+  shift: Milliseconds
+): CueEdits {
+  const base = edits.cueList ?? pristine;
+  const timeShifts = new Map(edits.timeShifts);
+  let changed = false;
+  for (const target of targets) {
+    const original = base[target.index];
+    if (!original) continue;
+    const start = target.start + shift - original.start - edits.offset;
+    const end = target.end + shift - original.end - edits.offset;
+    const previous = timeShifts.get(target.index);
+    if (start === (previous?.start ?? 0) && end === (previous?.end ?? 0))
+      continue;
+    changed = true;
+    if (start === 0 && end === 0) timeShifts.delete(target.index);
+    else timeShifts.set(target.index, { start, end });
+  }
+  return changed ? { ...edits, timeShifts } : edits;
+}
 
 const projectedCues = new WeakMap<SubtitleCue, SubtitleCue>();
 const lastProjection = new WeakMap<

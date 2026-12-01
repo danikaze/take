@@ -239,6 +239,8 @@ export type Run = {
   command?: string;
   /** Progress while `running`; omitted = not started, or indeterminate. */
   progress?: RunProgress;
+  /** Wall-clock timestamp in milliseconds when the current attempt started. */
+  startedAt?: number;
   /** Why it failed, when `failed`. */
   error?: RunError;
   /** The bounded tail of ffmpeg's log, once the run started. */

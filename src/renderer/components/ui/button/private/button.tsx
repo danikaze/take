@@ -34,6 +34,8 @@ export type ButtonProps = {
    * button in `ui/tooltip` instead.
    */
   ariaLabel?: string;
+  /** Selected state for toggle buttons. */
+  ariaPressed?: boolean;
   /** Extra classes merged after the built-in ones. */
   className?: string;
   /** Click handler. */
@@ -82,6 +84,7 @@ export const Button: FC<ButtonProps> = ({
   type = 'button',
   disabled,
   ariaLabel,
+  ariaPressed,
   className,
   onClick,
   children,
@@ -91,6 +94,7 @@ export const Button: FC<ButtonProps> = ({
       type={type}
       disabled={disabled}
       aria-label={ariaLabel}
+      aria-pressed={ariaPressed}
       onClick={onClick}
       className={clsx(
         'inline-flex items-center justify-center rounded-md border font-medium whitespace-nowrap',

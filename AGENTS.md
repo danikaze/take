@@ -102,10 +102,13 @@ synchronization (global delay, per-line time and duration edits).
      panned) through the state's `zoomBy(factor)` (the buttons are
      `zoomBy(0.5)`/`zoomBy(2)`) — its blocks drag-edit cues per the
      wireframe (body = move preserving duration, edge handles = start/end
-     preserving the other bound; 10 ms snap, 200 ms minimum; cue bars retain
+     preserving the other bound; 10 ms snap, 200 ms minimum). The Timeline's cue move mode buttons
+     choose one cue, all cues, or cues starting at or before/after the grabbed
+     cue, including equal starts. Group body drags shift only the grabbed
+     track by one shared delta. Edge drags always resize one cue. Cue bars retain
      their full duration at the current zoom and the viewport clips offscreen
-     portions, including their resize handles; dragging also
-     selects, so table + details strip track it live) — the strip fills the
+     portions, including their resize handles. Dragging also
+     selects, so the table and details strip track it live. The strip fills the
      panel's height: ruler on top, then waveform and cue lane arranged per
      the "Timeline layout" SETTING (`timelineLayout`): 50/50 split
      (default), taller cues over a compact waveform, or cue blocks overlaid
@@ -176,7 +179,9 @@ synchronization (global delay, per-line time and duration edits).
      (file chip with the filename, details, and close button vertically centered,
      `Open media…` → demo load), nav rail (navigation atom +
      jobs badge), status bar (file summary + jobs status via the new
-     `formatJobsStatus` formatter) around the active screen. The e2e test
+     `formatJobsStatus` formatter) around the active screen. The status bar
+     shows the active run's percentage beside the running job count once
+     FFmpeg reports it. The e2e test
      now smoke-tests the shell + navigation and drives the IPC round-trip
      directly through `window.appApi` (no UI calls the API until step 5).
      The status bar has a ghost folder button before the filename for real
@@ -2717,7 +2722,9 @@ the shared shell (status tag, the source file, the run-level actions — planned
 queued/running: Cancel · failed: Retry · finished: Dismiss — the ffmpeg command with
 a top-right button that copies the full command to the clipboard and shows
 the result for three seconds, the
-progress bar, the error excerpt, the collapsible log) around its job rows. `JobRow`
+progress bar, estimated time remaining, the error excerpt, the collapsible log)
+around its job rows. While a run is active, the estimate uses its current
+percentage and elapsed wall-clock time since the attempt started. `JobRow`
 (`shared/job-row`) is the factory/dispatcher for ONE job inside it: the headline and a
 per-type body component (`extract-stream-job`, `add-stream-job`, `remove-stream-job`,
 `merge-subtitles-job`, …), plus the job-level actions (pending: "Run only this" — only
