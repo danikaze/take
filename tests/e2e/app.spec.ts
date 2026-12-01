@@ -260,6 +260,37 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await window.getByRole('cell', { name: 'ここはどこだ？' }).click();
   const startInput = window.getByLabel('Start');
   await expect(startInput).toHaveValue('00:00:12.400');
+  const subtitlePanel = window
+    .getByRole('heading', { name: 'Subtitles' })
+    .locator('../..');
+  const earlier = subtitlePanel.getByRole('button', { name: '−', exact: true });
+  const later = subtitlePanel.getByRole('button', { name: '+', exact: true });
+  await earlier.hover();
+  const offsetTooltip = window.getByRole('tooltip');
+  await expect(offsetTooltip).toHaveText('Move all cues 100 ms earlier');
+  for (const [modifier, label] of [
+    ['Control', '10 seconds'],
+    ['Shift', '1 second'],
+    ['Alt', '10 ms'],
+  ] as const) {
+    await window.keyboard.down(modifier);
+    await expect(offsetTooltip).toHaveText(`Move all cues ${label} earlier`);
+    await window.keyboard.up(modifier);
+    await expect(offsetTooltip).toHaveText('Move all cues 100 ms earlier');
+  }
+  await earlier.click({ modifiers: ['Control'] });
+  await expect(startInput).toHaveValue('00:00:02.400');
+  await later.click({ modifiers: ['Control'] });
+  await earlier.click({ modifiers: ['Shift'] });
+  await expect(startInput).toHaveValue('00:00:11.400');
+  await later.click({ modifiers: ['Shift'] });
+  await earlier.click({ modifiers: ['Alt'] });
+  await expect(startInput).toHaveValue('00:00:12.390');
+  await later.click({ modifiers: ['Alt'] });
+  await earlier.click();
+  await expect(startInput).toHaveValue('00:00:12.300');
+  await later.click();
+  await expect(startInput).toHaveValue('00:00:12.400');
   await startInput.focus();
   await startInput.evaluate((element) =>
     (element as unknown as CaretInput).setSelectionRange(6, 6)

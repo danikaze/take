@@ -2794,10 +2794,12 @@ the list.
   and per-cue time shifts (kept RELATIVE to pristine ⊕ offset, so a later
   offset nudge still moves time-edited cues with the rest of the stream);
   the edited cue list derives as pristine ⊕ overlay, so the diff IS the
-  state. The Subtitles panel offsets all cues in 100 ms steps. The earlier
-  button disables when a step would move any cue start before zero, and
-  the later button disables once any cue ends at or past the known media
-  duration. Save requires loaded cues with unapplied edits. Export follows
+  state. The Subtitles panel offsets all cues in 100 ms steps by default,
+  10 s with Ctrl, 1 s with Shift, and 10 ms with Alt. Each offset button's
+  tooltip shows the current step as modifier keys change. It skips any step
+  that would move a cue before zero or beyond the known media duration.
+  A direction is disabled when even the 10 ms step cannot fit.
+  Save requires loaded cues with unapplied edits. Export follows
   the Streams panel's text subtitle extraction rule. The panel's "Save"
   converts the overlay into a pending
   add-stream job (work-in-progress becomes a declared intent owned by the

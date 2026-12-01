@@ -17,9 +17,7 @@ import { formatCodec } from '@shared/utils/format';
 import { stripSubtitleMarkup } from '@shared/utils/subtitle-markup';
 
 import { SubtitleDetails } from './subtitle-details';
-
-/** How much the header's − / + buttons shift the cues by, per click. */
-const OFFSET_STEP: Milliseconds = 100;
+import { SubtitleOffsetControls } from './subtitle-offset-controls';
 
 /** Props for {@link PanelSubtitle}. */
 export type PanelSubtitleProps = {
@@ -56,7 +54,7 @@ export type PanelSubtitleProps = {
   onCueChange?: (index: number, cue: SubtitleCue) => void;
   onAddCueAfter?: (index?: number) => void;
   onRemoveCue?: (index: number) => void;
-  /** Called with ±{@link OFFSET_STEP} by the header's − / + offset buttons. */
+  /** Called with the signed step chosen by the header's − / + buttons. */
   onOffset?: (delta: Milliseconds) => void;
   /** Whether the current stream can be exported or its edits saved. */
   canExport?: boolean;
@@ -147,14 +145,6 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
 
   const selectedCue =
     selectedIndex !== undefined ? cues[selectedIndex] : undefined;
-  const canOffset = !!onOffset && !loading && !readError && cues.length > 0;
-  const canOffsetEarlier =
-    canOffset && cues.every((cue) => cue.start >= OFFSET_STEP);
-  const canOffsetLater =
-    canOffset &&
-    (duration === undefined ||
-      duration <= 0 ||
-      cues.every((cue) => cue.end < duration));
   const canAddCue = !!stream && !readOnly && !loading && !readError;
 
   return (
@@ -200,25 +190,11 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
           />
           {!readOnly && (
             <>
-              <span className="text-[11px] text-ink-soft">offset</span>
-              <Tooltip content={`Move all cues ${OFFSET_STEP} ms earlier`}>
-                <Button
-                  size="sm"
-                  disabled={!canOffsetEarlier}
-                  onClick={() => onOffset?.(-OFFSET_STEP)}
-                >
-                  −
-                </Button>
-              </Tooltip>
-              <Tooltip content={`Move all cues ${OFFSET_STEP} ms later`}>
-                <Button
-                  size="sm"
-                  disabled={!canOffsetLater}
-                  onClick={() => onOffset?.(OFFSET_STEP)}
-                >
-                  +
-                </Button>
-              </Tooltip>
+              <SubtitleOffsetControls
+                cues={cues}
+                duration={duration}
+                onOffset={loading || readError ? undefined : onOffset}
+              />
               <Button
                 size="sm"
                 disabled={!canExport || !onExport}
