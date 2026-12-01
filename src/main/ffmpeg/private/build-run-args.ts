@@ -1,3 +1,6 @@
+import { fileExtension } from '@shared/utils/file-path';
+import { isMovTextContainer } from '@shared/utils/stream-file';
+
 import type {
   EditedOutput,
   ExtractOutput,
@@ -54,27 +57,27 @@ function editedArgs(output: EditedOutput, plan: RunPlan): string[] {
   const firstEmbedded =
     kept?.findIndex((stream) => typeof stream === 'number') ?? -1;
   const sourceIndex = kept?.[firstEmbedded];
-  if (typeof sourceIndex === 'number') {
+  if (typeof sourceIndex === 'number' && output.defaultStreams !== undefined) {
     // An explicit disposition suppresses FFmpeg's automatic default assignment.
     args.push(
       `-disposition:${firstEmbedded}`,
       output.defaultStreams?.includes(sourceIndex) ? '+default' : '-default'
     );
   }
-  if (output.subtitleCodec !== 'copy') {
-    args.push('-c:s', output.subtitleCodec);
-  }
+  const useHandlerName = isMovTextContainer(output.path);
   const titles = new Map(output.streamTitles);
   const languages = new Map(output.streamLanguages);
+  const codecs = new Map(output.streamCodecs);
   if (kept) {
     kept.forEach((stream, index) => {
       if (typeof stream === 'number') {
         const title = titles.get(stream);
         const language = languages.get(stream);
+        const codec = codecs.get(stream);
+        if (codec !== undefined) args.push(`-c:${index}`, codec);
         if (language !== undefined)
           args.push(`-metadata:s:${index}`, `language=${language}`);
-        if (title !== undefined)
-          args.push(`-metadata:s:${index}`, `title=${title}`);
+        if (title !== undefined) writeTitle(index, title);
       } else {
         writeAddedTags(stream, index);
       }
@@ -92,17 +95,25 @@ function editedArgs(output: EditedOutput, plan: RunPlan): string[] {
     );
   }
   if (output.preserveCueTimes) args.push('-avoid_negative_ts', 'disabled');
+  if (fileExtension(output.path).toLowerCase() === 'mkv')
+    args.push('-max_interleave_delta', '0');
   args.push(output.path);
   return args;
+
+  function writeTitle(index: number, title: string): void {
+    args.push(`-metadata:s:${index}`, `title=${title}`);
+    if (useHandlerName)
+      args.push(`-metadata:s:${index}`, `handler_name=${title}`);
+  }
 
   function writeAddedTags(
     added: EditedOutput['addedStreams'][number],
     index: number
   ): void {
+    if (added.codec !== undefined) args.push(`-c:${index}`, added.codec);
     if (added.language !== undefined)
       args.push(`-metadata:s:${index}`, `language=${added.language}`);
-    if (added.title !== undefined)
-      args.push(`-metadata:s:${index}`, `title=${added.title}`);
+    if (added.title !== undefined) writeTitle(index, added.title);
   }
 }
 

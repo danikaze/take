@@ -5,6 +5,7 @@ import { app, BrowserWindow } from 'electron';
 import { createJobManager } from '@main/jobs';
 import type { JobManager, RunBinaries } from '@main/jobs';
 import { log } from '@main/logs';
+import { onSettingChange, readSetting } from '@main/settings';
 import { isFfmpegReady } from '@shared/api';
 import type { AppApi } from '@shared/api';
 import {
@@ -39,7 +40,14 @@ async function resolveRunBinaries(): Promise<RunBinaries | undefined> {
 /** The manager, created on first use (see {@link manager}). */
 function getManager(): JobManager {
   if (manager) return manager;
-  manager = createJobManager({ binaries: resolveRunBinaries });
+  const jobs = createJobManager({
+    binaries: resolveRunBinaries,
+    editedOutputFormat: readSetting('editedOutputFormat'),
+  });
+  manager = jobs;
+  onSettingChange('editedOutputFormat', (format) =>
+    jobs.setEditedOutputFormat(format)
+  );
   manager.on('changed', (job) => emitApiEvent('jobs.changed', job));
   manager.on('removed', (id) => emitApiEvent('jobs.removed', { id }));
   manager.on('runChanged', (run) => emitApiEvent('jobs.runChanged', run));

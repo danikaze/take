@@ -879,7 +879,7 @@ Promise<ExecuteRunResult>` over a `RunPlan` (`run-plan.ts` — ONE
        added-stream tags, the extra `inputs`, the `outputs` — `extract`
        (one source stream, `codec` `copy` | `srt`) and `edited` (the source
        minus `removedStreams` and data streams, plus `addedStreams` with
-       `language`/`title` tags, `subtitleCodec` `copy` | `mov_text` for MP4)
+       `language`/`title` tags and an optional text encoder per mapped addition)
        — and the `overwrite` consent, `-y` vs `-n`, global as ffmpeg's flag
        is). Layer B's compiler (5.12) produces the plan; nothing in the
        function is parameterized by "which job", so the one-function-per-
@@ -934,8 +934,9 @@ Promise<ExecuteRunResult>` over a `RunPlan` (`run-plan.ts` — ONE
        the consent flag, `-i` source then the extra inputs, then each
        output's positional block — an extract is `-map 0:N` + `-c copy` or
        `-c:s srt` + path; an edited output is `-map 0 -map -0:d`, a `-map
--0:N` per removal, a `-map k:j` per added stream, `-c copy` (+ `-c:s
-mov_text`), then the added streams' `-metadata:s:<output index>`
+-0:N` per removal, a `-map k:j` per added stream, `-c copy` with
+       `-c:<output index>` overrides for new text subtitles, then the added
+       streams' `-metadata:s:<output index>`
        tags, the index being kept streams + position — all VERIFIED against
        the real ffmpeg, including that a negative data map on a file without
        data streams is accepted), `format-command.ts` ✅ (`formatCommand(args)`
@@ -1055,8 +1056,8 @@ readPaths, writePaths, probe?, detect? })` → `current()` (awaits the
        executed: `planRun` (`private/plan-run.ts`, pure, the compiler's
        seed: every structural job on the source folds into ONE `edited`
        output — a removal per remove-stream job, an added input per
-       add-stream job, untagged until the real `+ Add` knows the language,
-       `mov_text` for an MP4 copy — and every extract job is an output of
+       add-stream job, with language inferred when available and text
+       encoding selected for the output container — and every extract job is an output of
        its own, `srt` for a text subtitle, `copy` otherwise, a bitmap
        subtitle THROWS; no consent yet) → `buildRunArgs` → the jobs get
        their `command` (`formatCommand`) → `execute` with the signal.
@@ -1845,8 +1846,17 @@ found` rows) and drives `setPaths` with paths that are missing/not
        iff some output carries consent, else `-n` — sound only because the
        planning check guarantees no unconsented existing output at spawn,
        and layer A refuses one regardless); all outputs finish together;
-       the edited output keeps the source container, so an MP4 gets
-       `-c:s mov_text` while Matroska copies.
+       the edited output defaults to the source container. Settings →
+       Files & output → Output format can select MKV or MP4 and updates
+       planned edited copies without changing extraction paths or admitted
+       runs. Cross-container remuxes retain existing audio and video codecs.
+       Subtitle conversions are applied by mapped output index when needed,
+       including `mov_text` to SRT for MKV. MP4 rejects retained bitmap
+       subtitle tracks and offers guidance to remove them or choose MKV.
+       New text tracks
+       use `mov_text` in MP4. MKV copies subtitle codecs and uses
+       `-max_interleave_delta 0` on the edited output to let FFmpeg wait
+       for packets from sparse streams when interleaving.
      - **Commits:** (1) ✅ layer A primitives — `RunPlan`, the progress
        parser, `buildRunArgs`, `formatCommand`, the runner's `gracefulStop`,
        `executeRun`, fixtures and tests (2026-09-25); (3) ✅ execution
@@ -1905,7 +1915,7 @@ found` rows) and drives `setPaths` with paths that are missing/not
      e2e: `jobs-run.spec.ts` picks a `.srt` via 6.2 and drops an `.m4a` onto the loaded
      multitrack copy (no dialog, staged rows #7/#8, one planned run mapping
      both extra inputs), discards the audio, runs the subtitle add for real
-     and reopens the edited copy — a fourth SRT track with the picked
+     and reopens the edited copy — a fourth subtitle track with the picked
      file's cues; `video-playback.spec.ts` rejects a `.srt` and an `.mp3`
      on the empty state; `app.spec.ts` asserts the loaded-state copy and
      the overlay's hint.
@@ -1965,8 +1975,17 @@ found` rows) and drives `setPaths` with paths that are missing/not
      be exported through its own extract job without applying the addition.
      Ctrl+click starts either action in the serial queue. Generated inputs are
      materialized during execution under `<temp>/take-media-tool/generated-subtitles/`
-     and removed after the run. MP4, MOV, M4V and WebM sources use a Matroska
-     edited copy for merges so the output can retain overlapping SRT cues.
+     and removed after the run. Structural jobs share a sibling
+     `<stem>.edited.<extension>` output and keep the original file
+     intact. New text tracks use `mov_text` for MP4, M4V and MOV and WebVTT
+     for WebM. MKV copies subtitle codecs, including SRT from the temporary
+     file used for generated cues. The encoder, language and title are set
+     by mapped output index so existing tracks, including PGS in MKV, can
+     still be copied in order.
+     During remuxing to a `mov_text` container, Take automatically combines
+     simultaneously active lines into non-overlapping segments. MKV preserves
+     independent cue timing. Cue snapshots used in the editor and for SRT
+     export retain their independent timing.
 
      For `mul` tracks, the Timeline infers each cue's language from exact
      text matches in other loaded, language-tagged subtitle tracks. It

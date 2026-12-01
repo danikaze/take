@@ -1,6 +1,11 @@
 import { STREAM_LANGUAGE_TAGS } from '@shared/media/stream-languages';
 import { fileExtension, fileStem } from '@shared/utils/file-path';
 
+/** Whether new text tracks in this container use the mov_text encoder. */
+export function isMovTextContainer(path: string): boolean {
+  return ['mp4', 'm4v', 'mov'].includes(fileExtension(path).toLowerCase());
+}
+
 const streamLanguageTags = new Set(Object.values(STREAM_LANGUAGE_TAGS));
 const languageNames = new Intl.DisplayNames('en', {
   type: 'language',
@@ -27,8 +32,8 @@ export function inferStreamLanguage(name: string): string | undefined {
 
 /**
  * File extensions (lowercase, no leading dot) of the TEXT subtitle formats
- * accepted by the drop zone and Add picker. These are formats ffmpeg can copy
- * into Matroska or convert to `mov_text` for an MP4. Bitmap subtitle files
+ * accepted by the drop zone and Add picker. Matroska can copy these tracks
+ * and FFmpeg uses `mov_text` for MP4. Bitmap subtitle files
  * (`.sup`, VobSub's `.idx`/`.sub` pair) stay out: an MP4 can't carry them.
  * A client-side pre-filter like `VIDEO_FILE_EXTENSIONS`, not authoritative.
  */

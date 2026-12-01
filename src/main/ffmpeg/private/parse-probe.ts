@@ -161,12 +161,19 @@ function parseStream(stream: JsonRecord): StreamDescriptor | undefined {
   const index = numberField(stream, 'index');
   if (index === undefined || !Number.isInteger(index)) return undefined;
   const language = tag(stream, 'language');
+  const subtitleHandler =
+    stream['codec_name'] === 'mov_text'
+      ? tag(stream, 'handler_name')
+      : undefined;
   const base: StreamBase = compact({
     index,
     codec: stringField(stream, 'codec_name') ?? 'unknown',
     language: language === 'und' ? undefined : language,
     // FFprobe reports a MOV/MP4 track title written by FFmpeg as "name".
-    title: tag(stream, 'title') ?? tag(stream, 'name'),
+    title:
+      tag(stream, 'title') ??
+      tag(stream, 'name') ??
+      (subtitleHandler === 'SubtitleHandler' ? undefined : subtitleHandler),
     flags: streamFlags(stream),
     probeDetails: stream,
   });
@@ -275,6 +282,9 @@ export function parseProbeOutput(
     size: numberField(format, 'size'),
     bitrate: numberField(format, 'bit_rate'),
     streamCount: streams.length,
+    remuxStreams: streams.map(({ index, type, codec, title }) =>
+      compact({ index, type, codec, title })
+    ),
   });
   return { file, streams };
 }

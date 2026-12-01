@@ -53,10 +53,14 @@ describe('buildRunArgs', () => {
           path: '/m/sample.edited.mkv',
           removedStreams: [2],
           addedStreams: [
-            { input: 0, streamIndex: 0, language: 'spa', title: 'Spanish' },
+            {
+              input: 0,
+              streamIndex: 0,
+              language: 'spa',
+              title: 'Spanish',
+            },
             { input: 1, streamIndex: 0, language: 'eng' },
           ],
-          subtitleCodec: 'copy',
         },
       ],
       overwrite: true,
@@ -88,33 +92,41 @@ describe('buildRunArgs', () => {
       'title=Spanish',
       '-metadata:s:7',
       'language=eng',
+      '-max_interleave_delta',
+      '0',
       '/m/sample.edited.mkv',
     ]);
   });
 
-  it('converts subtitles for an MP4 edited output', () => {
+  it('encodes only the newly mapped MP4 subtitle after reordering', () => {
+    const added = { input: 0, streamIndex: 0, codec: 'mov_text' } as const;
     const plan: RunPlan = {
       source: { path: '/m/sample.mp4' },
-      inputs: [],
+      inputs: [{ path: '/m/eng.srt' }],
       outputs: [
         {
           kind: 'edited',
           path: '/m/sample.edited.mp4',
           removedStreams: [],
-          addedStreams: [],
-          subtitleCodec: 'mov_text',
+          addedStreams: [added],
+          streamOrderWithAdditions: [2, added, 0],
+          defaultStreams: [],
         },
       ],
       overwrite: false,
     };
-    expect(buildRunArgs(plan).slice(3)).toEqual([
+    expect(buildRunArgs(plan).slice(5)).toEqual([
       '-map',
-      '0',
+      '0:2',
       '-map',
-      '-0:d',
+      '1:0',
+      '-map',
+      '0:0',
       '-c',
       'copy',
-      '-c:s',
+      '-disposition:0',
+      '-default',
+      '-c:1',
       'mov_text',
       '/m/sample.edited.mp4',
     ]);
@@ -130,7 +142,6 @@ describe('buildRunArgs', () => {
           path: '/m/sample.edited.mkv',
           removedStreams: [1],
           addedStreams: [],
-          subtitleCodec: 'copy',
         },
         {
           kind: 'extract',
@@ -142,6 +153,16 @@ describe('buildRunArgs', () => {
       overwrite: false,
     };
     const args = buildRunArgs(plan);
+    expect(args.slice(args.indexOf('-max_interleave_delta'))).toEqual([
+      '-max_interleave_delta',
+      '0',
+      '/m/sample.edited.mkv',
+      '-map',
+      '0:1',
+      '-c',
+      'copy',
+      '/m/sample.eng.mka',
+    ]);
     expect(args.indexOf('/m/sample.edited.mkv')).toBeLessThan(
       args.indexOf('/m/sample.eng.mka')
     );
@@ -158,7 +179,6 @@ describe('buildRunArgs', () => {
           path: '/m/sample.edited.mkv',
           removedStreams: [],
           addedStreams: [{ input: 0, streamIndex: 0 }],
-          subtitleCodec: 'copy',
         },
       ],
       overwrite: false,

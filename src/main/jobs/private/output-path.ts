@@ -1,3 +1,4 @@
+import type { EditedOutputFormat } from '@shared/api';
 import type { JobSpecs, JobType } from '@shared/jobs';
 import type { FileDescriptor, StreamDescriptor } from '@shared/media';
 import {
@@ -27,30 +28,19 @@ function extractExtension(stream: StreamDescriptor): string {
   }
 }
 
-/** Whether a Matroska copy is needed to store generated SRT cues as timed. */
-export function needsMatroskaForSubtitleSnapshot(
-  source: FileDescriptor
-): boolean {
-  return ['mp4', 'm4v', 'mov', 'webm'].includes(
-    fileExtension(source.name).toLowerCase()
-  );
-}
-
 /**
  * Output of a source's structural run — `<stem>.edited.<ext>` beside the
  * source. ONE per source: every structural job on it shares this path.
  *
  * @param source - The file being edited.
+ * @param format - The selected container for edited copies.
  * @returns The edited copy's path.
  */
 export function editedOutputPath(
   source: FileDescriptor,
-  withSubtitleSnapshot = false
+  format: EditedOutputFormat
 ): string {
-  const extension =
-    withSubtitleSnapshot && needsMatroskaForSubtitleSnapshot(source)
-      ? 'mkv'
-      : fileExtension(source.name);
+  const extension = format === 'source' ? fileExtension(source.name) : format;
   const name = `${fileStem(source.name)}.edited.${extension}`;
   return siblingFilePath(source.path, name);
 }
@@ -76,7 +66,10 @@ export function extractOutputPath(
 
 /** One default-output deriver per job type. */
 const OUTPUT_PATH_DERIVERS: {
-  readonly [T in JobType]: (spec: JobSpecs[T]) => string;
+  readonly [T in JobType]: (
+    spec: JobSpecs[T],
+    format: EditedOutputFormat
+  ) => string;
 } = {
   'extract-stream': (spec) =>
     spec.cues && spec.stream.language === 'mul'
@@ -85,10 +78,9 @@ const OUTPUT_PATH_DERIVERS: {
           `${fileStem(spec.source.name)}.merged.srt`
         )
       : extractOutputPath(spec.source, spec.stream),
-  'add-stream': (spec) =>
-    editedOutputPath(spec.source, spec.cues !== undefined),
-  'reorder-streams': (spec) => editedOutputPath(spec.source),
-  'remove-stream': (spec) => editedOutputPath(spec.source),
+  'add-stream': (spec, format) => editedOutputPath(spec.source, format),
+  'reorder-streams': (spec, format) => editedOutputPath(spec.source, format),
+  'remove-stream': (spec, format) => editedOutputPath(spec.source, format),
 };
 
 /**
@@ -97,12 +89,13 @@ const OUTPUT_PATH_DERIVERS: {
  * @typeParam T - The job type.
  * @param type - The job type.
  * @param spec - What the job operates on.
+ * @param format - The selected container for edited copies.
  * @returns The derived output path (see the module doc).
  */
 export function defaultOutputPath<T extends JobType>(
   type: T,
-  spec: JobSpecs[T]
+  spec: JobSpecs[T],
+  format: EditedOutputFormat
 ): string {
-  const derive = OUTPUT_PATH_DERIVERS[type] as (spec: JobSpecs[T]) => string;
-  return derive(spec);
+  return OUTPUT_PATH_DERIVERS[type](spec, format);
 }

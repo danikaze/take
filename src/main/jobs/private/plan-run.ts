@@ -14,11 +14,17 @@ import {
 import type { ExtractStreamJob, Job } from '@shared/jobs';
 import { subtitleCodecKind } from '@shared/media';
 import type { SubtitleCue } from '@shared/media';
+import {
+  combineOverlappingCues,
+  hasOverlappingCues,
+} from '@shared/media/subtitle-overlaps';
 import { fileExtension } from '@shared/utils/file-path';
 import { formatTimecode } from '@shared/utils/format';
-import { inferStreamLanguage } from '@shared/utils/stream-file';
-
-import { needsMatroskaForSubtitleSnapshot } from './output-path';
+import {
+  addedStreamType,
+  inferStreamLanguage,
+  isMovTextContainer,
+} from '@shared/utils/stream-file';
 
 /**
  * The plan of ONE run from its jobs (roadmap 5.12, commit 3) — the seed of
@@ -28,9 +34,6 @@ import { needsMatroskaForSubtitleSnapshot } from './output-path';
  * throws on jobs that can't form one run (two sources, a bitmap subtitle
  * extract) — the manager turns a throw into a failed run.
  */
-
-/** Containers whose only text-subtitle codec is `mov_text`: an edited copy converts. */
-const MOV_TEXT_CONTAINERS = ['mp4', 'm4v', 'mov'];
 
 /** Serializes a sorted cue snapshot with fresh SRT numbering. */
 function serializeSrt(cues: readonly SubtitleCue[]): string {
@@ -103,7 +106,24 @@ export function planRun(jobs: readonly Job[]): RunPlan {
   const structural = jobs.filter(isStructuralJob);
   const [firstStructural] = structural;
   if (firstStructural) {
-    const editedPath = firstStructural.input.outputPath;
+    const { source: editedSource, outputPath: editedPath } =
+      firstStructural.input;
+    const outputExtension = fileExtension(editedPath).toLowerCase();
+    const textCodec = isMovTextContainer(editedPath)
+      ? 'mov_text'
+      : outputExtension === 'webm'
+        ? 'webvtt'
+        : undefined;
+    const changesContainer =
+      fileExtension(editedSource.name).toLowerCase() !== outputExtension;
+    const remuxStreams = changesContainer
+      ? editedSource.remuxStreams
+      : undefined;
+    if (changesContainer && !remuxStreams) {
+      throw new Error(
+        'Reopen the source and stage the edits again before changing its container.'
+      );
+    }
     const removedStreams: number[] = [];
     const addedStreams: AddedStream[] = [];
     const additionsById = new Map<string, AddedStream>();
@@ -117,7 +137,13 @@ export function planRun(jobs: readonly Job[]): RunPlan {
     const metadata = new Map(
       reorder?.input.streamMetadata?.map((edit) => [edit.target, edit])
     );
-    const streamTitles = new Map(reorder?.input.streamTitles);
+    const streamTitles = new Map<number, string>();
+    for (const { index, title } of remuxStreams ?? []) {
+      if (title !== undefined) streamTitles.set(index, title);
+    }
+    for (const [index, title] of reorder?.input.streamTitles ?? []) {
+      streamTitles.set(index, title);
+    }
     const streamLanguages: [number, string][] = [];
     for (const [target, edit] of metadata) {
       if (typeof target !== 'number') continue;
@@ -138,7 +164,14 @@ export function planRun(jobs: readonly Job[]): RunPlan {
           removedStreams.push(job.input.stream.index);
           break;
         case 'add-stream': {
-          const cues = job.input.editedCues ?? job.input.cues;
+          let cues = job.input.editedCues ?? job.input.cues;
+          if (cues && textCodec === 'mov_text' && hasOverlappingCues(cues)) {
+            cues = combineOverlappingCues(cues);
+          }
+          const codec =
+            cues || addedStreamType(job.input.file.name) === 'subtitle'
+              ? textCodec
+              : undefined;
           const edit = metadata.get(job.id);
           const language =
             edit?.language ??
@@ -154,6 +187,7 @@ export function planRun(jobs: readonly Job[]): RunPlan {
           const added: AddedStream = {
             input: inputs.length,
             streamIndex: 0,
+            ...(codec === undefined ? {} : { codec }),
             ...(language === undefined ? {} : { language }),
             ...(title === undefined ? {} : { title }),
           };
@@ -174,17 +208,33 @@ export function planRun(jobs: readonly Job[]): RunPlan {
           job satisfies never;
       }
     }
-    const convertsToMatroska =
-      needsMatroskaForSubtitleSnapshot(firstStructural.input.source) &&
-      fileExtension(editedPath).toLowerCase() === 'mkv';
+    const streamCodecs: [number, 'mov_text' | 'srt'][] = [];
+    for (const stream of remuxStreams ?? []) {
+      if (stream.type !== 'subtitle' || removedStreams.includes(stream.index))
+        continue;
+      if (textCodec === 'mov_text' && stream.codec !== 'mov_text') {
+        if (subtitleCodecKind(stream.codec) !== 'text') {
+          throw new Error(
+            `MP4 cannot store subtitle track #${stream.index} (${stream.codec}). Stage it for removal or select MKV in Settings.`
+          );
+        }
+        streamCodecs.push([stream.index, 'mov_text']);
+      } else if (outputExtension === 'mkv' && stream.codec === 'mov_text') {
+        streamCodecs.push([stream.index, 'srt']);
+      }
+    }
+    const streamOrder =
+      reorder?.input.streamOrder ?? remuxStreams?.map(({ index }) => index);
     outputs.push({
       kind: 'edited',
       path: editedPath,
       removedStreams,
       addedStreams,
+      ...(streamOrder === undefined ? {} : { streamOrder }),
+      ...(streamTitles.size > 0 ? { streamTitles: [...streamTitles] } : {}),
+      ...(streamCodecs.length > 0 ? { streamCodecs } : {}),
       ...(reorder
         ? {
-            streamOrder: reorder.input.streamOrder,
             defaultStreams: reorder.input.defaultStreams,
             ...(placements
               ? {
@@ -199,25 +249,12 @@ export function planRun(jobs: readonly Job[]): RunPlan {
                   ),
                 }
               : {}),
-            ...(streamTitles.size > 0
-              ? { streamTitles: [...streamTitles] }
-              : {}),
             ...(streamLanguages.length > 0 ? { streamLanguages } : {}),
           }
         : {}),
       ...(inputs.some((input) => input.srt !== undefined)
         ? { preserveCueTimes: true }
         : {}),
-      subtitleCodec:
-        reorder && addedStreams.length === 0
-          ? 'copy'
-          : convertsToMatroska
-            ? 'srt'
-            : MOV_TEXT_CONTAINERS.includes(
-                  fileExtension(editedPath).toLowerCase()
-                )
-              ? 'mov_text'
-              : 'copy',
     });
   }
   for (const job of jobs) {

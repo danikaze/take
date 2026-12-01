@@ -71,18 +71,13 @@ export type AddedStream = {
   input: number;
   /** Index of the stream within that input (`0` for a subtitle file). */
   streamIndex: number;
+  /** Text encoder for this addition; omitted when the stream can be copied. */
+  codec?: 'mov_text' | 'webvtt';
   /** ISO 639 language to tag the added stream with (a bare subtitle file carries none). */
   language?: string;
   /** Title to tag the added stream with. */
   title?: string;
 };
-
-/**
- * Codec of an edited output's subtitle streams: `copy` for containers that
- * hold text subtitles as they are (Matroska), `mov_text` for MP4, which
- * stores nothing else — a text conversion, not a re-encode of media.
- */
-export type EditedSubtitleCodec = 'copy' | 'mov_text' | 'srt';
 
 /**
  * A run output that copies the source with its structure changed: every
@@ -103,10 +98,13 @@ export type EditedOutput = {
   defaultStreams?: readonly number[];
   streamTitles?: readonly (readonly [index: number, title: string])[];
   streamLanguages?: readonly (readonly [index: number, language: string])[];
+  /** Codec overrides for embedded tracks, keyed by original stream index. */
+  streamCodecs?: readonly (readonly [
+    index: number,
+    codec: 'mov_text' | 'srt',
+  ])[];
   /** Streams appended from the extra inputs, in output order. */
   addedStreams: readonly AddedStream[];
-  /** What happens to the subtitle streams (see {@link EditedSubtitleCodec}). */
-  subtitleCodec: EditedSubtitleCodec;
   /** Keeps generated cue timestamps even when the source has negative priming packets. */
   preserveCueTimes?: boolean;
 };

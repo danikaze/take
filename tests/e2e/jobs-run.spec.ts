@@ -561,7 +561,7 @@ test('marks later matching subtitle streams while leaving the first unmarked', a
  * - both adds in the source's one planned run, the command mapping both
  *   extra inputs
  * - the subtitle add running alone (the audio's junk bytes discarded): the
- *   edited copy, reopened, lists a fourth SRT track holding the picked
+ *   edited copy, reopened, lists a new SRT track holding the picked
  *   file's two cues
  * (The empty state rejecting these files is `video-playback.spec.ts`'s.)
  */
@@ -833,8 +833,8 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
   expect((await stat(edited)).size).toBeGreaterThan(10_000);
 
   // The edited copy holds the added track: opened (nothing is unsaved any
-  // more, so it replaces the source at once), it lists a fourth SRT track
-  // with the picked file's two cues.
+  // more, so it replaces the source at once), the new SRT track holds the
+  // picked file's two cues and the original SRT tracks are unchanged.
   await navRail.getByRole('button', { name: 'Workspace' }).click();
   await expect(subtitles.getByText('مرحبًا.', { exact: true })).toHaveCount(0);
   await dropFile(preview, edited);
@@ -848,6 +848,9 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
     })
     .last();
   await expect(streams.getByText('srt', { exact: true })).toHaveCount(4);
+  await expect(
+    streamRow(window, 7).getByText('srt', { exact: true })
+  ).toBeVisible();
   await expect(streams.getByText('2 cues')).toBeVisible();
   await expect(
     streamRow(window, 7).getByText('ara', { exact: true })
@@ -1133,83 +1136,150 @@ Quiet. Someone's coming.
   }
 });
 
-test('remuxes overlapping merged subtitles from an MP4 to Matroska', async () => {
-  const app = await electron.launch({
-    args: launchArgs(await createUserDataDir()),
-  });
-  try {
-    const window = await app.firstWindow();
-    const status = await readFfmpegStatus(window);
-    test.skip(
-      !isFfmpegReady(status) || !status.ffmpeg.path,
-      'no ffmpeg/ffprobe install detected on this machine'
-    );
-    const source = await copyAsset('sample-h264.mp4');
-    await dropFile(
-      window.getByText('Drop a video here to start working'),
-      source
-    );
-    const preview = window.getByRole('heading', { name: 'Preview' });
-    const stagedTracks = [
-      { start: 500, end: 2000, text: '<i>Who am I?</i>' },
-      { start: 750, end: 2500, text: '私は誰だ' },
-    ];
-    for (const [index, cue] of stagedTracks.entries()) {
-      const input = path.join(path.dirname(source), `track-${index}.srt`);
-      const timing =
-        index === 0
-          ? '00:00:00,500 --> 00:00:02,000'
-          : '00:00:00,750 --> 00:00:02,500';
-      await writeFile(input, `1\n${timing}\n${cue.text}\n`);
-      await dropFile(preview, input);
-      await streamRow(window, index + 2).click({ modifiers: ['Control'] });
-    }
-    await window
-      .getByRole('button', { name: 'Merge selected subtitles' })
-      .click({ modifiers: ['Control'] });
+for (const [sourceExtension, extension] of [
+  ['mp4', 'mp4'],
+  ['mkv', 'mkv'],
+  ['mp4', 'mkv'],
+  ['mkv', 'mp4'],
+] as const) {
+  test(`remuxes overlapping merged subtitles from ${sourceExtension} to ${extension} without prompting`, async () => {
+    const app = await electron.launch({
+      args: launchArgs(await createUserDataDir()),
+    });
+    try {
+      const window = await app.firstWindow();
+      const status = await readFfmpegStatus(window);
+      test.skip(
+        !isFfmpegReady(status) || !status.ffmpeg.path,
+        'no ffmpeg/ffprobe install detected on this machine'
+      );
+      const fixtureName = `sample-h264.${sourceExtension}`;
+      const source = await copyAsset(fixtureName);
+      await dropFile(
+        window.getByText('Drop a video here to start working'),
+        source
+      );
+      const preview = window.getByRole('heading', { name: 'Preview' });
+      const stagedTracks = [
+        { start: 500, end: 2000, text: '<i>Who am I?</i>' },
+        { start: 750, end: 2500, text: '私は誰だ' },
+      ];
+      for (const [index, cue] of stagedTracks.entries()) {
+        const input = path.join(path.dirname(source), `track-${index}.srt`);
+        const timing =
+          index === 0
+            ? '00:00:00,500 --> 00:00:02,000'
+            : '00:00:00,750 --> 00:00:02,500';
+        await writeFile(input, `1\n${timing}\n${cue.text}\n`);
+        await dropFile(preview, input);
+        await streamRow(window, index + 2).click({ modifiers: ['Control'] });
+      }
+      await window
+        .getByRole('button', { name: 'Merge selected subtitles' })
+        .click();
+      await expect(window.getByRole('dialog')).toHaveCount(0);
 
-    const nav = window.getByRole('navigation', { name: 'Screens' });
-    await nav.getByRole('button', { name: 'Jobs' }).click();
-    const merged = runCard(window, 'Add Unknown language + Unknown language');
-    await expect(merged.getByText('done', { exact: true })).toBeVisible();
-    await expect(
-      jobRow(
-        merged,
-        'Add Unknown language + Unknown language → sample-h264.edited.mkv'
-      )
-    ).toBeVisible();
+      const nav = window.getByRole('navigation', { name: 'Screens' });
+      if (sourceExtension !== extension) {
+        await nav.getByRole('button', { name: 'Settings' }).click();
+        const format = window.getByRole('button', { name: 'Output format' });
+        await expect(format).toHaveText('Same as input media');
+        await format.click();
+        await window
+          .getByRole('option', { name: `.${extension}`, exact: true })
+          .click();
+        await expect(format).toHaveText(`.${extension}`);
+      }
+      await nav.getByRole('button', { name: 'Jobs' }).click();
+      const merged = runCard(window, 'Add Unknown language + Unknown language');
+      const editedName = `sample-h264.edited.${extension}`;
+      await expect(merged).toContainText(editedName);
+      await expect(merged).toContainText(
+        extension === 'mp4' ? 'mov_text' : '-max_interleave_delta 0'
+      );
+      await merged.getByRole('button', { name: 'Run now' }).click();
+      await expect(merged.getByText('done', { exact: true })).toBeVisible();
+      await expect(
+        jobRow(
+          merged,
+          `Add Unknown language + Unknown language → ${editedName}`
+        )
+      ).toBeVisible();
 
-    const edited = path.join(path.dirname(source), 'sample-h264.edited.mkv');
-    await nav.getByRole('button', { name: 'Workspace' }).click();
-    await dropFile(preview, edited);
-    await expect(streamRow(window, 4).getByText('2 cues')).toBeVisible();
-    // Inspect raw timestamps. The ordinary reader normalizes to the file's
-    // start, which can be negative because of AAC priming.
-    const ffmpeg = status.ffmpeg.path;
-    if (!ffmpeg) throw new Error('ffmpeg path missing after binary setup');
-    const { stdout } = await promisify(execFile)(ffmpeg, [
-      '-v',
-      'error',
-      '-copyts',
-      '-i',
-      edited,
-      '-map',
-      '0:4',
-      '-f',
-      'srt',
-      'pipe:1',
-    ]);
-    expect(stdout.replaceAll('\r\n', '\n').trim()).toBe(`1
+      const edited = path.join(path.dirname(source), editedName);
+      expect(await readFile(source)).toEqual(
+        await readFile(assetPath(fixtureName))
+      );
+      await nav.getByRole('button', { name: 'Workspace' }).click();
+      await dropFile(preview, edited);
+      await expect(
+        streamRow(window, 4).getByText(
+          extension === 'mp4' ? '3 cues' : '2 cues'
+        )
+      ).toBeVisible();
+      await expect(
+        streamRow(window, 4).getByText('Unknown language + Unknown language', {
+          exact: true,
+        })
+      ).toBeVisible();
+      await streamRow(window, 4).click();
+      const video = window.locator('video');
+      await expect
+        .poll(() => video.evaluate((element) => element.duration))
+        .toBeGreaterThan(2.5);
+      const duration = await video.evaluate((element) => element.duration);
+      const seekBar = await window.getByRole('slider').first().boundingBox();
+      if (!seekBar) throw new Error('seek bar has no layout box');
+      await window.mouse.click(
+        seekBar.x + seekBar.width / duration,
+        seekBar.y + seekBar.height / 2
+      );
+      const previewOverlay = video.locator('..');
+      await expect(previewOverlay).toContainText('Who am I?');
+      await expect(previewOverlay).toContainText('私は誰だ');
+      // Inspect raw timestamps. The ordinary reader normalizes to the file's
+      // start, which can be negative because of AAC priming.
+      const ffmpeg = status.ffmpeg.path;
+      if (!ffmpeg) throw new Error('ffmpeg path missing after binary setup');
+      const { stdout } = await promisify(execFile)(ffmpeg, [
+        '-v',
+        'error',
+        '-copyts',
+        '-i',
+        edited,
+        '-map',
+        '0:4',
+        '-f',
+        'srt',
+        'pipe:1',
+      ]);
+      expect(stdout.replaceAll('\r\n', '\n').trim()).toBe(
+        extension === 'mkv'
+          ? `1
 00:00:00,500 --> 00:00:02,000
 <i>Who am I?</i>
 
 2
 00:00:00,750 --> 00:00:02,500
-私は誰だ`);
-  } finally {
-    await app.close();
-  }
-});
+私は誰だ`
+          : `1
+00:00:00,500 --> 00:00:00,750
+<i>Who am I?</i>
+
+2
+00:00:00,750 --> 00:00:02,000
+<i>Who am I?</i>
+私は誰だ
+
+3
+00:00:02,000 --> 00:00:02,500
+私は誰だ`
+      );
+    } finally {
+      await app.close();
+    }
+  });
+}
 
 test('stream drags coalesce and preserve mixed stream positions in the edited copy', async () => {
   const app = await electron.launch({

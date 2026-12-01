@@ -175,7 +175,7 @@ describe('parseProbeOutput', () => {
       await fixture('handcrafted-bitmap.json'),
       '/media/handcrafted.mkv'
     );
-    expect(info?.file).toEqual({
+    expect(info?.file).toMatchObject({
       path: '/media/handcrafted.mkv',
       name: 'handcrafted.mkv',
       container: 'mkv',
@@ -187,6 +187,9 @@ describe('parseProbeOutput', () => {
     const streams = info?.streams ?? [];
     // The `data` stream (#8) is skipped; indexes are kept as ffprobe numbers them.
     expect(streams.map((s) => s.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(
+      info?.file.remuxStreams?.map(({ index, codec }) => [index, codec])
+    ).toEqual(streams.map(({ index, codec }) => [index, codec]));
     // `und` is not a language; upper-case Matroska tag keys are read too.
     expect(streamAt(streams, 0)).toMatchObject({
       index: 0,

@@ -557,6 +557,11 @@ test('persists settings across restarts and applies the default workspace layout
   await window
     .getByRole('option', { name: LAYOUT_PRESET_LABELS.all, exact: true })
     .click();
+  const outputFormat = (page: Page) =>
+    page.getByRole('button', { name: 'Output format' });
+  await expect(outputFormat(window)).toHaveText('Same as input media');
+  await outputFormat(window).click();
+  await window.getByRole('option', { name: '.mkv', exact: true }).click();
 
   // The demo file opens with all panels; switching to Video + Subs is
   // remembered as the LAST layout (asserted below) but, the default layout
@@ -590,6 +595,7 @@ test('persists settings across restarts and applies the default workspace layout
   await window.getByRole('button', { name: 'Close file' }).click();
   navRail = window.getByRole('navigation', { name: 'Screens' });
   await navRail.getByRole('button', { name: 'Settings' }).click();
+  await expect(outputFormat(window)).toHaveText('.mkv');
   await window
     .getByRole('button', { name: LAYOUT_PRESET_LABELS.all, exact: true })
     .click();
@@ -643,6 +649,7 @@ test('persists settings across restarts and applies the default workspace layout
   expect(stored).toMatchObject({
     theme: 'dark',
     defaultLayout: 'last',
+    editedOutputFormat: 'mkv',
   } satisfies Partial<AppSettings>);
   expect(Object.keys(stored.layout ?? {}).sort()).toEqual([
     'preview',

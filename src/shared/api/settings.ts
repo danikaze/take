@@ -32,6 +32,9 @@ export type ThemeName = (typeof THEME_NAMES)[number];
 export const STARTUP_MODES = ['welcome', 'resume'] as const;
 export type StartupMode = (typeof STARTUP_MODES)[number];
 
+export const EDITED_OUTPUT_FORMATS = ['source', 'mkv', 'mp4'] as const;
+export type EditedOutputFormat = (typeof EDITED_OUTPUT_FORMATS)[number];
+
 export const FFMPEG_UPDATE_SCHEDULES = [
   'never',
   'startup',
@@ -153,6 +156,8 @@ export type AppSettings = {
   theme: ThemeName;
   /** Whether startup opens Welcome or resumes the file left open. */
   startupMode: StartupMode;
+  /** Container for edited media copies. */
+  editedOutputFormat: EditedOutputFormat;
   /** Main-owned path of the file left open; empty when there is none. */
   resumeFilePath: string;
   /** Maximum number of recent media files to remember; zero disables history. */
@@ -221,6 +226,7 @@ export type SettingKey = keyof AppSettings;
 export const SETTING_DEFAULTS: AppSettings = {
   theme: 'light',
   startupMode: 'resume',
+  editedOutputFormat: 'source',
   resumeFilePath: '',
   recentFileLimit: 10,
   recentFilePaths: [],
@@ -387,6 +393,7 @@ const SETTING_VALIDATORS: {
 } = {
   theme: isOneOf(THEME_NAMES),
   startupMode: isOneOf(STARTUP_MODES),
+  editedOutputFormat: isOneOf(EDITED_OUTPUT_FORMATS),
   resumeFilePath: isString,
   recentFileLimit: (value): value is number =>
     typeof value === 'number' && Number.isSafeInteger(value) && value >= 0,

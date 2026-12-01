@@ -258,7 +258,7 @@ describe('createJobManager', () => {
           '  -i /media/sample.mkv',
           '  -i /media/sample.forced.eng.srt',
           '  -map 0 -map -0:d -map -0:1 -map 1:0',
-          '  -c copy -metadata:s:5 language=eng',
+          '  -c copy -metadata:s:5 language=eng -max_interleave_delta 0',
           '  /media/sample.edited.mkv',
           '  -map 0:4',
           '  -c:s srt',
@@ -809,7 +809,6 @@ describe('createJobManager', () => {
           path: '/media/sample.edited.mkv',
           removedStreams: [1],
           addedStreams: [{ input: 0, streamIndex: 0, language: 'eng' }],
-          subtitleCodec: 'copy',
         },
       ]);
       run.resolve(done('/media/sample.edited.mkv', 999));

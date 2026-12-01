@@ -95,7 +95,6 @@ export type { ProgressBlock, ProgressParser } from './private/parse-progress';
 export type {
   AddedStream,
   EditedOutput,
-  EditedSubtitleCodec,
   ExtractCodec,
   ExtractOutput,
   RunInput,

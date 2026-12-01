@@ -50,6 +50,8 @@ export type FileDescriptor = {
    * filled by `media.probe`, absent for a file described by `fs.stat` alone.
    */
   streamCount?: number;
+  /** Probed stream order and codecs used to plan remuxes into another container. */
+  remuxStreams?: Pick<StreamDescriptor, 'index' | 'type' | 'codec' | 'title'>[];
 };
 
 /**
@@ -335,8 +337,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * Whether an untrusted value carries a {@link FileDescriptor}'s REQUIRED
  * fields (a non-empty `path`, a `name`) — the guard main runs on IPC
- * arguments before touching a file. The optional detail fields are display
- * data and are not checked.
+ * arguments before touching a file. The optional remux stream list is
+ * checked because it supplies FFmpeg's mappings.
  *
  * @param value - The candidate (an IPC argument).
  * @returns `true` when `value` can be used as a file descriptor.
@@ -346,7 +348,18 @@ export function isFileDescriptor(value: unknown): value is FileDescriptor {
     isRecord(value) &&
     typeof value.path === 'string' &&
     value.path !== '' &&
-    typeof value.name === 'string'
+    typeof value.name === 'string' &&
+    (value.remuxStreams === undefined ||
+      (Array.isArray(value.remuxStreams) &&
+        value.remuxStreams.length === value.streamCount &&
+        Array.from(value.remuxStreams).every(
+          (stream: unknown) =>
+            isStreamDescriptor(stream) &&
+            stream.index >= 0 &&
+            (stream.title === undefined || typeof stream.title === 'string')
+        ) &&
+        new Set(value.remuxStreams.map(({ index }) => index)).size ===
+          value.remuxStreams.length))
   );
 }
 

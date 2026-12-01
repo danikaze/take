@@ -12,7 +12,7 @@ import type {
   RunPlan,
 } from '@main/ffmpeg';
 import { log } from '@main/logs';
-import type { BinaryPaths } from '@shared/api';
+import type { BinaryPaths, EditedOutputFormat } from '@shared/api';
 import {
   ACTIVE_JOB_STATUSES,
   isStructuralJob,
@@ -82,6 +82,8 @@ export type JobManagerOptions = {
    * fails the run with `binary-missing` instead of spawning nothing.
    */
   binaries: () => Promise<RunBinaries | undefined>;
+  /** Initial format for planned edited copies. */
+  editedOutputFormat?: EditedOutputFormat;
   /**
    * Jobs to start with — a restored session (roadmap "Known TODOs"). A job
    * restored as `queued`/`running` comes back `pending` and is re-planned:
@@ -140,6 +142,8 @@ export type JobManager = {
    * @returns The current run snapshots.
    */
   runs(): readonly Run[];
+  /** Replans pending edited copies with the selected output format. */
+  setEditedOutputFormat(format: EditedOutputFormat): void;
   /**
    * Adds a `pending` job, deriving its default output path (roadmap 5.5)
    * and compiling it into a planned run. IDEMPOTENT for structural jobs:
@@ -431,6 +435,7 @@ export function createJobManager(options: JobManagerOptions): JobManager {
   const emitter = createEmitter<JobManagerEvents>();
   let jobs: readonly Job[] = [];
   let runs: readonly Run[] = [];
+  let editedOutputFormat = options.editedOutputFormat ?? 'source';
 
   /**
    * Run ids currently `queued`, oldest first — the actual order runs were
@@ -510,21 +515,13 @@ export function createJobManager(options: JobManagerOptions): JobManager {
    */
   function replan(): void {
     const pending = jobs.filter((job) => job.status === 'pending');
-    const sourcesWithSubtitleSnapshots = new Set(
-      pending.flatMap((job) =>
-        job.type === 'add-stream' && (job.input.cues || job.input.editedCues)
-          ? [job.input.source.path]
-          : []
-      )
-    );
     const adjustedPaths = new Map<string, string>();
     const groups = compileRuns(
       pending.map((job) => {
         if (!isStructuralJob(job)) return job;
-        const { source } = job.input;
         const outputPath = editedOutputPath(
-          source,
-          sourcesWithSubtitleSnapshots.has(source.path)
+          job.input.source,
+          editedOutputFormat
         );
         if (outputPath === job.input.outputPath) return job;
         adjustedPaths.set(job.id, outputPath);
@@ -811,6 +808,12 @@ export function createJobManager(options: JobManagerOptions): JobManager {
 
     runs: () => runs,
 
+    setEditedOutputFormat(format) {
+      if (format === editedOutputFormat) return;
+      editedOutputFormat = format;
+      replan();
+    },
+
     create(type, spec) {
       if (type === 'reorder-streams') {
         const previous = jobs.findLast(
@@ -855,7 +858,7 @@ export function createJobManager(options: JobManagerOptions): JobManager {
         }
         return existing as JobOf<typeof type>;
       }
-      const defaultPath = defaultOutputPath(type, spec);
+      const defaultPath = defaultOutputPath(type, spec, editedOutputFormat);
       let outputPath = defaultPath;
       if (type === 'extract-stream') {
         const reserved = new Set(
