@@ -61,8 +61,11 @@ synchronization (global delay, per-line time and duration edits).
      source file size when available. Audio and subtitle rows
      can stage edits to their language tag and description
      through the same structural job as reordering. The language selector reuses
-     Settings' flag and search picker and writes three-letter tags. It lists
-     Multiple languages (`mul`) first for stream metadata edits. Manual
+     Settings' flag and search picker and writes three-letter tags. For stream
+     metadata edits, it lists Clear language tag, removable recent languages
+     in most-recent-first order, and Multiple languages (`mul`) before the
+     alphabetical options. Selecting a language updates the recent list
+     immediately, and the list persists across app sessions. Manual
      language edits override filename inference for added audio and subtitles.
      Recognized dot-separated language tokens, including a whole filename stem
      such as `ja.srt`, infer three-letter tags for staging and output.

@@ -204,7 +204,9 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
         await firstLanguage.click();
       } else {
         await picker.getByRole('searchbox').fill('jpn');
-        await picker.getByRole('button', { name: 'Japanese' }).click();
+        await picker
+          .getByRole('button', { name: 'Japanese', exact: true })
+          .click();
       }
       await info
         .getByRole('textbox', { name: 'Description (name)' })
@@ -223,8 +225,16 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
     const info = window.getByRole('dialog', { name: 'Subtitle stream #7' });
     await info.getByRole('button', { name: 'Language tag: None' }).click();
     const picker = window.getByRole('dialog', { name: 'Select language' });
+    const firstLanguage = picker.getByRole('list').getByRole('button').first();
+    await expect(firstLanguage).toHaveAccessibleName('Japanese');
+    await picker
+      .getByRole('button', { name: 'Remove Japanese from recent languages' })
+      .click();
+    await expect(firstLanguage).toHaveAccessibleName(
+      'Multiple languages (mul)'
+    );
     await picker.getByRole('searchbox').fill('jpn');
-    await picker.getByRole('button', { name: 'Japanese' }).click();
+    await picker.getByRole('button', { name: 'Japanese', exact: true }).click();
     await info.getByRole('button', { name: 'Stage changes' }).click();
     await expect(staged.getByText('jpn', { exact: true })).toBeVisible();
     await streamRow(window, 5).click();

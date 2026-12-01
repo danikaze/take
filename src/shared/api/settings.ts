@@ -192,6 +192,8 @@ export type AppSettings = {
   waveformChannels: WaveformChannelMode;
   /** Preferred language codes in priority order for the Streams organizer. */
   preferredLanguageOrder: string[];
+  /** Languages recently picked for stream metadata, most recent first. */
+  recentStreamLanguages: string[];
   /** When to measure and display stream sizes. */
   streamSizeMode: StreamSizeMode;
   /** How Organize edits titles based on each track's language. */
@@ -247,6 +249,7 @@ export const SETTING_DEFAULTS: AppSettings = {
   timelineLayout: 'split',
   waveformChannels: 'stereo',
   preferredLanguageOrder: [],
+  recentStreamLanguages: [],
   streamSizeMode: 'on-click',
   organizeNameStreams: 'unchanged',
   organizeRemoveUnmatchedAudio: false,
@@ -423,6 +426,15 @@ const SETTING_VALIDATORS: {
     Array.from(value).every(
       (code: unknown) =>
         typeof code === 'string' && hasPreferredLanguageFlag(code)
+    ) &&
+    new Set(value).size === value.length,
+  recentStreamLanguages: (value): value is string[] =>
+    Array.isArray(value) &&
+    Array.from(value).every(
+      (code: unknown) =>
+        typeof code === 'string' &&
+        Object.hasOwn(ISO_639_1_LANGUAGE_NAMES, code) &&
+        hasPreferredLanguageFlag(code)
     ) &&
     new Set(value).size === value.length,
   streamSizeMode: isOneOf(STREAM_SIZE_MODES),

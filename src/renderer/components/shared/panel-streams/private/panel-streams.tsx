@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 
+import type { RecentLanguages } from '@renderer/components/shared/language-picker';
 import { StreamListItem } from '@renderer/components/shared/stream-list-item';
 import type {
   ExtractBlockedReason,
@@ -59,6 +60,7 @@ export type PanelStreamsProps = {
   items: readonly PanelStreamsItem[];
   file?: FileDescriptor;
   streamSizeMode?: StreamSizeMode;
+  recentLanguages?: RecentLanguages;
   getStreamSize?: (
     path: string,
     index: number,
@@ -197,6 +199,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
   items,
   file,
   streamSizeMode = 'on-click',
+  recentLanguages,
   getStreamSize,
   onSaveStreamMetadata,
   loading,
@@ -484,6 +487,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
       </div>
       {inspectedItem && (
         <StreamInfoDialog
+          recentLanguages={recentLanguages}
           stream={inspectedItem.stream}
           size={inspection?.size}
           showSize={streamSizeMode !== 'never'}

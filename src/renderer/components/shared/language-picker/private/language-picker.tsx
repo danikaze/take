@@ -2,7 +2,7 @@ import { useState, type FC } from 'react';
 
 import { Button } from '@renderer/components/ui/button';
 import { Dialog } from '@renderer/components/ui/dialog';
-import { LanguageFlag } from '@renderer/components/ui/icons';
+import { CloseIcon, LanguageFlag } from '@renderer/components/ui/icons';
 import { Input } from '@renderer/components/ui/input';
 import { MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
 import {
@@ -43,11 +43,17 @@ export const PreferredLanguageFlag: FC<{ code: string }> = ({ code }) => {
   );
 };
 
+export type RecentLanguages = {
+  codes: readonly string[];
+  onChange: (codes: string[]) => void;
+};
+
 type LanguagePickerProps = {
   title: string;
   excluded?: readonly string[];
   allowClear?: boolean;
   allowMultiple?: boolean;
+  recentLanguages?: RecentLanguages;
   onClose: () => void;
   onSelect: (code: string) => void;
 };
@@ -58,6 +64,7 @@ export const LanguagePicker: FC<LanguagePickerProps> = ({
   excluded = [],
   allowClear,
   allowMultiple,
+  recentLanguages,
   onClose,
   onSelect,
 }) => {
@@ -71,6 +78,29 @@ export const LanguagePicker: FC<LanguagePickerProps> = ({
         code.includes(query) ||
         STREAM_LANGUAGE_TAGS[code]?.includes(query))
   );
+  const recentCodes = recentLanguages?.codes ?? [];
+  const recentResults = recentCodes.flatMap((code) => {
+    const option = results.find((result) => result.code === code);
+    return option ? [option] : [];
+  });
+  const orderedResults = [
+    ...recentResults,
+    ...results.filter(({ code }) => !recentCodes.includes(code)),
+  ];
+
+  function selectLanguage(code: string): void {
+    if (
+      recentLanguages &&
+      code !== multipleLanguages.code &&
+      code !== recentCodes[0]
+    ) {
+      recentLanguages.onChange([
+        code,
+        ...recentCodes.filter((recent) => recent !== code),
+      ]);
+    }
+    onSelect(code);
+  }
 
   return (
     <Dialog open onClose={onClose} title={title} size="sm">
@@ -92,12 +122,12 @@ export const LanguagePicker: FC<LanguagePickerProps> = ({
       )}
       {results.length > 0 ? (
         <ul className="mt-2 max-h-[min(16rem,45vh)] overflow-auto">
-          {results.map(({ code, name }) => (
-            <li key={code}>
+          {orderedResults.map(({ code, name }) => (
+            <li key={code} className="flex items-center gap-1">
               <Button
-                className="w-full"
+                className="min-w-0 flex-1"
                 variant="ghost"
-                onClick={() => onSelect(code)}
+                onClick={() => selectLanguage(code)}
               >
                 <span className="flex w-full items-center gap-2">
                   {code === multipleLanguages.code ? (
@@ -110,6 +140,20 @@ export const LanguagePicker: FC<LanguagePickerProps> = ({
                   )}
                 </span>
               </Button>
+              {recentLanguages && recentCodes.includes(code) && (
+                <Button
+                  variant="ghost"
+                  square
+                  ariaLabel={`Remove ${name} from recent languages`}
+                  onClick={() =>
+                    recentLanguages.onChange(
+                      recentCodes.filter((recent) => recent !== code)
+                    )
+                  }
+                >
+                  <CloseIcon size={16} />
+                </Button>
+              )}
             </li>
           ))}
         </ul>

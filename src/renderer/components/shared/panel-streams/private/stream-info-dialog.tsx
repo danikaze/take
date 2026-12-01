@@ -6,6 +6,7 @@ import {
   multipleLanguages,
   PreferredLanguageFlag,
 } from '@renderer/components/shared/language-picker';
+import type { RecentLanguages } from '@renderer/components/shared/language-picker';
 import { Button } from '@renderer/components/ui/button';
 import { Dialog } from '@renderer/components/ui/dialog';
 import {
@@ -163,6 +164,7 @@ export const StreamInfoDialog: FC<{
   onMeasureSize?: () => void;
   stagedAddition?: boolean;
   totalBitrate?: number;
+  recentLanguages?: RecentLanguages;
   onSave?: (edit: Omit<StreamMetadataEdit, 'target'>) => Promise<void>;
   onClose: () => void;
 }> = ({
@@ -173,6 +175,7 @@ export const StreamInfoDialog: FC<{
   onMeasureSize,
   stagedAddition,
   totalBitrate,
+  recentLanguages,
   onSave,
   onClose,
 }) => {
@@ -357,6 +360,7 @@ export const StreamInfoDialog: FC<{
           title="Select language"
           allowClear
           allowMultiple
+          recentLanguages={recentLanguages}
           onClose={() => setPickingLanguage(false)}
           onSelect={selectLanguage}
         />

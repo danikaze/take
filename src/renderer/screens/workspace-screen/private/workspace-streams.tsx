@@ -21,6 +21,9 @@ export const WorkspaceStreams: FC = memo(function WorkspaceStreams() {
   const panel = useStreamsPanel();
   const { navigate } = useNavigation();
   const [preferences] = useSetting('preferredLanguageOrder');
+  const [recentLanguages, setRecentLanguages] = useSetting(
+    'recentStreamLanguages'
+  );
   const [streamSizeMode] = useSetting('streamSizeMode');
   const organizeDisabledReason =
     preferences.length === 0
@@ -35,6 +38,7 @@ export const WorkspaceStreams: FC = memo(function WorkspaceStreams() {
       file={panel.file}
       getStreamSize={panel.getStreamSize}
       streamSizeMode={streamSizeMode}
+      recentLanguages={{ codes: recentLanguages, onChange: setRecentLanguages }}
       onSaveStreamMetadata={panel.editStreamMetadata}
       loading={panel.probe.status === 'loading'}
       probeError={
