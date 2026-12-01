@@ -201,6 +201,19 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   // renders the same cue text as the table row).
   await expect(window.getByText('ここはどこだ？').first()).toBeVisible();
 
+  const previousCue = window.getByRole('button', {
+    name: 'Previous subtitle cue',
+  });
+  const nextCue = window.getByRole('button', { name: 'Next subtitle cue' });
+  await expect(previousCue).toBeDisabled();
+  await nextCue.click();
+  await expect(window.locator('textarea')).toHaveValue('ここはどこだ？');
+  await expect(previousCue).toBeDisabled();
+  await nextCue.click();
+  await expect(window.locator('textarea')).toHaveValue('静かに。誰か来る。');
+  await previousCue.click();
+  await expect(window.locator('textarea')).toHaveValue('ここはどこだ？');
+
   // Keep the cue list short enough to exercise scrolling at this viewport.
   const cueViewport = window.getByRole('table').locator('..');
   type CueViewport = { style: { maxHeight: string }; scrollTop: number };
@@ -214,6 +227,7 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await timelineCue.click();
   await expect(lastRow).toBeInViewport({ ratio: 0.99 });
   await expect(window.locator('textarea')).toHaveValue(lastCue);
+  await expect(nextCue).toBeDisabled();
   const currentScroll = () =>
     cueViewport.evaluate(
       (element) => (element as unknown as CueViewport).scrollTop

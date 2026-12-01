@@ -5,6 +5,8 @@ import type { FC, ReactNode } from 'react';
 export type CardProps = {
   /** Small uppercase heading in the header. */
   title?: ReactNode;
+  /** Controls immediately after the heading. */
+  titleActions?: ReactNode;
   /** Muted text next to the title (truncates when narrow). */
   subtitle?: ReactNode;
   /** Header controls, right-aligned. */
@@ -39,6 +41,7 @@ export type CardProps = {
  */
 export const Card: FC<CardProps> = ({
   title,
+  titleActions,
   subtitle,
   actions,
   wrapHeader,
@@ -48,7 +51,10 @@ export const Card: FC<CardProps> = ({
   children,
 }) => {
   const hasHeader =
-    title !== undefined || subtitle !== undefined || actions !== undefined;
+    title !== undefined ||
+    titleActions !== undefined ||
+    subtitle !== undefined ||
+    actions !== undefined;
 
   return (
     <section
@@ -69,6 +75,7 @@ export const Card: FC<CardProps> = ({
               {title}
             </h3>
           )}
+          {titleActions}
           {subtitle !== undefined && (
             <span className="min-w-0 truncate text-xs text-ink-soft">
               {subtitle}

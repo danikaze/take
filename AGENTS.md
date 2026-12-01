@@ -124,6 +124,10 @@ synchronization (global delay, per-line time and duration edits).
      the lanes. Its selected cue row uses the matching track color. Selecting
      a Timeline bar reveals its row in the cue list, scrolling only as needed
      and clearing the search if it hides that cue.
+     Previous and next cue buttons beside the Timeline title seek to the
+     nearest earlier or later cue start across both visible tracks, select
+     its row, and resume following the playhead. Each button is disabled
+     when there is no cue start in its direction.
      Clicking the Timeline background clears the cue selection
      while keeping that track open. A selected cue appears above overlapping
      cues in its lane. Within each track, overlapping cues occupy equal

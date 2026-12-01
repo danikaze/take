@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { FC } from 'react';
 
 import { Button } from '@renderer/components/ui/button';
@@ -14,6 +14,7 @@ import type { Milliseconds } from '@shared/types';
 
 import { TimelineBody } from './timeline-body';
 import type { TimelineLayout } from './timeline-body';
+import { TimelineCueNavigation } from './timeline-cue-navigation';
 import type { TimelineWaveformState } from './timeline-waveform';
 
 /** Props for {@link Timeline}. */
@@ -148,6 +149,20 @@ export const Timeline: FC<TimelineProps> = ({
    * `state/subtitle-editing.ts`.
    */
   const [panCenter, setPanCenter] = useState<Milliseconds>();
+  const jumpToPrimaryCue = useCallback(
+    (index: number) => {
+      setPanCenter(undefined);
+      onSelectCue?.(index);
+    },
+    [onSelectCue]
+  );
+  const jumpToSecondaryCue = useCallback(
+    (index: number) => {
+      setPanCenter(undefined);
+      onSelectSecondaryCue?.(index);
+    },
+    [onSelectSecondaryCue]
+  );
   const { cmdOrControlKeySymbol } = useAppConstants();
   /** Pans the window to a new center, kept inside the media's range. */
   const pan = (center: Milliseconds): void => {
@@ -173,6 +188,16 @@ export const Timeline: FC<TimelineProps> = ({
   return (
     <Card
       title="Timeline"
+      titleActions={
+        <TimelineCueNavigation
+          cues={cues}
+          secondaryCues={secondaryCues}
+          clock={clock}
+          duration={duration}
+          onSelectCue={onSelectCue && jumpToPrimaryCue}
+          onSelectSecondaryCue={onSelectSecondaryCue && jumpToSecondaryCue}
+        />
+      }
       flush
       actions={
         <>
