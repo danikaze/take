@@ -201,6 +201,39 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   // renders the same cue text as the table row).
   await expect(window.getByText('ここはどこだ？').first()).toBeVisible();
 
+  // Keep the cue list short enough to exercise scrolling at this viewport.
+  const cueViewport = window.getByRole('table').locator('..');
+  type CueViewport = { style: { maxHeight: string }; scrollTop: number };
+  await cueViewport.evaluate((element) => {
+    (element as unknown as CueViewport).style.maxHeight = '100px';
+  });
+  const lastCue = 'ここから先は一人で行く。';
+  const lastRow = window.getByRole('row', { name: new RegExp(lastCue) });
+  const timelineCue = window.getByRole('button', { name: lastCue });
+  await expect(lastRow).not.toBeInViewport();
+  await timelineCue.click();
+  await expect(lastRow).toBeInViewport({ ratio: 0.99 });
+  await expect(window.locator('textarea')).toHaveValue(lastCue);
+  const currentScroll = () =>
+    cueViewport.evaluate(
+      (element) => (element as unknown as CueViewport).scrollTop
+    );
+  const revealedScroll = await currentScroll();
+  await timelineCue.click();
+  expect(await currentScroll()).toBe(revealedScroll);
+  // Clicking the same selection again reveals it after a manual scroll.
+  await cueViewport.evaluate((element) => {
+    (element as unknown as CueViewport).scrollTop = 0;
+  });
+  await expect(lastRow).not.toBeInViewport();
+  await timelineCue.click();
+  await expect(lastRow).toBeInViewport({ ratio: 0.99 });
+  await cueViewport.evaluate((element) => {
+    const viewport = element as unknown as CueViewport;
+    viewport.style.maxHeight = '';
+    viewport.scrollTop = 0;
+  });
+
   // Cue details: clicking a row fills the editor strip, and ↑ on the Start
   // timecode steps the unit under the caret (seconds at position 6) while
   // the caret stays EXACTLY put — the padded format is fixed-width, so a

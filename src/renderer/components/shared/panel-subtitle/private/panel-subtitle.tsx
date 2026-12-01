@@ -1,15 +1,17 @@
-import type { FC } from 'react';
+import { useMemo, type FC } from 'react';
 
 import { CueTable } from '@renderer/components/shared/cue-table';
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
-import { LanguageFlag } from '@renderer/components/ui/icons';
+import { AddIcon, LanguageFlag } from '@renderer/components/ui/icons';
 import { Input } from '@renderer/components/ui/input';
 import { Spinner } from '@renderer/components/ui/spinner';
 import { Tooltip } from '@renderer/components/ui/tooltip';
+import { cueTimingSource } from '@renderer/shared/cue-identity';
 import type { MediaQueryErrorKind, OverlapWarning } from '@shared/api';
 import { MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
 import type { SubtitleCue, SubtitleStreamDescriptor } from '@shared/media';
+import { cueIndicesByStart } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 import { formatCodec } from '@shared/utils/format';
 import { stripSubtitleMarkup } from '@shared/utils/subtitle-markup';
@@ -39,6 +41,7 @@ export type PanelSubtitleProps = {
   readError?: MediaQueryErrorKind;
   /** Index (into `cues`) of the selected cue, if any. */
   selectedIndex?: number;
+  cueRevealRequest?: number;
   /** Uses the Timeline's secondary track color for the selected cue. */
   secondaryTrack?: boolean;
   /** Text filter applied to the cue list (kept by the caller). */
@@ -51,6 +54,8 @@ export type PanelSubtitleProps = {
   onSelectCue?: (index: number) => void;
   /** Called with the cue index and the updated cue on any edit (text/times). */
   onCueChange?: (index: number, cue: SubtitleCue) => void;
+  onAddCueAfter?: (index?: number) => void;
+  onRemoveCue?: (index: number) => void;
   /** Called with ±{@link OFFSET_STEP} by the header's − / + offset buttons. */
   onOffset?: (delta: Milliseconds) => void;
   /** Whether the current stream can be exported or its edits saved. */
@@ -94,18 +99,40 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   loading,
   readError,
   selectedIndex,
+  cueRevealRequest,
   secondaryTrack,
   search = '',
   overlapWarning,
   onSearchChange,
   onSelectCue,
   onCueChange,
+  onAddCueAfter,
+  onRemoveCue,
   onOffset,
   canExport = true,
   canSave = true,
   onExport,
   onSaveAsStream,
 }) => {
+  const timings = cueTimingSource(cues);
+  const orderedIndices = useMemo(() => cueIndicesByStart(timings), [timings]);
+  const query = search.trim().toLowerCase();
+  const visibleItems = useMemo(
+    () =>
+      orderedIndices
+        .map((index, position) => ({
+          index,
+          number: position + 1,
+          cue: cues[index]!,
+          language: cueLanguages?.[index],
+        }))
+        .filter(
+          ({ cue }) =>
+            !query ||
+            stripSubtitleMarkup(cue.text).toLowerCase().includes(query)
+        ),
+    [orderedIndices, cues, cueLanguages, query]
+  );
   if (unsupportedKind) {
     return (
       <Card title="Subtitles" flush>
@@ -117,14 +144,6 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
       </Card>
     );
   }
-
-  const query = search.trim().toLowerCase();
-  const visibleItems = cues
-    .map((cue, index) => ({ index, cue, language: cueLanguages?.[index] }))
-    .filter(
-      ({ cue }) =>
-        !query || stripSubtitleMarkup(cue.text).toLowerCase().includes(query)
-    );
 
   const selectedCue =
     selectedIndex !== undefined ? cues[selectedIndex] : undefined;
@@ -220,14 +239,23 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
         <p className="px-3 py-4 text-xs text-ink-soft">
           {READ_FAILURE_COPY[readError]}
         </p>
+      ) : cues.length === 0 && stream && !readOnly && onAddCueAfter ? (
+        <div className="flex-1 px-3 py-4">
+          <Button size="sm" onClick={() => onAddCueAfter()}>
+            <AddIcon size={13} /> Add cue
+          </Button>
+        </div>
       ) : (
         <CueTable
           items={visibleItems}
           overlapWarning={overlapWarning}
           multilingual={stream?.language === MERGED_SUBTITLE_LANGUAGE}
           selectedIndex={selectedIndex}
+          revealRequest={cueRevealRequest}
           secondaryTrack={secondaryTrack}
-          onSelectCue={(index) => onSelectCue?.(index)}
+          onSelectCue={onSelectCue}
+          onAddCueAfter={readOnly ? undefined : onAddCueAfter}
+          onRemoveCue={readOnly ? undefined : onRemoveCue}
         />
       )}
       {!readOnly && (

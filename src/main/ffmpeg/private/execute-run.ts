@@ -274,7 +274,7 @@ export async function executeRun(
         const path = join(generatedDir, `${index}.srt`);
         generatedFiles.push(path);
         await writeFile(path, input.srt, { signal });
-        inputs[index] = { path };
+        inputs[index] = { ...input, path };
       }
     }
     const args = buildRunArgs({ ...plan, inputs });

@@ -101,7 +101,7 @@ export type JobType = keyof JobInputs;
  * entry minus `outputPath`, which the job manager derives (roadmap 5.5).
  */
 export type JobSpecs = {
-  [T in JobType]: Omit<JobInputs[T], 'outputPath' | 'editedCues'>;
+  [T in JobType]: Omit<JobInputs[T], 'outputPath'>;
 };
 
 /** A produced file — what every job type reports on `done` today. */
@@ -326,11 +326,12 @@ export const isJobType = isOneOf(JOB_TYPES);
 
 /** Validates a generated subtitle snapshot crossing IPC. */
 export function isSubtitleSnapshot(
-  value: unknown
+  value: unknown,
+  allowEmpty = false
 ): value is readonly SubtitleCue[] {
   return (
     Array.isArray(value) &&
-    value.length > 0 &&
+    (allowEmpty || value.length > 0) &&
     value.every((cue: unknown) => {
       if (typeof cue !== 'object' || cue === null) return false;
       const { start, end, text } = cue as Record<string, unknown>;
@@ -433,7 +434,10 @@ export function isJobSpec<T extends JobType>(
     case 'add-stream':
       return (
         isFileDescriptor(candidate.file) &&
-        candidate.editedCues === undefined &&
+        (candidate.editedCues === undefined ||
+          (candidate.cues === undefined &&
+            candidate.file.container === 'srt' &&
+            isSubtitleSnapshot(candidate.editedCues, true))) &&
         (candidate.subtitleTitle === undefined ||
           (candidate.cues !== undefined &&
             typeof candidate.subtitleTitle === 'string' &&

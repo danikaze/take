@@ -1,18 +1,25 @@
 import { clsx } from 'clsx';
-import type { FC } from 'react';
+import { memo, useLayoutEffect, useRef } from 'react';
+import type { FC, Ref } from 'react';
 
+import { Button } from '@renderer/components/ui/button';
+import { AddIcon, RemoveIcon } from '@renderer/components/ui/icons';
 import { SubtitleText } from '@renderer/components/ui/subtitle-text';
+import { Tooltip } from '@renderer/components/ui/tooltip';
+import { cueKey } from '@renderer/shared/cue-identity';
 import type { OverlapWarning } from '@shared/api';
 import type { SubtitleCue } from '@shared/media';
 import { formatSecondsBrief, formatTimecode } from '@shared/utils/format';
 
 /**
  * One row of the {@link CueTable}: a cue plus its index in the FULL cue list,
- * so filtered views keep the file-order numbering and selection stable.
+ * so selection stays stable when rows move or are filtered.
  */
 export type CueTableItem = {
   /** The cue's index in the full, unfiltered cue list. */
   index: number;
+  /** Chronological row number before filtering, if different from its index. */
+  number?: number;
   /** The cue itself. */
   cue: SubtitleCue;
   /** Language inferred for this cue, when available. */
@@ -25,10 +32,14 @@ export type CueTableProps = {
   items: readonly CueTableItem[];
   /** Full-list index of the selected cue, if any. */
   selectedIndex?: number;
+  /** Changes when the Timeline requests that the selected row be revealed. */
+  revealRequest?: number;
   /** Uses the Timeline's secondary track color for the selected row. */
   secondaryTrack?: boolean;
   /** Called with the cue's full-list index when a row is clicked. */
   onSelectCue?: (index: number) => void;
+  onAddCueAfter?: (index: number) => void;
+  onRemoveCue?: (index: number) => void;
   /** Which overlapping rows to tint red. */
   overlapWarning?: OverlapWarning;
   /** Cues without a language match in a multilingual track have unknown language. */
@@ -44,22 +55,48 @@ export type CueTableProps = {
  * @param props - {@link CueTableProps}.
  * @returns The rendered table (scrolls inside its own container).
  */
-export const CueTable: FC<CueTableProps> = ({
+export const CueTable: FC<CueTableProps> = memo(function CueTable({
   items,
   selectedIndex,
+  revealRequest,
   secondaryTrack,
   onSelectCue,
+  onAddCueAfter,
+  onRemoveCue,
   overlapWarning = 'never',
   multilingual,
-}) => {
+}) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLTableSectionElement>(null);
+  const selectedRowRef = useRef<HTMLTableRowElement>(null);
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const row = selectedRowRef.current;
+    if (!revealRequest || !viewport || !row) return;
+
+    const bounds = viewport.getBoundingClientRect();
+    const visibleTop = bounds.top + (headerRef.current?.offsetHeight ?? 0);
+    const visibleBottom = bounds.top + viewport.clientHeight;
+    const rowBounds = row.getBoundingClientRect();
+    if (
+      rowBounds.top < visibleTop ||
+      rowBounds.height > visibleBottom - visibleTop
+    ) {
+      viewport.scrollTop += rowBounds.top - visibleTop;
+    } else if (rowBounds.bottom > visibleBottom) {
+      viewport.scrollTop += rowBounds.bottom - visibleBottom;
+    }
+  }, [revealRequest]);
+
   const previousByLanguage = new Map<string | undefined, SubtitleCue>();
+  const hasActions = !!(onAddCueAfter || onRemoveCue);
   const selectedBackground = secondaryTrack
     ? 'bg-secondary-track-soft'
     : 'bg-accent-soft';
   return (
-    <div className="min-h-0 flex-1 overflow-auto">
+    <div ref={viewportRef} className="min-h-0 flex-1 overflow-auto">
       <table className="w-full border-collapse text-xs">
-        <thead>
+        <thead ref={headerRef}>
           <tr>
             {['#', 'Start', 'End', 'Dur', 'Text'].map((header) => (
               <th
@@ -69,10 +106,18 @@ export const CueTable: FC<CueTableProps> = ({
                 {header}
               </th>
             ))}
+            {hasActions && (
+              <th
+                scope="col"
+                className="sticky top-0 z-10 border-b border-line bg-panel"
+              >
+                <span className="sr-only">Actions</span>
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
-          {items.map(({ index, cue, language }, position) => {
+          {items.map(({ index, number, cue, language }, position) => {
             let previous: SubtitleCue | undefined;
             if (overlapWarning === 'always') {
               previous = items[position - 1]?.cue;
@@ -85,51 +130,119 @@ export const CueTable: FC<CueTableProps> = ({
             }
             const overlaps = previous !== undefined && cue.start < previous.end;
             return (
-              <tr
-                key={index}
-                onClick={(event) => {
-                  const selection =
-                    event.currentTarget.ownerDocument.getSelection();
-                  if (
-                    selection &&
-                    !selection.isCollapsed &&
-                    selection.containsNode(event.currentTarget, true)
-                  )
-                    return;
-                  onSelectCue?.(index);
-                }}
-                className={clsx(
-                  'cursor-pointer align-top',
+              <CueRow
+                key={cueKey(cue)}
+                index={index}
+                number={number}
+                cue={cue}
+                language={language}
+                rowRef={index === selectedIndex ? selectedRowRef : undefined}
+                background={
                   index === selectedIndex
                     ? selectedBackground
                     : overlaps
                       ? 'bg-danger-soft'
                       : 'hover:bg-app'
-                )}
-              >
-                <td className="w-8 border-b border-line-soft px-2 py-1 font-mono text-[11px] text-ink-soft">
-                  {index + 1}
-                </td>
-                <td className="w-24 border-b border-line-soft px-2 py-1 font-mono text-[11px] whitespace-nowrap">
-                  {formatTimecode(cue.start)}
-                </td>
-                <td className="w-24 border-b border-line-soft px-2 py-1 font-mono text-[11px] whitespace-nowrap">
-                  {formatTimecode(cue.end)}
-                </td>
-                <td className="w-14 border-b border-line-soft px-2 py-1 font-mono text-[11px] text-ink-soft">
-                  {formatSecondsBrief((cue.end - cue.start) / 1000)}
-                </td>
-                <td
-                  lang={language}
-                  className="cursor-text border-b border-line-soft px-2 py-1 text-ink select-text"
-                >
-                  <SubtitleText text={cue.text} />
-                </td>
-              </tr>
+                }
+                onSelectCue={onSelectCue}
+                onAddCueAfter={onAddCueAfter}
+                onRemoveCue={onRemoveCue}
+              />
             );
           })}
         </tbody>
       </table>
     </div>
   );
-};
+});
+
+type CueRowProps = CueTableItem &
+  Pick<CueTableProps, 'onSelectCue' | 'onAddCueAfter' | 'onRemoveCue'> & {
+    rowRef?: Ref<HTMLTableRowElement>;
+    background: string;
+  };
+
+const CueRow = memo(function CueRow({
+  index,
+  number,
+  cue,
+  language,
+  rowRef,
+  background,
+  onSelectCue,
+  onAddCueAfter,
+  onRemoveCue,
+}: CueRowProps) {
+  return (
+    <tr
+      ref={rowRef}
+      onClick={(event) => {
+        const selection = event.currentTarget.ownerDocument.getSelection();
+        if (
+          selection &&
+          !selection.isCollapsed &&
+          selection.containsNode(event.currentTarget, true)
+        )
+          return;
+        onSelectCue?.(index);
+      }}
+      className={clsx('group cursor-pointer align-top', background)}
+    >
+      <td className="w-8 border-b border-line-soft px-2 py-1 font-mono text-[11px] text-ink-soft">
+        {number ?? index + 1}
+      </td>
+      <td className="w-24 border-b border-line-soft px-2 py-1 font-mono text-[11px] whitespace-nowrap">
+        {formatTimecode(cue.start)}
+      </td>
+      <td className="w-24 border-b border-line-soft px-2 py-1 font-mono text-[11px] whitespace-nowrap">
+        {formatTimecode(cue.end)}
+      </td>
+      <td className="w-14 border-b border-line-soft px-2 py-1 font-mono text-[11px] text-ink-soft">
+        {formatSecondsBrief((cue.end - cue.start) / 1000)}
+      </td>
+      <td
+        lang={language}
+        className="cursor-text border-b border-line-soft px-2 py-1 text-ink select-text"
+      >
+        <SubtitleText text={cue.text} />
+      </td>
+      {(onAddCueAfter || onRemoveCue) && (
+        <td className="w-px border-b border-line-soft px-1 py-0.5">
+          <div className="pointer-events-none flex gap-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-has-focus-visible:pointer-events-auto group-has-focus-visible:opacity-100">
+            {onAddCueAfter && (
+              <Tooltip content="Add cue after this one" align="end">
+                <Button
+                  size="sm"
+                  square
+                  ariaLabel="Add cue after"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onAddCueAfter(index);
+                  }}
+                >
+                  <AddIcon size={13} />
+                </Button>
+              </Tooltip>
+            )}
+            {onRemoveCue && (
+              <Tooltip content="Remove this cue" align="end">
+                <Button
+                  variant="danger"
+                  size="sm"
+                  square
+                  ariaLabel="Remove cue"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onRemoveCue(index);
+                  }}
+                >
+                  <RemoveIcon size={13} />
+                </Button>
+              </Tooltip>
+            )}
+          </div>
+        </td>
+      )}
+    </tr>
+  );
+});

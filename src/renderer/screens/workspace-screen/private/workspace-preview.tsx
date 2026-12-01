@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { FC } from 'react';
 
-import { PanelVideo } from '@renderer/components/shared/panel-video';
+import {
+  PanelVideo,
+  VideoOverlay,
+} from '@renderer/components/shared/panel-video';
 import type { PanelVideoAudioNote } from '@renderer/components/shared/panel-video';
 import { Code } from '@renderer/components/ui/code';
 import { useDialog } from '@renderer/components/ui/dialog';
+import type { PlaybackClock } from '@renderer/shared/playback';
 import { log } from '@renderer/state/logs';
 import { useNavigation } from '@renderer/state/navigation';
 import { useSetting } from '@renderer/state/settings';
@@ -27,6 +31,16 @@ import { useProxyAudio } from './use-proxy-audio';
 export type WorkspacePreviewProps = {
   /** The loaded media (the screen only renders this panel with one). */
   media: LoadedMedia;
+};
+
+const WorkspaceSubtitleOverlay: FC<{
+  clock: PlaybackClock;
+  duration: Milliseconds;
+}> = ({ clock, duration }) => {
+  const cues = useSubtitleOverlayCues();
+  return cues.length > 0 ? (
+    <VideoOverlay cues={cues} clock={clock} duration={duration} />
+  ) : null;
 };
 
 /**
@@ -143,10 +157,9 @@ function audioNoteFor(
  * @param props - {@link WorkspacePreviewProps}.
  * @returns The wired Preview panel.
  */
-export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
+const WorkspacePreviewView: FC<WorkspacePreviewProps> = ({ media }) => {
   const playback = usePlayback();
   const { videoUrl, isDemoVideo, closeFile } = useLoadedMedia();
-  const overlayCues = useSubtitleOverlayCues();
   const audioProxy = useAudioProxy();
   const { ensureAudioProxy } = audioProxy;
   const [convertPreviewAudio] = useSetting('convertPreviewAudio');
@@ -343,7 +356,12 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
         subtitleStreams={subtitleStreams}
         selectedAudioIndex={playback.selectedAudioIndex}
         selectedSubtitleIndex={playback.selectedSubtitleIndex}
-        overlayCues={overlayCues}
+        subtitleOverlay={
+          <WorkspaceSubtitleOverlay
+            clock={playback.clock}
+            duration={playback.duration}
+          />
+        }
         audioNote={audioNote}
         onOpenAudioSettings={() =>
           navigate({ screen: 'settings', section: 'playback' })
@@ -412,3 +430,5 @@ export const WorkspacePreview: FC<WorkspacePreviewProps> = ({ media }) => {
     </>
   );
 };
+
+export const WorkspacePreview = memo(WorkspacePreviewView);

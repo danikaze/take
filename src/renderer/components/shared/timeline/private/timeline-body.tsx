@@ -1,9 +1,10 @@
 import { clsx } from 'clsx';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FC, PointerEvent } from 'react';
 
 import { SubtitleText } from '@renderer/components/ui/subtitle-text';
 import { Tooltip } from '@renderer/components/ui/tooltip';
+import { cueKey, cueTimingSource } from '@renderer/shared/cue-identity';
 import { usePlaybackPosition } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import type { CueLanguages } from '@renderer/shared/subtitle-cue-languages';
@@ -268,14 +269,18 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   onSeek,
 }) => {
   const playhead = usePlaybackPosition(clock, duration);
+  const primaryTiming = cueTimingSource(cues);
+  const secondaryTiming = secondaryCues && cueTimingSource(secondaryCues);
   const primaryRows = useMemo(
-    () => packCueRows(cues, cueLanguages),
-    [cues, cueLanguages]
+    () => packCueRows(primaryTiming, cueLanguages),
+    [primaryTiming, cueLanguages]
   );
   const secondaryRows = useMemo(
     () =>
-      secondaryCues ? packCueRows(secondaryCues, secondaryCueLanguages) : [],
-    [secondaryCues, secondaryCueLanguages]
+      secondaryTiming
+        ? packCueRows(secondaryTiming, secondaryCueLanguages)
+        : [],
+    [secondaryTiming, secondaryCueLanguages]
   );
   const stripRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<CueDrag | undefined>(undefined);
@@ -382,30 +387,33 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
    * handle or the body) and pins the window for the whole gesture. The
    * decision click-vs-drag is deferred until {@link DRAG_THRESHOLD}.
    */
-  const beginBlockDrag = (
-    event: PointerEvent<HTMLButtonElement>,
-    index: number,
-    cue: SubtitleCue,
-    selectCue: CueDrag['selectCue'],
-    changeCue: CueDrag['changeCue'] | undefined
-  ): void => {
-    suppressClickRef.current = false;
-    const width = stripRef.current?.clientWidth;
-    if (!changeCue || event.button !== 0 || !width) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const mode = (event.target as HTMLElement).dataset.dragMode;
-    dragRef.current = {
-      selectCue,
-      changeCue,
-      mode: mode === 'start' || mode === 'end' ? mode : 'move',
-      index,
-      originX: event.clientX,
-      cue,
-      pxPerMs: width / windowDuration,
-      moved: false,
-    };
-    setPinnedWindowStart(windowStart);
-  };
+  const beginBlockDrag = useCallback(
+    (
+      event: PointerEvent<HTMLButtonElement>,
+      index: number,
+      cue: SubtitleCue,
+      selectCue: CueDrag['selectCue'],
+      changeCue: CueDrag['changeCue'] | undefined
+    ): void => {
+      suppressClickRef.current = false;
+      const width = stripRef.current?.clientWidth;
+      if (!changeCue || event.button !== 0 || !width) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      const mode = (event.target as HTMLElement).dataset.dragMode;
+      dragRef.current = {
+        selectCue,
+        changeCue,
+        mode: mode === 'start' || mode === 'end' ? mode : 'move',
+        index,
+        originX: event.clientX,
+        cue,
+        pxPerMs: width / windowDuration,
+        moved: false,
+      };
+      setPinnedWindowStart(windowStart);
+    },
+    [windowDuration, windowStart]
+  );
 
   /**
    * Applies the pointer's travel to the grabbed cue — snapped to
@@ -413,39 +421,45 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
    * inside the media. The first real movement also selects the cue, so the
    * table and details strip track the drag live.
    */
-  const moveBlockDrag = (event: PointerEvent<HTMLButtonElement>): void => {
-    const drag = dragRef.current;
-    if (!drag || event.buttons !== 1) return;
-    const deltaX = event.clientX - drag.originX;
-    if (!drag.moved && Math.abs(deltaX) < DRAG_THRESHOLD) return;
-    if (!drag.moved) {
-      drag.moved = true;
-      drag.selectCue?.(drag.index);
-    }
-    const delta = Math.round(deltaX / drag.pxPerMs / DRAG_SNAP) * DRAG_SNAP;
-    let { start, end } = drag.cue;
-    if (drag.mode === 'move') {
-      const shift = Math.min(Math.max(delta, -start), duration - end);
-      start += shift;
-      end += shift;
-    } else if (drag.mode === 'start') {
-      start = Math.min(end - MIN_CUE_DURATION, Math.max(0, start + delta));
-    } else {
-      end = Math.max(start + MIN_CUE_DURATION, Math.min(duration, end + delta));
-    }
-    drag.changeCue(drag.index, { ...drag.cue, start, end });
-  };
+  const moveBlockDrag = useCallback(
+    (event: PointerEvent<HTMLButtonElement>): void => {
+      const drag = dragRef.current;
+      if (!drag || event.buttons !== 1) return;
+      const deltaX = event.clientX - drag.originX;
+      if (!drag.moved && Math.abs(deltaX) < DRAG_THRESHOLD) return;
+      if (!drag.moved) {
+        drag.moved = true;
+        drag.selectCue?.(drag.index);
+      }
+      const delta = Math.round(deltaX / drag.pxPerMs / DRAG_SNAP) * DRAG_SNAP;
+      let { start, end } = drag.cue;
+      if (drag.mode === 'move') {
+        const shift = Math.min(Math.max(delta, -start), duration - end);
+        start += shift;
+        end += shift;
+      } else if (drag.mode === 'start') {
+        start = Math.min(end - MIN_CUE_DURATION, Math.max(0, start + delta));
+      } else {
+        end = Math.max(
+          start + MIN_CUE_DURATION,
+          Math.min(duration, end + delta)
+        );
+      }
+      drag.changeCue(drag.index, { ...drag.cue, start, end });
+    },
+    [duration]
+  );
 
   /**
    * Releases a block: un-pins the window; a real drag swallows the trailing
    * click (the drag already selected — re-selecting would seek again).
    */
-  const endBlockDrag = (): void => {
+  const endBlockDrag = useCallback((): void => {
     if (!dragRef.current) return;
     suppressClickRef.current = dragRef.current.moved;
     dragRef.current = undefined;
     setPinnedWindowStart(undefined);
-  };
+  }, []);
 
   return (
     // The strip fills the panel body (min-h keeps it usable where the parent
@@ -529,128 +543,38 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
         className={clsx(LAYOUT_CLASSES[layout].lane, 'flex flex-col')}
         style={{ gap: CUE_LANE_GAP }}
       >
-        {(secondaryCues ? [cues, secondaryCues] : [cues]).map(
-          (lane, laneIndex) => (
-            <div
-              key={laneIndex}
-              className="relative min-h-0 flex-1 basis-0 overflow-hidden"
-            >
-              {lane.map((cue, index) => {
-                const placement = (
-                  laneIndex === 0 ? primaryRows : secondaryRows
-                )[index];
-                if (!placement) return null;
-                const { row, group, lane, laneCount } = placement;
-                const language = (
-                  laneIndex === 0 ? cueLanguages : secondaryCueLanguages
-                )?.byCue[index];
-                const changeCue =
-                  laneIndex === 0 ? onChangeCue : onChangeSecondaryCue;
-                const selectCue =
-                  laneIndex === 0 ? onSelectCue : onSelectSecondaryCue;
-                const selected =
-                  laneIndex === 0 ? selectedIndex : secondarySelectedIndex;
-                const left = fraction(cue.start);
-                const right = fraction(cue.end);
-                if (right < 0 || left > 1) {
-                  return null;
-                }
-                const top = (lane + row / group.count) / laneCount;
-                const bottom =
-                  (laneCount -
-                    lane -
-                    1 +
-                    (group.count - row - 1) / group.count) /
-                  laneCount;
-                const style = {
-                  top: `calc(${top * 100}% + ${top * CUE_LANE_GAP}px)`,
-                  bottom: `calc(${bottom * 100}% + ${bottom * CUE_LANE_GAP}px)`,
-                  left: `${left * 100}%`,
-                  width: `${(right - left) * 100}%`,
-                };
-                const blockClass = clsx(
-                  'absolute flex items-start overflow-hidden text-left',
-                  'rounded border whitespace-pre-line',
-                  'px-2 text-xs',
-                  group.count > 1 || laneCount > 1 ? 'leading-tight' : 'py-1'
-                );
-                const secondary = laneIndex === 1;
-                const borderColor = secondary
-                  ? 'border-secondary-track'
-                  : 'border-accent';
-                const unselectedBackground = secondary
-                  ? layout === 'overlay'
-                    ? 'bg-secondary-track-soft/80'
-                    : 'bg-secondary-track-soft'
-                  : layout === 'overlay'
-                    ? 'bg-accent-soft/80'
-                    : 'bg-accent-soft';
-                return (
-                  <button
-                    key={index}
-                    type="button"
-                    lang={language}
-                    onPointerDown={(event) =>
-                      beginBlockDrag(event, index, cue, selectCue, changeCue)
-                    }
-                    onPointerMove={moveBlockDrag}
-                    onPointerUp={endBlockDrag}
-                    onPointerCancel={endBlockDrag}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      if (suppressClickRef.current) {
-                        suppressClickRef.current = false;
-                        return;
-                      }
-                      selectCue?.(index);
-                    }}
-                    style={style}
-                    className={clsx(
-                      blockClass,
-                      borderColor,
-                      changeCue && 'cursor-grab',
-                      index === selected
-                        ? clsx(
-                            'z-10 text-white',
-                            secondary ? 'bg-secondary-track' : 'bg-accent'
-                          )
-                        : clsx(
-                            unselectedBackground,
-                            'text-ink hover:brightness-105'
-                          )
-                    )}
-                  >
-                    {/* min-w-0 lets the flex item shrink so long text WRAPS
-                  (pre-line: the cue's own line breaks render too) instead
-                  of overflowing on one line */}
-                    <SubtitleText text={cue.text} className="min-w-0" />
-                    {changeCue && (
-                      <>
-                        <span
-                          data-drag-mode="start"
-                          className={clsx(
-                            'absolute inset-y-0 left-0 w-1.5 cursor-ew-resize border-r hover:bg-ink/15',
-                            secondary
-                              ? 'border-secondary-track/60'
-                              : 'border-accent/60'
-                          )}
-                        />
-                        <span
-                          data-drag-mode="end"
-                          className={clsx(
-                            'absolute inset-y-0 right-0 w-1.5 cursor-ew-resize border-l hover:bg-ink/15',
-                            secondary
-                              ? 'border-secondary-track/60'
-                              : 'border-accent/60'
-                          )}
-                        />
-                      </>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )
+        <TimelineCueLane
+          cues={cues}
+          rows={primaryRows}
+          languages={cueLanguages}
+          windowStart={windowStart}
+          windowDuration={windowDuration}
+          selectedIndex={selectedIndex}
+          selectCue={onSelectCue}
+          changeCue={onChangeCue}
+          beginDrag={beginBlockDrag}
+          moveDrag={moveBlockDrag}
+          endDrag={endBlockDrag}
+          suppressClickRef={suppressClickRef}
+          overlay={layout === 'overlay'}
+        />
+        {secondaryCues && (
+          <TimelineCueLane
+            cues={secondaryCues}
+            rows={secondaryRows}
+            languages={secondaryCueLanguages}
+            windowStart={windowStart}
+            windowDuration={windowDuration}
+            selectedIndex={secondarySelectedIndex}
+            selectCue={onSelectSecondaryCue}
+            changeCue={onChangeSecondaryCue}
+            beginDrag={beginBlockDrag}
+            moveDrag={moveBlockDrag}
+            endDrag={endBlockDrag}
+            suppressClickRef={suppressClickRef}
+            overlay={layout === 'overlay'}
+            secondary
+          />
         )}
       </div>
       {/* playhead — pointer-transparent: it crosses the (now full-height)
@@ -664,3 +588,178 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
     </div>
   );
 };
+
+type TimelineCueBlockProps = {
+  cue: SubtitleCue;
+  index: number;
+  language?: string;
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  compact: boolean;
+  secondary: boolean;
+  overlay: boolean;
+  selected: boolean;
+  selectCue: CueDrag['selectCue'];
+  changeCue?: CueDrag['changeCue'];
+  beginDrag: (
+    event: PointerEvent<HTMLButtonElement>,
+    index: number,
+    cue: SubtitleCue,
+    selectCue: CueDrag['selectCue'],
+    changeCue: CueDrag['changeCue'] | undefined
+  ) => void;
+  moveDrag: (event: PointerEvent<HTMLButtonElement>) => void;
+  endDrag: () => void;
+  suppressClickRef: { current: boolean };
+};
+
+type TimelineCueLaneProps = Pick<
+  TimelineCueBlockProps,
+  | 'selectCue'
+  | 'changeCue'
+  | 'beginDrag'
+  | 'moveDrag'
+  | 'endDrag'
+  | 'suppressClickRef'
+  | 'overlay'
+> & {
+  cues: readonly SubtitleCue[];
+  rows: readonly CueRow[];
+  languages?: CueLanguages;
+  windowStart: Milliseconds;
+  windowDuration: Milliseconds;
+  selectedIndex?: number;
+  secondary?: boolean;
+};
+
+const TimelineCueLane = memo(function TimelineCueLane({
+  cues,
+  rows,
+  languages,
+  windowStart,
+  windowDuration,
+  selectedIndex,
+  secondary = false,
+  ...interactions
+}: TimelineCueLaneProps) {
+  return (
+    <div className="relative min-h-0 flex-1 basis-0 overflow-hidden">
+      {cues.map((cue, index) => {
+        const left = (cue.start - windowStart) / windowDuration;
+        const right = (cue.end - windowStart) / windowDuration;
+        const placement = rows[index];
+        if (!placement || right < 0 || left > 1) return null;
+        const { row, group, lane, laneCount } = placement;
+        return (
+          <TimelineCueBlock
+            key={cueKey(cue)}
+            cue={cue}
+            index={index}
+            language={languages?.byCue[index]}
+            top={(lane + row / group.count) / laneCount}
+            bottom={
+              (laneCount - lane - 1 + (group.count - row - 1) / group.count) /
+              laneCount
+            }
+            left={left}
+            right={right}
+            compact={group.count > 1 || laneCount > 1}
+            secondary={secondary}
+            selected={index === selectedIndex}
+            {...interactions}
+          />
+        );
+      })}
+    </div>
+  );
+});
+
+const TimelineCueBlock = memo(function TimelineCueBlock({
+  cue,
+  index,
+  language,
+  top,
+  bottom,
+  left,
+  right,
+  compact,
+  secondary,
+  overlay,
+  selected,
+  selectCue,
+  changeCue,
+  beginDrag,
+  moveDrag,
+  endDrag,
+  suppressClickRef,
+}: TimelineCueBlockProps) {
+  return (
+    <button
+      type="button"
+      lang={language}
+      onPointerDown={(event) =>
+        beginDrag(event, index, cue, selectCue, changeCue)
+      }
+      onPointerMove={moveDrag}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (suppressClickRef.current) {
+          suppressClickRef.current = false;
+          return;
+        }
+        selectCue?.(index);
+      }}
+      style={{
+        top: `calc(${top * 100}% + ${top * CUE_LANE_GAP}px)`,
+        bottom: `calc(${bottom * 100}% + ${bottom * CUE_LANE_GAP}px)`,
+        left: `${left * 100}%`,
+        width: `${(right - left) * 100}%`,
+      }}
+      className={clsx(
+        'absolute flex items-start overflow-hidden rounded border px-2 text-left text-xs whitespace-pre-line',
+        compact ? 'leading-tight' : 'py-1',
+        secondary ? 'border-secondary-track' : 'border-accent',
+        changeCue && 'cursor-grab',
+        selected
+          ? clsx(
+              'z-10 text-white',
+              secondary ? 'bg-secondary-track' : 'bg-accent'
+            )
+          : clsx(
+              'text-ink hover:brightness-105',
+              secondary
+                ? overlay
+                  ? 'bg-secondary-track-soft/80'
+                  : 'bg-secondary-track-soft'
+                : overlay
+                  ? 'bg-accent-soft/80'
+                  : 'bg-accent-soft'
+            )
+      )}
+    >
+      <SubtitleText text={cue.text} className="min-w-0" />
+      {changeCue && (
+        <>
+          <span
+            data-drag-mode="start"
+            className={clsx(
+              'absolute inset-y-0 left-0 w-1.5 cursor-ew-resize border-r hover:bg-ink/15',
+              secondary ? 'border-secondary-track/60' : 'border-accent/60'
+            )}
+          />
+          <span
+            data-drag-mode="end"
+            className={clsx(
+              'absolute inset-y-0 right-0 w-1.5 cursor-ew-resize border-l hover:bg-ink/15',
+              secondary ? 'border-secondary-track/60' : 'border-accent/60'
+            )}
+          />
+        </>
+      )}
+    </button>
+  );
+});

@@ -506,6 +506,111 @@ test('marks later matching subtitle streams while leaving the first unmarked', a
  *   file's two cues
  * (The empty state rejecting these files is `video-playback.spec.ts`'s.)
  */
+test('inserts and removes subtitle cues from row actions before saving', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 1280, height: 800 });
+    test.skip(
+      !isFfmpegReady(await readFfmpegStatus(window)),
+      'no ffmpeg/ffprobe install detected'
+    );
+    const source = await copyAsset('sample-multitrack.mkv');
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      source
+    );
+    await streamRow(window, 3).click();
+    const panel = window
+      .getByRole('heading', { name: 'Subtitles' })
+      .locator('../..');
+    const first = panel.getByRole('row', { name: /Where are we/ });
+    const unchangedRow = panel.getByRole('row', { name: /Run!/ });
+    const unchangedBlock = window.getByRole('button', {
+      name: 'Run!',
+      exact: true,
+    });
+    for (const target of [unchangedRow, unchangedBlock]) {
+      await target.evaluate((element) => {
+        (
+          element as unknown as {
+            setAttribute: (key: string, value: string) => void;
+          }
+        ).setAttribute('data-test-original-node', 'true');
+      });
+    }
+    await first.hover();
+    await first.getByRole('button', { name: 'Add cue after' }).click();
+    const details = panel.locator('textarea');
+    await expect(details).toHaveValue('');
+    await expect(panel.getByLabel('Start', { exact: true })).toHaveValue(
+      '00:00:02.000'
+    );
+    await details.fill('Inserted cue');
+    const removed = panel.getByRole('row', { name: /Someone.s coming/ });
+    await removed.hover();
+    await removed.getByRole('button', { name: 'Remove cue' }).click();
+    await expect(removed).toHaveCount(0);
+    await expect(details).toHaveValue('Inserted cue');
+    await expect(unchangedRow).toHaveAttribute(
+      'data-test-original-node',
+      'true'
+    );
+    await expect(unchangedBlock).toHaveAttribute(
+      'data-test-original-node',
+      'true'
+    );
+    await panel.getByRole('row', { name: /Run!/ }).click();
+    await panel.getByLabel('Start', { exact: true }).fill('00:00:00.250');
+    await expect(panel.getByRole('row').nth(1)).toContainText('Run!');
+    await expect(
+      panel.getByRole('row').nth(1).getByRole('cell').first()
+    ).toHaveText('1');
+    await expect(details).toHaveValue('<i>Run!</i>');
+    await panel.getByRole('button', { name: 'Save', exact: true }).click();
+    await window.getByRole('button', { name: 'Run jobs', exact: true }).click();
+    await window
+      .getByRole('navigation', { name: 'Screens' })
+      .getByRole('button', { name: 'Jobs' })
+      .click();
+    await expect(
+      runCard(window, 'Add sample-multitrack.3.eng.edited.srt').getByText(
+        'done',
+        { exact: true }
+      )
+    ).toBeVisible();
+    const pathToOutput = path.join(
+      path.dirname(source),
+      'sample-multitrack.edited.mkv'
+    );
+    await window
+      .getByRole('navigation', { name: 'Screens' })
+      .getByRole('button', { name: 'Workspace' })
+      .click();
+    await dropFile(
+      window.getByRole('heading', { name: 'Preview' }),
+      pathToOutput
+    );
+    await expect(streamRow(window, 7)).toBeVisible();
+    const result = await window.evaluate((file) => {
+      const { appApi } = globalThis as unknown as { appApi: AppApi };
+      return appApi.media.readSubtitles(file, 7);
+    }, pathToOutput);
+    expect(result).toEqual({
+      ok: true,
+      cues: [
+        { start: 250, end: 5800, text: '<i>Run!</i>' },
+        { start: 500, end: 2000, text: 'Where are we?' },
+        { start: 2000, end: 2500, text: 'Inserted cue' },
+      ],
+    });
+  } finally {
+    await app.close();
+  }
+});
+
 test('adds streams through the picker and drop, then runs the subtitle add', async () => {
   const app = await electron.launch({
     args: launchArgs(await createUserDataDir()),

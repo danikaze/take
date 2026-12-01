@@ -1,4 +1,5 @@
 import type { FC, ReactNode } from 'react';
+import { memo } from 'react';
 
 import { parseSubtitleMarkup } from '@shared/utils/subtitle-markup';
 import type { SubtitleTextRun } from '@shared/utils/subtitle-markup';
@@ -62,11 +63,11 @@ function renderRun(
  * <SubtitleText text="Run <i>now</i>!" />
  * ```
  */
-export const SubtitleText: FC<SubtitleTextProps> = ({
+export const SubtitleText: FC<SubtitleTextProps> = memo(function SubtitleText({
   text,
   className,
   useCueFont = false,
-}) => {
+}) {
   return (
     <span className={className}>
       {parseSubtitleMarkup(text).map((run, index) =>
@@ -74,4 +75,4 @@ export const SubtitleText: FC<SubtitleTextProps> = ({
       )}
     </span>
   );
-};
+});

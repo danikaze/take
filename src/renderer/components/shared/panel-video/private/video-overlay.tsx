@@ -68,14 +68,16 @@ export const VideoOverlay: FC<VideoOverlayProps> = ({
         ALIGNMENT_CLASSES[alignment]
       )}
     >
-      {stack.map(({ cue, index }) => (
-        <SubtitleText
-          key={index}
-          text={cue.text}
-          useCueFont
-          className="rounded bg-ink/80 px-2 py-0.5 text-sm whitespace-pre-line text-panel"
-        />
-      ))}
+      {stack
+        .toSorted((a, b) => a.cue.start - b.cue.start)
+        .map(({ cue, index }) => (
+          <SubtitleText
+            key={index}
+            text={cue.text}
+            useCueFont
+            className="rounded bg-ink/80 px-2 py-0.5 text-sm whitespace-pre-line text-panel"
+          />
+        ))}
     </span>
   ));
 };

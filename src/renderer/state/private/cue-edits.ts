@@ -1,3 +1,7 @@
+import {
+  preserveCueKey,
+  preserveCueTimingSource,
+} from '@renderer/shared/cue-identity';
 import type { SubtitleCue } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 
@@ -18,10 +22,12 @@ export type CueTimeShift = {
  * The unapplied modifications to one subtitle stream's cues, kept as a
  * sparse overlay over the pristine cues so the original is never overwritten
  * and the diff IS the state (nothing to compute). The edit space today:
- * the global offset, per-cue text overrides, and per-cue time shifts (the
- * details editor); the subtitle-sync action extends it later.
+ * the global offset, per-cue text and time overrides, and a replacement
+ * cue list for insertions and removals.
  */
 export type CueEdits = {
+  /** Cue list after an insertion or removal, before subsequent overrides. */
+  cueList?: readonly SubtitleCue[];
   /** Global time shift applied to every cue of the stream. */
   offset: Milliseconds;
   /** Replacement text per cue index (indexes into the pristine cue list). */
@@ -37,6 +43,16 @@ export const EMPTY_CUE_EDITS: CueEdits = {
   timeShifts: new Map(),
 };
 
+const projectedCues = new WeakMap<SubtitleCue, SubtitleCue>();
+const lastProjection = new WeakMap<
+  readonly SubtitleCue[],
+  readonly SubtitleCue[]
+>();
+const projectedLists = new WeakMap<
+  readonly SubtitleCue[],
+  WeakMap<CueEdits, readonly SubtitleCue[]>
+>();
+
 /**
  * Whether an overlay changes nothing — used to drop empty entries so
  * "has unsaved edits" is a simple presence check.
@@ -46,6 +62,7 @@ export const EMPTY_CUE_EDITS: CueEdits = {
  */
 export function isEmptyCueEdits(edits: CueEdits): boolean {
   return (
+    edits.cueList === undefined &&
     edits.offset === 0 &&
     edits.textOverrides.size === 0 &&
     edits.timeShifts.size === 0
@@ -66,14 +83,42 @@ export function applyCueEdits(
   edits: CueEdits | undefined
 ): readonly SubtitleCue[] {
   if (edits === undefined || isEmptyCueEdits(edits)) return cues;
-  return cues.map((cue, index) => {
+  const base = edits.cueList ?? cues;
+  if (!edits.offset && !edits.textOverrides.size && !edits.timeShifts.size)
+    return base;
+  let projections = projectedLists.get(base);
+  if (!projections) {
+    projections = new WeakMap();
+    projectedLists.set(base, projections);
+  }
+  const previous = projections.get(edits);
+  if (previous) return previous;
+  const result = base.map((cue, index) => {
     const shift = edits.timeShifts.get(index);
-    return {
-      start: Math.max(0, cue.start + edits.offset + (shift?.start ?? 0)),
-      end: Math.max(0, cue.end + edits.offset + (shift?.end ?? 0)),
-      text: edits.textOverrides.get(index) ?? cue.text,
-    };
+    const start = Math.max(0, cue.start + edits.offset + (shift?.start ?? 0));
+    const end = Math.max(0, cue.end + edits.offset + (shift?.end ?? 0));
+    const text = edits.textOverrides.get(index) ?? cue.text;
+    if (cue.start === start && cue.end === end && cue.text === text) return cue;
+    const cached = projectedCues.get(cue);
+    if (cached?.start === start && cached.end === end && cached.text === text)
+      return cached;
+    const edited = { start, end, text };
+    preserveCueKey(cue, edited);
+    projectedCues.set(cue, edited);
+    return edited;
   });
+  const last = lastProjection.get(base) ?? base;
+  if (
+    result.every(
+      ({ start, end }, index) =>
+        start === last[index]?.start && end === last[index]?.end
+    )
+  ) {
+    preserveCueTimingSource(result, last);
+  }
+  lastProjection.set(base, result);
+  projections.set(edits, result);
+  return result;
 }
 
 /**
@@ -92,6 +137,8 @@ export function withTextOverride(
   text: string,
   originalText: string
 ): CueEdits {
+  if ((edits.textOverrides.get(cueIndex) ?? originalText) === text)
+    return edits;
   const textOverrides = new Map(edits.textOverrides);
   if (text === originalText) textOverrides.delete(cueIndex);
   else textOverrides.set(cueIndex, text);
@@ -121,6 +168,12 @@ export function withTimeShift(
     start: start - (original.start + edits.offset),
     end: end - (original.end + edits.offset),
   };
+  const previous = edits.timeShifts.get(cueIndex);
+  if (
+    (previous?.start ?? 0) === shift.start &&
+    (previous?.end ?? 0) === shift.end
+  )
+    return edits;
   const timeShifts = new Map(edits.timeShifts);
   if (shift.start === 0 && shift.end === 0) timeShifts.delete(cueIndex);
   else timeShifts.set(cueIndex, shift);

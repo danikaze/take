@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { FC } from 'react';
 
 import type { MediaQueryErrorKind } from '@shared/api';
@@ -90,34 +91,32 @@ function barPeak(
  * @param props - {@link TimelineWaveformProps}.
  * @returns The rendered waveform.
  */
-export const TimelineWaveform: FC<TimelineWaveformProps> = ({
-  windowStart,
-  windowDuration,
-  waveform,
-}) => {
-  const bars: string[] = [];
-  const barDuration = windowDuration / BARS;
-  for (let bar = 0; bar < BARS; bar++) {
-    const from = windowStart + bar * barDuration;
-    const to = from + barDuration;
-    const up = barPeak(waveform, 0, from, to) * (HALF_HEIGHT - 1);
-    const down =
-      waveform.channels === 2
-        ? barPeak(waveform, 1, from, to) * (HALF_HEIGHT - 1)
-        : up;
-    const top = HALF_HEIGHT - Math.max(0.5, up);
-    const height = Math.max(0.5, up) + Math.max(0.5, down);
-    bars.push(`M${bar + 0.2} ${top.toFixed(2)}h.6v${height.toFixed(2)}h-.6z`);
-  }
+export const TimelineWaveform: FC<TimelineWaveformProps> = memo(
+  function TimelineWaveform({ windowStart, windowDuration, waveform }) {
+    const bars: string[] = [];
+    const barDuration = windowDuration / BARS;
+    for (let bar = 0; bar < BARS; bar++) {
+      const from = windowStart + bar * barDuration;
+      const to = from + barDuration;
+      const up = barPeak(waveform, 0, from, to) * (HALF_HEIGHT - 1);
+      const down =
+        waveform.channels === 2
+          ? barPeak(waveform, 1, from, to) * (HALF_HEIGHT - 1)
+          : up;
+      const top = HALF_HEIGHT - Math.max(0.5, up);
+      const height = Math.max(0.5, up) + Math.max(0.5, down);
+      bars.push(`M${bar + 0.2} ${top.toFixed(2)}h.6v${height.toFixed(2)}h-.6z`);
+    }
 
-  return (
-    <svg
-      aria-hidden
-      viewBox={`0 0 ${BARS} ${HALF_HEIGHT * 2}`}
-      preserveAspectRatio="none"
-      className="h-full w-full"
-    >
-      <path className="fill-wave" d={bars.join('')} />
-    </svg>
-  );
-};
+    return (
+      <svg
+        aria-hidden
+        viewBox={`0 0 ${BARS} ${HALF_HEIGHT * 2}`}
+        preserveAspectRatio="none"
+        className="h-full w-full"
+      >
+        <path className="fill-wave" d={bars.join('')} />
+      </svg>
+    );
+  }
+);

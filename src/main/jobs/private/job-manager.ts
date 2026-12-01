@@ -844,7 +844,16 @@ export function createJobManager(options: JobManagerOptions): JobManager {
                 ACTIVE_JOB_STATUSES.includes(job.status) &&
                 stagingKey(job.type, job.input) === key
             );
-      if (existing) return existing as JobOf<typeof type>;
+      if (existing) {
+        if (type === 'add-stream') {
+          const { editedCues } = spec as JobSpecs['add-stream'];
+          if (editedCues !== undefined) {
+            manager.updateSubtitleCues(existing.id, editedCues);
+            return (findJob(existing.id) ?? existing) as JobOf<typeof type>;
+          }
+        }
+        return existing as JobOf<typeof type>;
+      }
       const defaultPath = defaultOutputPath(type, spec);
       let outputPath = defaultPath;
       if (type === 'extract-stream') {

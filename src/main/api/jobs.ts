@@ -146,7 +146,7 @@ export const jobsHandlers: AppApi['jobs'] = {
 
   async updateSubtitleCues(jobId, cues) {
     assertId(jobId);
-    if (!isSubtitleSnapshot(cues)) {
+    if (!isSubtitleSnapshot(cues, true)) {
       throw new Error('Invalid edited subtitle cues');
     }
     getManager().updateSubtitleCues(jobId, cues);

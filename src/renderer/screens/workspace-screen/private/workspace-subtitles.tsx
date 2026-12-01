@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { FC } from 'react';
 
 import { PanelSubtitle } from '@renderer/components/shared/panel-subtitle';
@@ -13,7 +14,7 @@ import { useUnsupportedSubtitleKind } from '@renderer/state/workspace';
  *
  * @returns The wired Subtitles panel.
  */
-export const WorkspaceSubtitles: FC = () => {
+export const WorkspaceSubtitles: FC = memo(function WorkspaceSubtitles() {
   const editing = useSubtitleEditing();
   const [overlapWarning] = useSetting('warnOverlappingCues');
   const unsupportedKind = useUnsupportedSubtitleKind();
@@ -34,11 +35,14 @@ export const WorkspaceSubtitles: FC = () => {
           : undefined
       }
       selectedIndex={editing.selectedIndex}
+      cueRevealRequest={editing.cueRevealRequest}
       search={editing.search}
       overlapWarning={overlapWarning}
       onSearchChange={editing.setSearch}
       onSelectCue={editing.selectCue}
       onCueChange={editing.changeCue}
+      onAddCueAfter={editing.addCueAfter}
+      onRemoveCue={editing.removeCue}
       onOffset={editing.offsetCues}
       canExport={editing.canExport}
       canSave={editing.canSave}
@@ -46,4 +50,4 @@ export const WorkspaceSubtitles: FC = () => {
       onSaveAsStream={editing.saveAsStream}
     />
   );
-};
+});

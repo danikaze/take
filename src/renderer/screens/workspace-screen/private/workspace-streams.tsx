@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { FC } from 'react';
 
 import { PanelStreams } from '@renderer/components/shared/panel-streams';
@@ -16,7 +17,7 @@ import { useStreamsPanel } from '@renderer/state/workspace';
  *
  * @returns The wired Streams panel.
  */
-export const WorkspaceStreams: FC = () => {
+export const WorkspaceStreams: FC = memo(function WorkspaceStreams() {
   const panel = useStreamsPanel();
   const { navigate } = useNavigation();
   const [preferences] = useSetting('preferredLanguageOrder');
@@ -59,4 +60,4 @@ export const WorkspaceStreams: FC = () => {
       organizeDisabledReason={organizeDisabledReason}
     />
   );
-};
+});

@@ -52,6 +52,8 @@ export type PanelVideoProps = {
    * per animation frame). Omitted or empty = no overlay.
    */
   overlayCues?: readonly SubtitleCue[];
+  /** Independently subscribed subtitle overlay for the Workspace. */
+  subtitleOverlay?: ReactNode;
   /**
    * Why the selected audio track can't be heard as is — a codec the
    * Preview can't decode — shown as a note over the video (see
@@ -128,6 +130,7 @@ export const PanelVideo: FC<PanelVideoProps> = ({
   selectedAudioIndex,
   selectedSubtitleIndex,
   overlayCues,
+  subtitleOverlay,
   audioNote,
   onOpenAudioSettings,
   children,
@@ -222,13 +225,14 @@ export const PanelVideo: FC<PanelVideoProps> = ({
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="relative flex aspect-video min-h-0 flex-1 items-center justify-center bg-ink">
           {children ?? <span className="text-3xl text-ink-soft">▶</span>}
-          {overlayCues && overlayCues.length > 0 && (
-            <VideoOverlay
-              cues={overlayCues}
-              clock={clock}
-              duration={duration}
-            />
-          )}
+          {subtitleOverlay ??
+            (overlayCues && overlayCues.length > 0 && (
+              <VideoOverlay
+                cues={overlayCues}
+                clock={clock}
+                duration={duration}
+              />
+            ))}
           {audioNote && (
             <AudioNote note={audioNote} onOpenSettings={onOpenAudioSettings} />
           )}

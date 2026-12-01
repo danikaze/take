@@ -158,6 +158,13 @@ export type SubtitleCue = {
   text: string;
 };
 
+/** Orders cues by start time while preserving their original indices and ties. */
+export function cueIndicesByStart(cues: readonly SubtitleCue[]): number[] {
+  return cues
+    .map((_, index) => index)
+    .sort((a, b) => cues[a]!.start - cues[b]!.start);
+}
+
 /**
  * What the media probe learned about a file (`media.probe`, roadmap 5.6):
  * the described file and its streams, in container order. Cues are NOT

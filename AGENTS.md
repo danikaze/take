@@ -75,10 +75,22 @@ synchronization (global delay, per-line time and duration edits).
      selectors shorten closed track labels with an ellipsis when space
      is tight. The preview (`panel-video`: track selects, overlay,
      transport), the subtitle editing set (`cue-table` — rows carry full-list
-     indices so filtered views keep numbering — `timeline`, `panel-subtitle`;
+     indices so sorting by start time keeps selection and actions attached
+     to their cues. Filters preserve chronological numbering — `timeline`, `panel-subtitle`;
      the details strip `subtitle-details` edits the selected cue's text AND
      times — start/end via `ui/timecode-input`, duration in seconds moving the end
      (owner-requested deviation: the wireframe derived it); the timeline is
+     synchronized with cue insertions and removals. Hover or keyboard-focus a
+     cue row to reveal Add cue after and Remove cue. A new cue starts at the
+     preceding cue's end and is selected for editing. An empty editable track
+     offers Add cue at the playhead. Save snapshots the edited cue list into
+     the pending addition, including edits originating from embedded tracks.
+     Cue projections retain unchanged objects and keep renderer keys through
+     edits, so memoized cue rows and Timeline blocks remain mounted when a
+     neighbor changes. Text-only edits reuse cue ordering and Timeline placement.
+     The Preview overlay subscribes to cue drafts independently of the player
+     and transport.
+     The timeline is
      wheel/trackpad-pannable — panning only moves the visible window, never
      playback, detaching the window from the playhead follow until the
      header's Center button reattaches it (pan state is component-local; the
@@ -107,7 +119,9 @@ synchronization (global delay, per-line time and duration edits).
      blue Streams selection. Both embedded tracks support moving and resizing
      cues from the Timeline. The Subtitles panel starts on the first track
      and follows the selected Timeline cue to its track without reordering
-     the lanes. Its selected cue row uses the matching track color.
+     the lanes. Its selected cue row uses the matching track color. Selecting
+     a Timeline bar reveals its row in the cue list, scrolling only as needed
+     and clearing the search if it hides that cue.
      Clicking the Timeline background clears the cue selection
      while keeping that track open. A selected cue appears above overlapping
      cues in its lane. Within each track, overlapping cues occupy equal

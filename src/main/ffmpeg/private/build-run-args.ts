@@ -146,7 +146,9 @@ export function buildRunArgs(plan: RunPlan): string[] {
     plan.overwrite ? '-y' : '-n',
     '-i',
     plan.source.path,
-    ...plan.inputs.flatMap((input) => ['-i', input.path]),
+    ...plan.inputs.flatMap((input) =>
+      input.srt === '' ? ['-f', 'srt', '-i', input.path] : ['-i', input.path]
+    ),
     ...outputs,
   ];
 }

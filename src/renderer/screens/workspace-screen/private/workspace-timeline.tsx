@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { memo, useEffect } from 'react';
 import type { FC } from 'react';
 
 import { Timeline } from '@renderer/components/shared/timeline';
@@ -23,7 +23,7 @@ import {
  *
  * @returns The wired Timeline panel.
  */
-export const WorkspaceTimeline: FC = () => {
+export const WorkspaceTimeline: FC = memo(function WorkspaceTimeline() {
   const timeline = useTimeline();
   const { selectedAudioIndex, selectAudio, ensureWaveform, seek } =
     usePlayback();
@@ -68,4 +68,4 @@ export const WorkspaceTimeline: FC = () => {
       onZoomBy={timeline.zoomBy}
     />
   );
-};
+});
