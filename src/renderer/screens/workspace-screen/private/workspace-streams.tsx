@@ -21,6 +21,7 @@ export const WorkspaceStreams: FC = memo(function WorkspaceStreams() {
   const panel = useStreamsPanel();
   const { navigate } = useNavigation();
   const [preferences] = useSetting('preferredLanguageOrder');
+  const [streamSizeMode] = useSetting('streamSizeMode');
   const organizeDisabledReason =
     preferences.length === 0
       ? 'Add a language in Settings → Streams → Preferred language order to enable Organize.'
@@ -32,6 +33,8 @@ export const WorkspaceStreams: FC = memo(function WorkspaceStreams() {
     <PanelStreams
       items={panel.items}
       file={panel.file}
+      getStreamSize={panel.getStreamSize}
+      streamSizeMode={streamSizeMode}
       onSaveStreamMetadata={panel.editStreamMetadata}
       loading={panel.probe.status === 'loading'}
       probeError={

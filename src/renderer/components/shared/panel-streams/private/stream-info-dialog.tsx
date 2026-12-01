@@ -1,4 +1,4 @@
-import { useState, type FC } from 'react';
+import { isValidElement, useState, type FC } from 'react';
 
 import {
   LanguagePicker,
@@ -19,9 +19,11 @@ import { Input } from '@renderer/components/ui/input';
 import type { StreamMetadataEdit } from '@shared/jobs';
 import { subtitleCodecKind, type StreamDescriptor } from '@shared/media';
 import { STREAM_LANGUAGE_TAGS } from '@shared/media/stream-languages';
+import type { Bytes } from '@shared/types';
 import {
   formatBitrate,
   formatCodec,
+  formatFileSize,
   formatFrameRate,
   formatResolution,
   formatSampleRate,
@@ -131,27 +133,49 @@ function seconds(value: unknown): string | undefined {
     : undefined;
 }
 
-const DetailRows: FC<{ rows: readonly Detail[] }> = ({ rows }) => (
-  <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-1 text-xs">
-    {rows.map(([label, value]) =>
-      (typeof value === 'string' && value !== '' && value !== 'N/A') ||
-      typeof value === 'number' ? (
-        <div key={label} className="contents">
-          <dt className="wrap-anywhere text-ink-soft">{label}</dt>
-          <dd className="wrap-anywhere">{value}</dd>
-        </div>
-      ) : null
-    )}
-  </dl>
-);
+const DetailRows: FC<{ rows: readonly Detail[] }> = ({ rows }) => {
+  const details = rows.map(([label, value]) => {
+    const hasText =
+      typeof value === 'string' && value !== '' && value !== 'N/A';
+    if (!hasText && typeof value !== 'number' && !isValidElement(value)) {
+      return null;
+    }
+    return (
+      <div key={label} className="contents">
+        <dt className="wrap-anywhere text-ink-soft">{label}</dt>
+        <dd className="wrap-anywhere">{value}</dd>
+      </div>
+    );
+  });
+  return (
+    <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-1 text-xs">
+      {details}
+    </dl>
+  );
+};
 
 /** Displays the app's stream details alongside the original probe output. */
 export const StreamInfoDialog: FC<{
   stream: StreamDescriptor;
+  size?: Bytes;
+  showSize: boolean;
+  loadingSize?: boolean;
+  onMeasureSize?: () => void;
+  stagedAddition?: boolean;
   totalBitrate?: number;
   onSave?: (edit: Omit<StreamMetadataEdit, 'target'>) => Promise<void>;
   onClose: () => void;
-}> = ({ stream, totalBitrate, onSave, onClose }) => {
+}> = ({
+  stream,
+  size,
+  showSize,
+  loadingSize,
+  onMeasureSize,
+  stagedAddition,
+  totalBitrate,
+  onSave,
+  onClose,
+}) => {
   const { label, Icon } = STREAM_TYPES[stream.type];
   const [language, setLanguage] = useState(stream.language ?? '');
   const [description, setDescription] = useState(stream.title ?? '');
@@ -198,6 +222,66 @@ export const StreamInfoDialog: FC<{
   const streamBitrate = formatBitrate(
     bitrate ?? (reportedBitrate > 0 ? reportedBitrate : undefined)
   );
+  const formattedSize = formatFileSize(size, 'GB');
+  let sizeDetail = formattedSize || 'Unavailable';
+  if (loadingSize) {
+    sizeDetail = formattedSize
+      ? `${formattedSize} counted so far`
+      : 'Calculating…';
+  }
+
+  const sizeValue =
+    !formattedSize && !loadingSize && onMeasureSize ? (
+      <button
+        type="button"
+        className="cursor-pointer rounded-sm text-accent underline underline-offset-2 outline-offset-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+        onClick={onMeasureSize}
+      >
+        Calculate size
+      </button>
+    ) : (
+      sizeDetail
+    );
+  const sizeLabel = stagedAddition ? 'Source file size' : 'Size';
+  const streamDuration = duration(probe);
+  const timingDetails: readonly Detail[] =
+    stream.type === 'video'
+      ? [
+          ['Length', streamDuration ?? 'Unavailable'],
+          ['Data rate', streamBitrate || 'Unavailable'],
+          ['Total bitrate', formatBitrate(totalBitrate) || 'Unavailable'],
+        ]
+      : [
+          ['Duration', streamDuration],
+          ['Bit rate', streamBitrate],
+        ];
+  const details: readonly Detail[] = [
+    ['Codec', formatCodec(stream.codec)],
+    ['Codec full name', probe?.codec_long_name],
+    [sizeLabel, showSize ? sizeValue : undefined],
+    ['Profile', probe?.profile],
+    ['Title', hasTagFields ? undefined : stream.title],
+    ['Language', hasTagFields ? undefined : stream.language],
+    ['Flags', dispositions],
+    ['Start time', seconds(probe?.start_time)],
+    ...timingDetails,
+  ];
+  const languageLabel = languageOption
+    ? `${languageOption.name} (${language})`
+    : language || 'None';
+  const languageFlag = languageOption ? (
+    <PreferredLanguageFlag code={languageOption.code} />
+  ) : (
+    <LanguageFlag code={language} />
+  );
+  function selectLanguage(code: string): void {
+    const tag =
+      code === multipleLanguages.code
+        ? code
+        : (STREAM_LANGUAGE_TAGS[code] ?? '');
+    setLanguage(tag);
+    setPickingLanguage(false);
+  }
 
   return (
     <Dialog
@@ -214,30 +298,7 @@ export const StreamInfoDialog: FC<{
       }}
     >
       <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-2 select-text">
-        <DetailRows
-          rows={[
-            ['Codec', formatCodec(stream.codec)],
-            ['Codec full name', probe?.codec_long_name],
-            ['Profile', probe?.profile],
-            ['Title', hasTagFields ? undefined : stream.title],
-            ['Language', hasTagFields ? undefined : stream.language],
-            ['Flags', dispositions],
-            ['Start time', seconds(probe?.start_time)],
-            ...(stream.type === 'video'
-              ? ([
-                  ['Length', duration(probe) ?? 'Unavailable'],
-                  ['Data rate', streamBitrate || 'Unavailable'],
-                  [
-                    'Total bitrate',
-                    formatBitrate(totalBitrate) || 'Unavailable',
-                  ],
-                ] as const)
-              : ([
-                  ['Duration', duration(probe)],
-                  ['Bit rate', streamBitrate],
-                ] as const)),
-          ]}
-        />
+        <DetailRows rows={details} />
         {hasTagFields && (
           <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-x-4 gap-y-2 text-xs">
             <span className="text-ink-soft">Language tag</span>
@@ -248,17 +309,8 @@ export const StreamInfoDialog: FC<{
               ariaLabel={`Language tag: ${languageOption?.name ?? (language || 'None')}`}
               onClick={() => setPickingLanguage(true)}
             >
-              {!isMultiple &&
-                (languageOption ? (
-                  <PreferredLanguageFlag code={languageOption.code} />
-                ) : (
-                  <LanguageFlag code={language} />
-                ))}
-              <span className="truncate">
-                {languageOption
-                  ? `${languageOption.name} (${language})`
-                  : language || 'None'}
-              </span>
+              {!isMultiple && languageFlag}
+              <span className="truncate">{languageLabel}</span>
             </Button>
             <label className="contents">
               <span className="text-ink-soft">Description (name)</span>
@@ -306,14 +358,7 @@ export const StreamInfoDialog: FC<{
           allowClear
           allowMultiple
           onClose={() => setPickingLanguage(false)}
-          onSelect={(code) => {
-            setLanguage(
-              code === multipleLanguages.code
-                ? code
-                : (STREAM_LANGUAGE_TAGS[code] ?? '')
-            );
-            setPickingLanguage(false);
-          }}
+          onSelect={selectLanguage}
         />
       )}
     </Dialog>

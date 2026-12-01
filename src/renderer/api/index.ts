@@ -62,5 +62,6 @@ export {
   readStagedSubtitles,
   readMediaWaveform,
   readStagedWaveform,
+  readMediaStreamSize,
 } from './private/media';
 export { getAllSettings, setSetting } from './private/settings';

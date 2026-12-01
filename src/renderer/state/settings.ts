@@ -88,6 +88,7 @@ const settingAtoms = {
   layout: settingAtom('layout'),
   waveformChannels: settingAtom('waveformChannels'),
   preferredLanguageOrder: settingAtom('preferredLanguageOrder'),
+  streamSizeMode: settingAtom('streamSizeMode'),
   organizeNameStreams: settingAtom('organizeNameStreams'),
   organizeRemoveUnmatchedAudio: settingAtom('organizeRemoveUnmatchedAudio'),
   organizeRemoveUnmatchedSubtitles: settingAtom(

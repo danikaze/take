@@ -54,6 +54,14 @@ export const STREAM_NAMING_MODES = [
 ] as const;
 export type StreamNamingMode = (typeof STREAM_NAMING_MODES)[number];
 
+export const STREAM_SIZE_MODES = [
+  'never',
+  'on-click',
+  'on-open',
+  'always',
+] as const;
+export type StreamSizeMode = (typeof STREAM_SIZE_MODES)[number];
+
 export const STREAM_TITLE_MATCH_MAX_LENGTH = 256;
 
 export function isStreamTitleMatch(value: unknown): value is string {
@@ -184,6 +192,8 @@ export type AppSettings = {
   waveformChannels: WaveformChannelMode;
   /** Preferred language codes in priority order for the Streams organizer. */
   preferredLanguageOrder: string[];
+  /** When to measure and display stream sizes. */
+  streamSizeMode: StreamSizeMode;
   /** How Organize edits titles based on each track's language. */
   organizeNameStreams: StreamNamingMode;
   /** Stage unmatched audio streams for removal when organizing. */
@@ -237,6 +247,7 @@ export const SETTING_DEFAULTS: AppSettings = {
   timelineLayout: 'split',
   waveformChannels: 'stereo',
   preferredLanguageOrder: [],
+  streamSizeMode: 'on-click',
   organizeNameStreams: 'unchanged',
   organizeRemoveUnmatchedAudio: false,
   organizeRemoveUnmatchedSubtitles: false,
@@ -414,6 +425,7 @@ const SETTING_VALIDATORS: {
         typeof code === 'string' && hasPreferredLanguageFlag(code)
     ) &&
     new Set(value).size === value.length,
+  streamSizeMode: isOneOf(STREAM_SIZE_MODES),
   organizeNameStreams: isOneOf(STREAM_NAMING_MODES),
   organizeRemoveUnmatchedAudio: isBoolean,
   organizeRemoveUnmatchedSubtitles: isBoolean,

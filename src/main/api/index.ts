@@ -11,6 +11,7 @@ import { logsHandlers } from './logs';
 import {
   mediaHandlers,
   registerAudioProxies,
+  registerStreamSizes,
   registerMediaProtocol,
 } from './media';
 import { settingsHandlers } from './settings';
@@ -70,6 +71,7 @@ export function registerAppApi(): void {
   }
   registerMediaProtocol();
   registerAudioProxies();
+  registerStreamSizes();
   getBinaryResolver();
   registerJobsQuitDrain();
 }

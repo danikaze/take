@@ -20,13 +20,20 @@ import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { TooltipIcon } from '@renderer/components/ui/tooltip-icon';
 import { useSetting } from '@renderer/state/settings';
 import { isStreamTitleMatch, STREAM_TITLE_MATCH_MAX_LENGTH } from '@shared/api';
-import type { StreamNamingMode } from '@shared/api';
+import type { StreamNamingMode, StreamSizeMode } from '@shared/api';
 import { ISO_639_1_LANGUAGE_NAMES } from '@shared/media/stream-languages';
 
 import { rowMatches } from './settings-section';
 import type { SettingsSectionProps } from './settings-section';
 
 const PREFERRED_LANGUAGES_ROW = 'Preferred language order';
+const STREAM_SIZE_LABEL = 'Show stream size';
+const STREAM_SIZE_OPTIONS: SelectOption<StreamSizeMode>[] = [
+  { value: 'never', label: 'Never' },
+  { value: 'on-click', label: 'On click' },
+  { value: 'on-open', label: 'On dialog open' },
+  { value: 'always', label: 'Always' },
+];
 const NAME_STREAMS_LABEL = 'Name streams';
 const STREAM_NAMING_OPTIONS: SelectOption<StreamNamingMode>[] = [
   { value: 'add-missing', label: 'Add name when missing' },
@@ -273,6 +280,7 @@ const RemoveStreamTitles: FC = () => {
 };
 
 const SettingsStreams: FC<SettingsSectionProps> = ({ query }) => {
+  const [streamSizeMode, setStreamSizeMode] = useSetting('streamSizeMode');
   const [nameStreams, setNameStreams] = useSetting('organizeNameStreams');
   const [removeAudio, setRemoveAudio] = useSetting(
     'organizeRemoveUnmatchedAudio'
@@ -283,6 +291,27 @@ const SettingsStreams: FC<SettingsSectionProps> = ({ query }) => {
 
   return (
     <SettingsGroup title="Streams">
+      {rowMatches(query, STREAMS_SECTION, STREAM_SIZE_LABEL) && (
+        <SettingsRow
+          label={
+            <>
+              {STREAM_SIZE_LABEL}{' '}
+              <TooltipIcon align="start">
+                Measuring stream sizes reads the whole media file. Always starts
+                measuring as soon as a file opens.
+              </TooltipIcon>
+            </>
+          }
+        >
+          <Select
+            aria-label={STREAM_SIZE_LABEL}
+            options={STREAM_SIZE_OPTIONS}
+            value={streamSizeMode}
+            onChange={setStreamSizeMode}
+            size="sm"
+          />
+        </SettingsRow>
+      )}
       {rowMatches(query, STREAMS_SECTION, PREFERRED_LANGUAGES_ROW) && (
         <PreferredLanguageOrder />
       )}
@@ -345,6 +374,7 @@ export const STREAMS_SECTION = {
   id: 'streams',
   label: 'Streams',
   rows: [
+    STREAM_SIZE_LABEL,
     PREFERRED_LANGUAGES_ROW,
     NAME_STREAMS_ROW,
     PURGE_STREAMS_ROW,

@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { isFfmpegReady } from '@shared/api';
 import type { AppApi, FfmpegStatus } from '@shared/api';
 
-import { dropAsset } from './drop';
+import { assetPath, dropAsset } from './drop';
 import { createUserDataDir, launchArgs } from './launch';
 
 /** The empty state's drop zone (see `video-playback.spec.ts`). */
@@ -36,6 +36,64 @@ function readFfmpegStatus(window: Page): Promise<FfmpegStatus> {
     return appApi.ffmpeg.getStatus();
   });
 }
+
+test('applies the stream size setting when opening dialogs and files', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 1280, height: 800 });
+    test.skip(
+      !isFfmpegReady(await readFfmpegStatus(window)),
+      'no ffmpeg/ffprobe install detected on this machine'
+    );
+
+    const nav = window.getByRole('navigation', { name: 'Screens' });
+    const setting = window.getByRole('button', { name: 'Show stream size' });
+    const setMode = async (label: string) => {
+      await nav.getByRole('button', { name: 'Settings' }).click();
+      await window.getByRole('searchbox').fill('Show stream size');
+      await setting.click();
+      await window.getByRole('option', { name: label, exact: true }).click();
+      await nav.getByRole('button', { name: 'Workspace' }).click();
+    };
+    const subtitle = streamRow(window, 3);
+    const info = window.getByRole('dialog', { name: 'Subtitle stream #3' });
+    const openInfo = async () => {
+      await subtitle.hover();
+      await subtitle.getByRole('button', { name: 'Stream info' }).click();
+      await expect(
+        info.getByText('Language tag', { exact: true })
+      ).toBeVisible();
+    };
+
+    await setMode('Never');
+    await dropAsset(dropZone(window), 'sample-multitrack.mkv');
+    await openInfo();
+    await expect(info.getByText('Size', { exact: true })).toHaveCount(0);
+    await window.keyboard.press('Escape');
+
+    await setMode('On dialog open');
+    await openInfo();
+    await expect(info.getByText('48 B', { exact: true })).toBeVisible();
+    await window.keyboard.press('Escape');
+    await window.getByRole('button', { name: 'Close file' }).click();
+
+    await setMode('Always');
+    await dropAsset(dropZone(window), 'sample-h264.mp4');
+    await expect
+      .poll(() =>
+        window.evaluate((path) => {
+          const { appApi } = globalThis as unknown as { appApi: AppApi };
+          return appApi.media.readStreamSize(path, 0, false);
+        }, assetPath('sample-h264.mp4'))
+      )
+      .toBeGreaterThan(0);
+  } finally {
+    await app.close();
+  }
+});
 
 /**
  * The media probe (roadmap 5.6): a dropped file's real streams, listed by
@@ -84,6 +142,27 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(panel.getByText('default', { exact: true })).toHaveCount(3);
   await expect(panel.getByText('cover.png')).toBeVisible();
   await expect(panel.getByText('read-only', { exact: true })).toBeVisible();
+
+  await streamRow(window, 3).hover();
+  await streamRow(window, 3)
+    .getByRole('button', { name: 'Stream info' })
+    .click();
+  const info = window.getByRole('dialog', { name: 'Subtitle stream #3' });
+  await expect(info.getByText('48 B', { exact: true })).toHaveCount(0);
+  await info.getByRole('button', { name: 'Calculate size' }).click();
+  await expect(info.getByText('48 B', { exact: true })).toBeVisible();
+  await window.keyboard.press('Escape');
+  await expect(info).toBeHidden();
+
+  const coverRow = streamRow(window, 6);
+  await coverRow.hover();
+  await coverRow.getByRole('button', { name: 'Stream info' }).click();
+  const coverInfo = window.getByRole('dialog', {
+    name: 'Attachment stream #6',
+  });
+  await expect(coverInfo.getByText('103 B', { exact: true })).toBeVisible();
+  await window.keyboard.press('Escape');
+  await expect(coverInfo).toBeHidden();
 
   const filter = (name: string) =>
     panel.getByRole('button', { name: `Filter streams: ${name}` });

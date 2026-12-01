@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 
 import { StreamListItem } from '@renderer/components/shared/stream-list-item';
@@ -21,7 +21,7 @@ import { Select } from '@renderer/components/ui/select';
 import type { SelectOption } from '@renderer/components/ui/select';
 import { Spinner } from '@renderer/components/ui/spinner';
 import { Tooltip } from '@renderer/components/ui/tooltip';
-import type { MediaQueryErrorKind } from '@shared/api';
+import type { MediaQueryErrorKind, StreamSizeMode } from '@shared/api';
 import type { StreamMetadataEdit } from '@shared/jobs';
 import { canReorderStreamRow, moveStreamRows } from '@shared/media';
 import type {
@@ -58,6 +58,14 @@ export type PanelStreamsProps = {
   /** The streams of the loaded file, with their staged states. */
   items: readonly PanelStreamsItem[];
   file?: FileDescriptor;
+  streamSizeMode?: StreamSizeMode;
+  getStreamSize?: (
+    path: string,
+    index: number,
+    startScan: boolean,
+    signal: AbortSignal,
+    onProgress: (size: FileDescriptor['size']) => void
+  ) => Promise<FileDescriptor['size']>;
   onSaveStreamMetadata?: (
     index: number,
     edit: Omit<StreamMetadataEdit, 'target'>
@@ -188,6 +196,8 @@ const PROBE_FAILURE_COPY: Record<MediaQueryErrorKind, string> = {
 export const PanelStreams: FC<PanelStreamsProps> = ({
   items,
   file,
+  streamSizeMode = 'on-click',
+  getStreamSize,
   onSaveStreamMetadata,
   loading,
   probeError,
@@ -215,7 +225,52 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
   );
 
   const [drag, setDrag] = useState<{ from: number; to: number }>();
-  const [inspectedItem, setInspectedItem] = useState<PanelStreamsItem>();
+  const [inspection, setInspection] = useState<{
+    item: PanelStreamsItem;
+    path?: string;
+    size?: FileDescriptor['size'];
+    sizeRequested: boolean;
+    loadingSize: boolean;
+  }>();
+  const inspectionRequest = useRef<AbortController | undefined>(undefined);
+  const path = file?.path;
+  useEffect(
+    () => () => inspectionRequest.current?.abort(),
+    [path, streamSizeMode]
+  );
+  const inspectedItem =
+    inspection?.path === path ? inspection?.item : undefined;
+
+  async function inspect(
+    item: PanelStreamsItem,
+    startScan: boolean
+  ): Promise<void> {
+    inspectionRequest.current?.abort();
+    const request = new AbortController();
+    inspectionRequest.current = request;
+    const canReadSize = !!(path && getStreamSize && streamSizeMode !== 'never');
+    setInspection({
+      item,
+      path,
+      sizeRequested: startScan,
+      loadingSize: startScan && canReadSize,
+    });
+    if (!canReadSize) return;
+    const updateSize = (size: FileDescriptor['size'], loadingSize: boolean) => {
+      if (request.signal.aborted) return;
+      setInspection((previous) =>
+        previous?.item === item ? { ...previous, size, loadingSize } : previous
+      );
+    };
+    const size = await getStreamSize(
+      path,
+      item.stream.index,
+      startScan,
+      request.signal,
+      (bytes) => updateSize(bytes, startScan || bytes !== undefined)
+    ).catch(() => undefined);
+    updateSize(size, false);
+  }
   const preview = drag
     ? moveStreamRows(visible, selectedIndices, drag.from, drag.to)
     : visible;
@@ -374,7 +429,11 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
               const row: StreamListItemProps = {
                 stream,
                 staged,
-                onInfo: () => setInspectedItem(item),
+                onInfo: () =>
+                  void inspect(
+                    item,
+                    streamSizeMode === 'on-open' || streamSizeMode === 'always'
+                  ),
                 selected: selectedIndices.includes(stream.index),
                 secondaryTrack: stream.index === secondarySubtitleIndex,
                 onSelect: (event) =>
@@ -426,6 +485,18 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
       {inspectedItem && (
         <StreamInfoDialog
           stream={inspectedItem.stream}
+          size={inspection?.size}
+          showSize={streamSizeMode !== 'never'}
+          loadingSize={inspection?.loadingSize}
+          onMeasureSize={
+            streamSizeMode === 'on-click' &&
+            path &&
+            getStreamSize &&
+            !inspection?.sizeRequested
+              ? () => void inspect(inspectedItem, true)
+              : undefined
+          }
+          stagedAddition={inspectedItem.staged === 'added'}
           totalBitrate={file?.bitrate}
           onSave={
             onSaveStreamMetadata &&
@@ -434,7 +505,10 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
               ? (edit) => onSaveStreamMetadata(inspectedItem.stream.index, edit)
               : undefined
           }
-          onClose={() => setInspectedItem(undefined)}
+          onClose={() => {
+            inspectionRequest.current?.abort();
+            setInspection(undefined);
+          }}
         />
       )}
     </Card>

@@ -24,6 +24,8 @@ it.each([
   ['GB-ENG', 'GB-ENG'],
   ['UK', 'GB'],
   ['uk', 'UA'],
+  ['ru', 'RU'],
+  ['rus', 'RU'],
   ['eng', undefined],
   ['por', undefined],
   ['mul', undefined],

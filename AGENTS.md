@@ -49,7 +49,17 @@ synchronization (global delay, per-line time and duration edits).
      that opens a dialog without changing selection. The header shows the stream
      type icon. Video shows stream length, stream data rate, and container total
      bitrate when available. Audio and subtitle rows show the full codec name
-     when reported and can stage edits to their language tag and description
+     when reported. Settings → Streams → Show stream size controls whether
+     Info hides sizes (Never), offers Calculate size (On click, the default),
+     measures on dialog open, or starts measuring as soon as a file opens
+     (Always). A single ffprobe scan measures all
+     embedded streams. The dialog shows running packet byte totals while the
+     scan reads interleaved tracks, excluding shared container overhead.
+     Attached files use their payload size. Completed totals are cached for
+     the app session and reused while file identity, size, and timestamps
+     match. Staged files show their
+     source file size when available. Audio and subtitle rows
+     can stage edits to their language tag and description
      through the same structural job as reordering. The language selector reuses
      Settings' flag and search picker and writes three-letter tags. It lists
      Multiple languages (`mul`) first for stream metadata edits. Manual
@@ -63,7 +73,8 @@ synchronization (global delay, per-line time and duration edits).
      available to their rows. The Streams row shows a rectangular
      `country-flag-icons` flag with a light outline when the language tag resolves
      to a country. `LanguageFlag` uses a single flag for explicit locale
-     regions or configured bare-language defaults. Bare Arabic, English,
+     regions or configured bare-language defaults, including Russian (`ru` or
+     `rus` → `RU`). Bare Arabic, English,
      Spanish, Portuguese, French, German, Dutch, and Chinese use diagonal
      pairs (SA/EG, US/GB, ES/MX, PT/BR, FR/CA, DE/AT, NL/BE, and CN/TW).
      Other ambiguous
@@ -2953,6 +2964,9 @@ the list.
   formats); new actions must not require reworking the app shell.
 
 ## Conventions
+
+- Keep ternary expressions out of JSX. Assign conditional values or elements
+  to named constants before rendering and reference those constants in JSX.
 
 - **[CODING_STANDARDS.md](./CODING_STANDARDS.md)** holds directives more granular than
   fit here (e.g. `type` vs `interface`) and grows over time — check it too when editing

@@ -6,9 +6,13 @@ import type { Bytes } from '@shared/types';
  * whole numbers from 10 up.
  *
  * @param size - The size to format, or `undefined` when absent.
+ * @param maxUnit - The largest unit to display.
  * @returns The formatted size, or `''` when `size` is `undefined`.
  */
-export function formatFileSize(size: Bytes | undefined): string {
+export function formatFileSize(
+  size: Bytes | undefined,
+  maxUnit: 'GB' | 'TB' = 'TB'
+): string {
   if (size === undefined) return '';
 
   let value = size;
@@ -19,6 +23,7 @@ export function formatFileSize(size: Bytes | undefined): string {
     }
     value /= 1024;
     unitLabel = unit;
+    if (unit === maxUnit) break;
   }
   const rounded =
     value >= 10 || Number.isInteger(value)

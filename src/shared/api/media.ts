@@ -16,7 +16,7 @@ import type {
   Waveform,
   WaveformChannels,
 } from '@shared/media';
-import type { Milliseconds } from '@shared/types';
+import type { Bytes, Milliseconds } from '@shared/types';
 
 /**
  * Why a media file could not be opened (see {@link MediaOpenError}). Main
@@ -230,6 +230,13 @@ export type MediaApiNamespace = {
     streamIndex: number,
     channels: WaveformChannels
   ): Promise<MediaWaveformResult>;
+
+  /** Reads one stream's size. Pass false to reuse existing work only. */
+  readStreamSize(
+    path: string,
+    streamIndex: number,
+    startScan?: boolean
+  ): Promise<Bytes | undefined>;
   /** Reads the waveform of the external audio file of an active add-stream job. */
   readStagedWaveform(
     jobId: string,
@@ -271,6 +278,7 @@ export const MEDIA_METHOD_NAMES = [
   'probe',
   'readSubtitles',
   'readStagedSubtitles',
+  'readStreamSize',
   'readWaveform',
   'readStagedWaveform',
   'prepareAudioProxy',
@@ -284,6 +292,11 @@ export type MediaApiEvents = {
    * twice a second while ffmpeg runs.
    */
   'media.audioProxyProgress': AudioProxyProgress;
+  /** Current byte totals while the open file's size scan is in progress. */
+  'media.streamSizeProgress': {
+    path: string;
+    sizes: Readonly<Partial<Record<number, Bytes>>>;
+  };
 };
 
 /**
@@ -292,6 +305,7 @@ export type MediaApiEvents = {
  */
 export const MEDIA_EVENT_NAMES = [
   'media.audioProxyProgress',
+  'media.streamSizeProgress',
 ] as const satisfies readonly (keyof MediaApiEvents)[];
 
 /**

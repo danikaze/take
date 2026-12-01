@@ -24,6 +24,7 @@ export const LANGUAGE_COUNTRIES = new Map([
   ['no', 'NO'],
   ['pl', 'PL'],
   ['ro', 'RO'],
+  ['ru', 'RU'],
   ['sk', 'SK'],
   ['sl', 'SI'],
   ['sv', 'SE'],

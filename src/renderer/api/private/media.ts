@@ -24,6 +24,11 @@ export const showMediaFolder: AppApi['media']['showFolder'] = () =>
   bridge().media.showFolder();
 export const probeMediaFile: AppApi['media']['probe'] = (path) =>
   bridge().media.probe(path);
+export const readMediaStreamSize: AppApi['media']['readStreamSize'] = (
+  path,
+  streamIndex,
+  startScan
+) => bridge().media.readStreamSize(path, streamIndex, startScan);
 export const readMediaSubtitles: AppApi['media']['readSubtitles'] = (
   path,
   streamIndex

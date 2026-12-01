@@ -40,6 +40,7 @@ export {
 } from './private/parse-probe';
 export { parseSrt } from './private/parse-srt';
 export { PROBE_MEDIA_TIMEOUT, probeMedia } from './private/probe-media';
+export { readStreamSizes } from './private/read-stream-size';
 export type {
   ProbeMediaOptions,
   ProbeMediaResult,

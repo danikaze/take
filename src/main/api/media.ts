@@ -12,11 +12,13 @@ import type { AudioProxies } from '@main/audio-proxies';
 import {
   isFfmpegError,
   probeMedia,
+  readStreamSizes,
   readSubtitleStream,
   readWaveform,
 } from '@main/ffmpeg';
 import type { QueryError } from '@main/ffmpeg';
 import { log } from '@main/logs';
+import { createStreamSizeReader } from '@main/media-stream-sizes';
 import { onSettingChange, readSetting, writeSetting } from '@main/settings';
 import type { BinaryName } from '@shared/api';
 import {
@@ -65,6 +67,47 @@ let closeGeneration = 0;
  * renderer never needs a "cancel" call of its own.
  */
 let openQueries: AbortController | undefined;
+let streamSizeQueries: AbortController | undefined;
+
+const readOpenStreamSizes = createStreamSizeReader(
+  async (path, signal, onProgress) => {
+    const ffprobe = await resolvedBinary('ffprobe');
+    if (!ffprobe || signal.aborted) return undefined;
+    try {
+      return await readStreamSizes(ffprobe, path, signal, onProgress);
+    } catch (error) {
+      if (!isFfmpegError(error)) throw error;
+      if (error.kind !== 'cancelled') {
+        log.warn(`Could not read stream sizes of ${path}: ${error.message}`);
+      }
+      return undefined;
+    }
+  },
+  (path, sizes) => emitApiEvent('media.streamSizeProgress', { path, sizes })
+);
+
+function startAutomaticStreamSizes(): void {
+  if (
+    !openPath ||
+    !streamSizeQueries ||
+    readSetting('streamSizeMode') !== 'always'
+  )
+    return;
+  void readOpenStreamSizes(openPath, streamSizeQueries.signal).catch(
+    (error: unknown) => log.warn('Could not measure stream sizes:', error)
+  );
+}
+
+/** Applies stream-size policy changes to the open file. */
+export function registerStreamSizes(): void {
+  onSettingChange('streamSizeMode', (mode) => {
+    if (mode === 'never' && streamSizeQueries) {
+      streamSizeQueries.abort();
+      streamSizeQueries = new AbortController();
+    }
+    if (mode === 'always') startAutomaticStreamSizes();
+  });
+}
 
 /**
  * How old another launch's leftover proxy folder must be before the startup
@@ -125,7 +168,9 @@ async function closeProxyStreams(): Promise<void> {
  */
 function forgetOpenFile(): void {
   openQueries?.abort();
+  streamSizeQueries?.abort();
   openQueries = undefined;
+  streamSizeQueries = undefined;
   openPath = undefined;
   // Both at once: `clear` forgets the proxies synchronously (a reopen must
   // not find them), and deleting a file still open works — it goes when
@@ -215,6 +260,8 @@ function acceptOpenFile(file: FileDescriptor): void {
   forgetOpenFile();
   openPath = file.path;
   openQueries = new AbortController();
+  streamSizeQueries = new AbortController();
+  startAutomaticStreamSizes();
   rememberOpenPath(file.path);
   log.info(`Opened ${file.path}`);
   try {
@@ -342,6 +389,25 @@ export const mediaHandlers: AppApi['media'] = {
       }
       throw error;
     }
+  },
+
+  async readStreamSize(path, streamIndex, startScan = true) {
+    assertMediaPath(path);
+    assertStreamIndex(streamIndex);
+    if (
+      path !== openPath ||
+      !streamSizeQueries ||
+      readSetting('streamSizeMode') === 'never'
+    ) {
+      return undefined;
+    }
+    return (
+      await readOpenStreamSizes(
+        path,
+        streamSizeQueries.signal,
+        startScan === true
+      )
+    )?.[streamIndex];
   },
 
   async readSubtitles(path, streamIndex) {
