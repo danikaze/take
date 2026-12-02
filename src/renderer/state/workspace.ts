@@ -177,6 +177,7 @@ export type WaveformState =
   | {
       /** Discriminant. */
       status: 'loading';
+      channels: WaveformChannels;
     }
   | {
       /** Discriminant. */
@@ -200,6 +201,7 @@ export type WaveformState =
  * reason.
  */
 export type AudioProxyState =
+  | { status: 'checking-cache' }
   | {
       /** Discriminant: queued behind the file's other reads. */
       status: 'queued';
@@ -1320,12 +1322,15 @@ export async function restoreWorkspaceOnStartup(): Promise<void> {
  */
 let mediaReads: Promise<void> = Promise.resolve();
 
-/** Appends a read to {@link mediaReads}. */
+function runMediaRead(task: () => Promise<void>): Promise<void> {
+  return task().catch((error: unknown) => {
+    log.error('A media read failed unexpectedly:', error);
+  });
+}
+
+/** Appends a full media read to {@link mediaReads}. */
 function enqueueMediaRead(task: () => Promise<void>): void {
-  const run = (): Promise<void> =>
-    task().catch((error: unknown) => {
-      log.error('A media read failed unexpectedly:', error);
-    });
+  const run = (): Promise<void> => runMediaRead(task);
   mediaReads = mediaReads.then(run, run);
 }
 
@@ -1349,9 +1354,9 @@ function setWaveformState(key: AudioTrackKey, state: WaveformState): void {
 
 /**
  * Makes sure the SELECTED audio track's waveform is read, with the channel
- * count the `waveformChannels` setting asks for — queued behind the reads
- * in flight ({@link mediaReads}), skipped when it is already cached with
- * that channel count or being read, and for the demo (its waveforms are
+ * count the `waveformChannels` setting asks for. A disk cache hit bypasses
+ * {@link mediaReads}. Decoding on a miss waits for its turn. Skip a
+ * matching waveform that's ready or being read, and skip demo tracks (their waveforms are
  * fixtures). Called after the probe, on every track selection, and when the
  * setting changes (`WorkspaceTimeline`). A track switch while a read runs
  * lets that read finish into the cache — main's cancellation is per file,
@@ -1360,43 +1365,55 @@ function setWaveformState(key: AudioTrackKey, state: WaveformState): void {
  */
 export function ensureWaveform(): void {
   const generation = loadGeneration;
+  const media = store.get(loadedMediaAtom);
+  const index = store.get(selectedAudioIndexAtom);
+  const staged = store.get(selectedStagedAudioAtom);
+  const key = store.get(selectedAudioKeyAtom);
+  if (
+    !media ||
+    media.probe.status !== 'ready' ||
+    index === undefined ||
+    key === undefined ||
+    (!staged && store.get(isDemoVideoAtom))
+  ) {
+    return;
+  }
+  const stream =
+    staged?.stream ?? media.streams.find((entry) => entry.index === index);
+  if (!stream || stream.type !== 'audio') return;
+  const channels = wantedWaveformChannels(stream);
+  const cached = media.waveforms.get(key);
+  if (
+    (cached?.status === 'loading' && cached.channels === channels) ||
+    (cached?.status === 'ready' && cached.waveform.channels === channels)
+  ) {
+    return;
+  }
+  const pending: WaveformState = { status: 'loading', channels };
+  setWaveformState(key, pending);
+  const isCurrent = (): boolean =>
+    generation === loadGeneration &&
+    store.get(loadedMediaAtom)?.waveforms.get(key) === pending;
+  const read = (cacheOnly: boolean) =>
+    staged
+      ? readStagedWaveform(staged.jobId, channels, cacheOnly)
+      : readMediaWaveform(media.file.path, index, channels, cacheOnly);
+  const checkCache = runMediaRead(async () => {
+    const result = await read(true);
+    if (isCurrent() && result.ok) {
+      setWaveformState(key, { status: 'ready', waveform: result.waveform });
+    }
+  });
   enqueueMediaRead(async () => {
-    if (generation !== loadGeneration) return;
-    const media = store.get(loadedMediaAtom);
-    const index = store.get(selectedAudioIndexAtom);
-    const staged = store.get(selectedStagedAudioAtom);
-    const key = store.get(selectedAudioKeyAtom);
-    if (
-      !media ||
-      media.probe.status !== 'ready' ||
-      index === undefined ||
-      key === undefined ||
-      (!staged && store.get(isDemoVideoAtom))
-    ) {
-      return;
-    }
-    const stream =
-      staged?.stream ?? media.streams.find((entry) => entry.index === index);
-    if (!stream || stream.type !== 'audio') return;
-    const channels = wantedWaveformChannels(stream);
-    const cached = media.waveforms.get(key);
-    if (
-      cached?.status === 'loading' ||
-      (cached?.status === 'ready' && cached.waveform.channels === channels)
-    ) {
-      return;
-    }
-    setWaveformState(key, { status: 'loading' });
-    const result = staged
-      ? await readStagedWaveform(staged.jobId, channels)
-      : await readMediaWaveform(media.file.path, index, channels);
-    if (generation !== loadGeneration) return;
-    if (!result.ok) {
-      if (result.error.kind === 'cancelled') return;
+    await checkCache;
+    if (!isCurrent()) return;
+    const result = await read(false);
+    if (!isCurrent()) return;
+    if (result.ok) {
+      setWaveformState(key, { status: 'ready', waveform: result.waveform });
+    } else if (result.error.kind !== 'cancelled') {
       setWaveformState(key, { status: 'failed', error: result.error });
-      return;
     }
-    setWaveformState(key, { status: 'ready', waveform: result.waveform });
   });
 }
 
@@ -1423,9 +1440,9 @@ function setAudioProxyState(
  * Makes sure the SELECTED audio track can be heard in the Preview: when
  * Chromium can't decode its codec (`isPreviewPlayableAudio`) and the
  * `convertPreviewAudio` setting is on, main converts it into an audio
- * proxy (`media.prepareAudioProxy`) — queued behind the reads in flight
- * ({@link mediaReads}), since it reads the whole file too. Skipped when the
- * track is already queued, converting or ready (a failed one is retried),
+ * proxy (`media.prepareAudioProxy`) or restores it from disk. Only conversion
+ * waits behind other full reads ({@link mediaReads}). Skip a track already
+ * checking the cache, queued, converting or ready (a failed one is retried),
  * and for the demo. Called after the probe, on every track selection, and
  * when the setting changes (`WorkspacePreview`). A track deselected — or
  * the setting turned off — while queued is dropped from the queue; one
@@ -1457,16 +1474,21 @@ export function ensureAudioProxy(): void {
     return;
   const current = media.audioProxies.get(key);
   if (current && current.status !== 'failed') return;
-  setAudioProxyState(key, { status: 'queued' });
+  setAudioProxyState(key, { status: 'checking-cache' });
   const generation = loadGeneration;
   const path = staged?.path ?? media.file.path;
   const inputIndex = staged ? 0 : index;
-  enqueueMediaRead(async () => {
+  const prepare = (cacheOnly: boolean) =>
+    staged
+      ? prepareStagedAudioProxy(staged.jobId, cacheOnly)
+      : prepareMediaAudioProxy(path, index, cacheOnly);
+  const isSelected = (): boolean =>
+    store.get(selectedAudioKeyAtom) === key &&
+    readSetting('convertPreviewAudio');
+
+  const convert = async (): Promise<void> => {
     if (generation !== loadGeneration) return;
-    if (
-      store.get(selectedAudioKeyAtom) !== key ||
-      !readSetting('convertPreviewAudio')
-    ) {
+    if (!isSelected()) {
       setAudioProxyState(key, undefined);
       return;
     }
@@ -1485,9 +1507,7 @@ export function ensureAudioProxy(): void {
       });
     });
     try {
-      const result = staged
-        ? await prepareStagedAudioProxy(staged.jobId)
-        : await prepareMediaAudioProxy(path, index);
+      const result = await prepare(false);
       if (generation !== loadGeneration) return;
       if (!result.ok) {
         setAudioProxyState(
@@ -1504,6 +1524,27 @@ export function ensureAudioProxy(): void {
       if (generation === loadGeneration) {
         store.set(audioProxyProgressAtom, undefined);
       }
+    }
+  };
+
+  const checkCache = runMediaRead(async () => {
+    const result = await prepare(true);
+    if (generation !== loadGeneration) return;
+    if (result.ok) {
+      setAudioProxyState(key, { status: 'ready', url: result.url });
+    } else if (isSelected()) {
+      setAudioProxyState(key, { status: 'queued' });
+    } else {
+      setAudioProxyState(key, undefined);
+    }
+  });
+  enqueueMediaRead(async () => {
+    await checkCache;
+    if (
+      generation === loadGeneration &&
+      store.get(loadedMediaAtom)?.audioProxies.get(key)?.status === 'queued'
+    ) {
+      await convert();
     }
   });
 }

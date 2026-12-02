@@ -1,14 +1,30 @@
-import { stat } from 'node:fs/promises';
-
 import type { Bytes } from '@shared/types';
+
+import { mediaFileKey } from './media-cache';
+import type { createMediaCache } from './media-cache';
 
 type StreamSizes = Readonly<Partial<Record<number, Bytes>>>;
 
-/** File identity and change times, including replacements at the same path. */
-async function fileVersion(path: string): Promise<string | undefined> {
-  const info = await stat(path, { bigint: true }).catch(() => undefined);
-  if (!info?.isFile()) return undefined;
-  return `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
+function parseSizes(contents: string | undefined): StreamSizes | undefined {
+  if (contents === undefined) return undefined;
+  try {
+    const value: unknown = JSON.parse(contents);
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+      return undefined;
+    if (
+      Object.entries(value).every(
+        ([key, bytes]: [string, unknown]) =>
+          /^(0|[1-9][0-9]*)$/u.test(key) &&
+          typeof bytes === 'number' &&
+          Number.isSafeInteger(bytes) &&
+          bytes >= 0
+      )
+    )
+      return value as StreamSizes;
+  } catch {
+    // An unreadable entry can be rebuilt from the source.
+  }
+  return undefined;
 }
 
 /** Shares a scan among requests and reuses completed totals for unchanged files. */
@@ -18,9 +34,9 @@ export function createStreamSizeReader(
     signal: AbortSignal,
     onProgress: (sizes: StreamSizes) => void
   ) => Promise<StreamSizes | undefined>,
-  onProgress: (path: string, sizes: StreamSizes) => void
+  onProgress: (path: string, sizes: StreamSizes) => void,
+  cache: Pick<ReturnType<typeof createMediaCache>, 'read' | 'write'>
 ) {
-  const cache = new Map<string, { version: string; sizes: StreamSizes }>();
   let active:
     | {
         path: string;
@@ -37,12 +53,16 @@ export function createStreamSizeReader(
     openSignal: AbortSignal,
     startScan = true
   ): Promise<StreamSizes | undefined> {
-    const version = await fileVersion(path);
+    const version = await mediaFileKey(path);
+    if (openSignal.aborted || version === undefined) return undefined;
+    const cached = parseSizes(await cache.read(version));
     if (openSignal.aborted) return undefined;
-
-    const cached = cache.get(path);
-    if (cached && cached.version === version) return cached.sizes;
-    cache.delete(path);
+    if (cached) {
+      const currentVersion = await mediaFileKey(path);
+      return !openSignal.aborted && currentVersion === version
+        ? cached
+        : undefined;
+    }
     if (
       active?.path === path &&
       active.version === version &&
@@ -53,7 +73,7 @@ export function createStreamSizeReader(
     }
 
     active?.cancel.abort();
-    if (!startScan || version === undefined) return undefined;
+    if (!startScan) return undefined;
     const cancel = new AbortController();
     const signal = AbortSignal.any([openSignal, cancel.signal]);
     const result = Promise.resolve()
@@ -66,9 +86,10 @@ export function createStreamSizeReader(
       )
       .then(async (sizes) => {
         if (!sizes || signal.aborted) return undefined;
-        const currentVersion = await fileVersion(path);
+        const currentVersion = await mediaFileKey(path);
         if (signal.aborted || currentVersion !== version) return undefined;
-        cache.set(path, { version, sizes });
+        await cache.write(version, JSON.stringify(sizes));
+        if (signal.aborted) return undefined;
         return sizes;
       })
       .finally(() => {

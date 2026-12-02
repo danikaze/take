@@ -223,12 +223,14 @@ export type MediaApiNamespace = {
    * renderer picks `channels` from the `waveformChannels` setting and the
    * track's channel count. Same lifetime rules as the other queries; a
    * non-absolute path, a non-integer index or a channel count other than
-   * 1 or 2 throws.
+   * 1 or 2 throws. With `cacheOnly`, a miss returns `cancelled` without
+   * starting FFmpeg.
    */
   readWaveform(
     path: string,
     streamIndex: number,
-    channels: WaveformChannels
+    channels: WaveformChannels,
+    cacheOnly?: boolean
   ): Promise<MediaWaveformResult>;
 
   /** Reads one stream's size. Pass false to reuse existing work only. */
@@ -237,10 +239,11 @@ export type MediaApiNamespace = {
     streamIndex: number,
     startScan?: boolean
   ): Promise<Bytes | undefined>;
-  /** Reads the waveform of the external audio file of an active add-stream job. */
+  /** Reads the waveform of an active add-stream job, with the same cache-only behavior. */
   readStagedWaveform(
     jobId: string,
-    channels: WaveformChannels
+    channels: WaveformChannels,
+    cacheOnly?: boolean
   ): Promise<MediaWaveformResult>;
   /**
    * Converts one audio stream of the OPEN file into an AUDIO PROXY the
@@ -255,13 +258,18 @@ export type MediaApiNamespace = {
    * proxies. Answers `cancelled` while the `convertPreviewAudio` setting is
    * off — and when it is turned off mid-conversion. Same lifetime rules as
    * the other queries; a non-absolute path or a non-integer index throws.
+   * With `cacheOnly`, a miss returns `cancelled` without starting FFmpeg.
    */
   prepareAudioProxy(
     path: string,
-    streamIndex: number
+    streamIndex: number,
+    cacheOnly?: boolean
   ): Promise<MediaAudioProxyResult>;
-  /** Creates a playable proxy for the external audio file of an active add-stream job. */
-  prepareStagedAudioProxy(jobId: string): Promise<MediaAudioProxyResult>;
+  /** Prepares a proxy for an active add-stream job, with the same cache-only behavior. */
+  prepareStagedAudioProxy(
+    jobId: string,
+    cacheOnly?: boolean
+  ): Promise<MediaAudioProxyResult>;
 };
 
 /**

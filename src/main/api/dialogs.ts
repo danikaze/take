@@ -1,7 +1,10 @@
+import { mkdir } from 'node:fs/promises';
+
 import { BrowserWindow, dialog } from 'electron';
 import type { OpenDialogOptions } from 'electron';
 
 import { log } from '@main/logs';
+import { formatCacheFolder, resolveCacheFolder } from '@main/settings';
 import type { AppApi } from '@shared/api';
 import {
   AUDIO_FILE_EXTENSIONS,
@@ -44,6 +47,18 @@ export async function pickFile(
  * `AppApi['dialogs']` keeps it in sync with the contract.
  */
 export const dialogsHandlers: AppApi['dialogs'] = {
+  async chooseCacheFolder() {
+    const defaultPath = resolveCacheFolder();
+    await mkdir(defaultPath, { recursive: true }).catch((error: unknown) => {
+      log.warn('Could not prepare the cache folder for the picker:', error);
+    });
+    const picked = await pickFile({
+      title: 'Choose cache folder',
+      defaultPath,
+      properties: ['openDirectory'],
+    });
+    return picked === undefined ? undefined : formatCacheFolder(picked);
+  },
   openMedia() {
     return pickFile({
       title: 'Open media',

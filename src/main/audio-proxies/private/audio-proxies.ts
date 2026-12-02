@@ -2,9 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, rm, rmdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { FfmpegError, transcodeAudioProxy } from '@main/ffmpeg';
+import {
+  AUDIO_PROXY_FORMATS,
+  FfmpegError,
+  transcodeAudioProxy,
+} from '@main/ffmpeg';
 import type { QueryError } from '@main/ffmpeg';
 import { log } from '@main/logs';
+import { mediaFileKey } from '@main/media-cache';
+import type { createMediaCache } from '@main/media-cache';
 import type { AudioProxyProgress } from '@shared/api';
 import type { Bytes, Milliseconds } from '@shared/types';
 
@@ -45,13 +51,13 @@ export type AudioProxies = {
    * ({@link cancel}, {@link clear}) rejects with the runner's `cancelled`
    * {@link FfmpegError}, like every query of layer A.
    *
-   * @param ffmpeg - The resolved ffmpeg path.
+   * @param ffmpeg - The resolved ffmpeg path, or undefined for cache-only reads.
    * @param path - Absolute path of the media file.
    * @param streamIndex - The audio stream's container index.
    * @returns The proxy, or the classified failure.
    */
   prepare(
-    ffmpeg: string,
+    ffmpeg: string | undefined,
     path: string,
     streamIndex: number
   ): Promise<PrepareAudioProxyResult>;
@@ -99,6 +105,10 @@ export type AudioProxiesOptions = {
    * its own subfolder, created on the first conversion.
    */
   root: string;
+  cache?: Pick<
+    ReturnType<typeof createMediaCache>,
+    'restoreAudio' | 'storeAudio'
+  >;
   /** Called as each conversion advances — the adapter pushes it to the window. */
   onProgress?: (progress: AudioProxyProgress) => void;
   /** The conversion; layer A's `transcodeAudioProxy` by default (tests inject a fake). */
@@ -151,6 +161,7 @@ type Conversion = {
  */
 export function createAudioProxies({
   root,
+  cache,
   onProgress,
   transcode = transcodeAudioProxy,
   newId = randomUUID,
@@ -176,20 +187,62 @@ export function createAudioProxies({
     });
   };
 
+  const cacheFilename = (index: number, extension: string): string =>
+    `audio-proxy-v1-${index}.${extension}`;
+
   /** Runs one conversion and records its proxy — unless it was cancelled meanwhile. */
   const convert = async (
     key: string,
     conversion: AbortController,
-    ffmpeg: string,
+    ffmpeg: string | undefined,
     path: string,
     streamIndex: number
   ): Promise<PrepareAudioProxyResult> => {
     const id = newId();
     const startedAt = now();
+    const version = cache && (await mediaFileKey(path));
+    await mkdir(folder, { recursive: true });
+    if (cache && version) {
+      for (const format of AUDIO_PROXY_FORMATS) {
+        const restored = join(folder, `${id}.${format.extension}`);
+        if (
+          !(await cache.restoreAudio(
+            version,
+            cacheFilename(streamIndex, format.extension),
+            restored
+          ))
+        ) {
+          if (conversion.signal.aborted) break;
+          continue;
+        }
+        const size = (await stat(restored)).size;
+        if (
+          (await mediaFileKey(path)) === version &&
+          !conversion.signal.aborted
+        ) {
+          const proxy = {
+            id,
+            path: restored,
+            mimeType: format.mimeType,
+            size,
+            elapsed: 0,
+          };
+          ready.set(key, proxy);
+          byId.set(id, proxy);
+          return { ok: true, value: proxy };
+        }
+        await remove(restored);
+        break;
+      }
+    }
+    if (conversion.signal.aborted)
+      throw new FfmpegError('cancelled', 'The audio proxy was cancelled');
+    if (ffmpeg === undefined) {
+      throw new FfmpegError('cancelled', 'No cached audio proxy');
+    }
     log.debug(
       `Converting audio stream #${streamIndex} of ${path} into a preview proxy`
     );
-    await mkdir(folder, { recursive: true });
     const result = await transcode(
       { ffmpeg },
       path,
@@ -213,6 +266,23 @@ export function createAudioProxies({
       size: (await stat(result.value.path)).size,
       elapsed: now() - startedAt,
     };
+    if (
+      cache &&
+      version &&
+      !conversion.signal.aborted &&
+      (await mediaFileKey(path)) === version
+    ) {
+      await cache.storeAudio(
+        version,
+        cacheFilename(streamIndex, result.value.format.extension),
+        proxy.path,
+        proxy.size
+      );
+    }
+    if (conversion.signal.aborted) {
+      await remove(proxy.path);
+      throw new FfmpegError('cancelled', 'The audio proxy was cancelled');
+    }
     ready.set(key, proxy);
     byId.set(id, proxy);
     log.info(

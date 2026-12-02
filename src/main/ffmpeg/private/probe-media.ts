@@ -15,6 +15,8 @@ export type ProbeMediaResult =
       ok: true;
       /** The file and its streams. */
       value: MediaInfo;
+      /** Original stream and container listing, reusable without running ffprobe. */
+      json: string;
     }
   | {
       /** Discriminant. */
@@ -88,9 +90,10 @@ export async function probeMedia(
     return { ok: false, error: classifyQueryFailure(error) };
   }
 
+  const json = stdout.join('\n');
   let output: unknown;
   try {
-    output = JSON.parse(stdout.join('\n'));
+    output = JSON.parse(json);
   } catch {
     output = undefined;
   }
@@ -105,5 +108,5 @@ export async function probeMedia(
       },
     };
   }
-  return { ok: true, value };
+  return { ok: true, value, json };
 }

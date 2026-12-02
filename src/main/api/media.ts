@@ -11,15 +11,27 @@ import { createAudioProxies } from '@main/audio-proxies';
 import type { AudioProxies } from '@main/audio-proxies';
 import {
   isFfmpegError,
+  parseProbeOutput,
   probeMedia,
   readStreamSizes,
   readSubtitleStream,
   readWaveform,
+  WAVEFORM_PEAKS_PER_SECOND,
 } from '@main/ffmpeg';
 import type { QueryError } from '@main/ffmpeg';
 import { log } from '@main/logs';
+import {
+  cacheAgeToMilliseconds,
+  createMediaCache,
+  mediaFileKey,
+} from '@main/media-cache';
 import { createStreamSizeReader } from '@main/media-stream-sizes';
-import { onSettingChange, readSetting, writeSetting } from '@main/settings';
+import {
+  onSettingChange,
+  readSetting,
+  resolveCacheFolder,
+  writeSetting,
+} from '@main/settings';
 import type { BinaryName } from '@shared/api';
 import {
   audioProxyUrl,
@@ -69,6 +81,16 @@ let closeGeneration = 0;
 let openQueries: AbortController | undefined;
 let streamSizeQueries: AbortController | undefined;
 
+const mediaCache = createMediaCache(
+  () => ({
+    folder: join(resolveCacheFolder(), 'take-media'),
+    maxBytes: readSetting('cacheMaxSizeMb') * 1_000_000,
+    maxAgeMs: cacheAgeToMilliseconds(readSetting('cacheMaxAgeDays')),
+    maxFiles: readSetting('cacheMaxFiles'),
+  }),
+  'stream-sizes-v1.json'
+);
+
 const readOpenStreamSizes = createStreamSizeReader(
   async (path, signal, onProgress) => {
     const ffprobe = await resolvedBinary('ffprobe');
@@ -83,7 +105,8 @@ const readOpenStreamSizes = createStreamSizeReader(
       return undefined;
     }
   },
-  (path, sizes) => emitApiEvent('media.streamSizeProgress', { path, sizes })
+  (path, sizes) => emitApiEvent('media.streamSizeProgress', { path, sizes }),
+  mediaCache
 );
 
 function startAutomaticStreamSizes(): void {
@@ -100,6 +123,17 @@ function startAutomaticStreamSizes(): void {
 
 /** Applies stream-size policy changes to the open file. */
 export function registerStreamSizes(): void {
+  void mediaCache.prune();
+  for (const key of [
+    'cacheFolder',
+    'cacheMaxSizeMb',
+    'cacheMaxAgeDays',
+    'cacheMaxFiles',
+  ] as const) {
+    onSettingChange(key, () => {
+      void mediaCache.prune();
+    });
+  }
   onSettingChange('streamSizeMode', (mode) => {
     if (mode === 'never' && streamSizeQueries) {
       streamSizeQueries.abort();
@@ -122,13 +156,14 @@ let audioProxies: AudioProxies | undefined;
 /**
  * The open file's audio proxies (`src/main/audio-proxies`), written under
  * the app's folder in the OS temp folder (`<temp>/take-media-tool/audio-proxies`
- * — `TEMP_FOLDER_NAME`), never `userData`, which roams on Windows — and
- * pushed to the window as they convert. Created on first use, once the app
+ * — `TEMP_FOLDER_NAME`). Completed conversions can also be reused from the
+ * persistent media cache. Created on first use, once the app
  * is ready.
  */
 function getAudioProxies(): AudioProxies {
   audioProxies ??= createAudioProxies({
     root: join(app.getPath('temp'), TEMP_FOLDER_NAME, 'audio-proxies'),
+    cache: mediaCache,
     onProgress: (progress) => {
       emitApiEvent('media.audioProxyProgress', progress);
     },
@@ -369,12 +404,33 @@ export const mediaHandlers: AppApi['media'] = {
     assertMediaPath(path);
     const query = openQuery(path);
     if (!query) return cancelledQuery(path);
+    const version = await mediaFileKey(path);
+    if (query.signal.aborted) return cancelledQuery(path);
+    if (version) {
+      const cached = parseProbeOutput(
+        await mediaCache.readMediaInfo(version),
+        path
+      );
+      if (cached && (await mediaFileKey(path)) === version) {
+        if (query.signal.aborted) return cancelledQuery(path);
+        return { ok: true, info: cached };
+      }
+    }
+    if (query.signal.aborted) return cancelledQuery(path);
     const ffprobe = await resolvedBinary('ffprobe');
     if (ffprobe === undefined) return binaryUnavailable('ffprobe');
     const startedAt = Date.now();
     try {
       const result = await probeMedia({ ffprobe }, path, query);
       if (result.ok) {
+        if (
+          version &&
+          !query.signal.aborted &&
+          (await mediaFileKey(path)) === version
+        ) {
+          await mediaCache.writeMediaInfo(version, result.json);
+        }
+        if (query.signal.aborted) return cancelledQuery(path);
         log.debug(
           `Probed ${path} in ${Date.now() - startedAt} ms: ${result.value.streams.length} stream(s)`
         );
@@ -440,34 +496,46 @@ export const mediaHandlers: AppApi['media'] = {
     return querySubtitles(input.file.path, 0, query?.signal);
   },
 
-  async readWaveform(path, streamIndex, channels) {
+  async readWaveform(path, streamIndex, channels, cacheOnly) {
     assertMediaPath(path);
     assertStreamIndex(streamIndex);
     assertWaveformChannels(channels);
     const query = openQuery(path);
     if (!query) return cancelledQuery(path);
-    return queryWaveform(path, streamIndex, channels, query.signal);
+    return queryWaveform(
+      path,
+      streamIndex,
+      channels,
+      query.signal,
+      cacheOnly === true
+    );
   },
 
-  async readStagedWaveform(jobId, channels) {
+  async readStagedWaveform(jobId, channels, cacheOnly) {
     assertWaveformChannels(channels);
     const input = stagedAudioInput(jobId);
     if (!input) return missingStagedAudio();
-    return queryWaveform(input.path, 0, channels, input.signal);
+    return queryWaveform(
+      input.path,
+      0,
+      channels,
+      input.signal,
+      cacheOnly === true
+    );
   },
 
-  async prepareAudioProxy(path, streamIndex) {
+  async prepareAudioProxy(path, streamIndex, cacheOnly) {
     assertMediaPath(path);
     assertStreamIndex(streamIndex);
     const query = openQuery(path);
     if (!query) return cancelledQuery(path);
-    return prepareProxy(path, streamIndex, query.signal);
+    return prepareProxy(path, streamIndex, query.signal, cacheOnly === true);
   },
 
-  async prepareStagedAudioProxy(jobId) {
+  async prepareStagedAudioProxy(jobId, cacheOnly) {
     const input = stagedAudioInput(jobId);
     if (!input) return missingStagedAudio();
-    return prepareProxy(input.path, 0, input.signal);
+    return prepareProxy(input.path, 0, input.signal, cacheOnly === true);
   },
 };
 
@@ -495,8 +563,26 @@ async function queryWaveform(
   path: string,
   streamIndex: number,
   channels: WaveformChannels,
-  signal?: AbortSignal
+  signal: AbortSignal | undefined,
+  cacheOnly: boolean
 ): Promise<MediaWaveformResult> {
+  const version = await mediaFileKey(path);
+  if (signal?.aborted) return cancelledQuery(path);
+  if (version) {
+    const peaks = await mediaCache.readWaveform(version, streamIndex, channels);
+    if (peaks && (await mediaFileKey(path)) === version) {
+      if (signal?.aborted) return cancelledQuery(path);
+      return {
+        ok: true,
+        waveform: {
+          channels,
+          peaksPerSecond: WAVEFORM_PEAKS_PER_SECOND,
+          peaks,
+        },
+      };
+    }
+  }
+  if (cacheOnly || signal?.aborted) return cancelledQuery(path);
   const ffmpeg = await resolvedBinary('ffmpeg');
   if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
   const startedAt = Date.now();
@@ -506,6 +592,19 @@ async function queryWaveform(
       signal,
     });
     if (result.ok) {
+      if (
+        version &&
+        !signal?.aborted &&
+        (await mediaFileKey(path)) === version
+      ) {
+        await mediaCache.writeWaveform(
+          version,
+          streamIndex,
+          channels,
+          result.value.peaks
+        );
+      }
+      if (signal?.aborted) return cancelledQuery(path);
       log.debug(
         `Read the ${channels}-channel waveform of stream #${streamIndex} of ${path} in ${Date.now() - startedAt} ms`
       );
@@ -526,7 +625,8 @@ async function queryWaveform(
 async function prepareProxy(
   path: string,
   streamIndex: number,
-  signal?: AbortSignal
+  signal: AbortSignal | undefined,
+  cacheOnly: boolean
 ): Promise<MediaAudioProxyResult> {
   if (!readSetting('convertPreviewAudio')) {
     return {
@@ -537,12 +637,13 @@ async function prepareProxy(
       },
     };
   }
-  const ffmpeg = await resolvedBinary('ffmpeg');
-  if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
+  const ffmpeg = cacheOnly ? undefined : await resolvedBinary('ffmpeg');
+  if (!cacheOnly && ffmpeg === undefined) return binaryUnavailable('ffmpeg');
   if (signal?.aborted) return cancelledQuery(path);
   try {
     const result = await getAudioProxies().prepare(ffmpeg, path, streamIndex);
     if (result.ok) return { ok: true, url: audioProxyUrl(result.value.id) };
+    if (cacheOnly) return cancelledQuery(path);
     const error = await classifyQueryFailure(path, result.error);
     logQueryFailure('Converting the preview audio of', path, error);
     return { ok: false, error };

@@ -1,6 +1,10 @@
+import { copyFile, readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { _electron as electron, expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+import { mediaFileKey } from '@main/media-cache';
 import { isFfmpegReady } from '@shared/api';
 import type { AppApi, FfmpegStatus } from '@shared/api';
 
@@ -36,6 +40,69 @@ function readFfmpegStatus(window: Page): Promise<FfmpegStatus> {
     return appApi.ffmpeg.getStatus();
   });
 }
+
+test('reuses cached probe details across launches and a media rename', async () => {
+  const userData = await createUserDataDir({ startupMode: 'welcome' });
+  const original = join(userData, 'original.mkv');
+  const renamed = join(userData, 'renamed.mkv');
+  await copyFile(assetPath('sample-multitrack.mkv'), original);
+  const probe = (window: Page, path: string) =>
+    window.evaluate(async (path) => {
+      const { appApi } = globalThis as unknown as { appApi: AppApi };
+      const opened = await appApi.media.open(path);
+      if (!opened.ok) throw new Error(opened.error.message);
+      return appApi.media.probe(opened.file.path);
+    }, path);
+  const first = await electron.launch({ args: launchArgs(userData) });
+  try {
+    const window = await first.firstWindow();
+    await expect(dropZone(window)).toBeVisible();
+    test.skip(
+      !isFfmpegReady(await readFfmpegStatus(window)),
+      'No ffprobe available'
+    );
+    expect(await probe(window, original)).toMatchObject({ ok: true });
+  } finally {
+    await first.close();
+  }
+
+  const key = (await mediaFileKey(original))!;
+  const cachePath = join(
+    userData,
+    '.cache',
+    'take-media',
+    key,
+    'media-info-v1.json'
+  );
+  const listing = JSON.parse(await readFile(cachePath, 'utf8')) as {
+    streams: { tags?: Record<string, string> }[];
+  };
+  listing.streams[1]!.tags = {
+    ...listing.streams[1]!.tags,
+    title: 'Cached audio title',
+  };
+  await writeFile(cachePath, JSON.stringify(listing));
+  await rename(original, renamed);
+
+  const second = await electron.launch({ args: launchArgs(userData) });
+  try {
+    const window = await second.firstWindow();
+    await expect(dropZone(window)).toBeVisible();
+    const result = await probe(window, renamed);
+    if (!result.ok) throw new Error(result.error.message);
+    expect(result).toMatchObject({
+      ok: true,
+      info: { file: { path: renamed, name: 'renamed.mkv' } },
+    });
+    expect(result.info.streams[1]).toMatchObject({
+      type: 'audio',
+      title: 'Cached audio title',
+      probeDetails: { tags: { title: 'Cached audio title' } },
+    });
+  } finally {
+    await second.close();
+  }
+});
 
 test('applies the stream size setting when opening dialogs and files', async () => {
   const app = await electron.launch({

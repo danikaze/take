@@ -8,7 +8,10 @@
  * value crossing this boundary is validated against the contract's
  * per-key guards: what's read is sanitized, what's written is checked.
  */
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+
+import { app } from 'electron';
 
 import { log } from '@main/logs';
 import {
@@ -16,11 +19,29 @@ import {
   sanitizeSettings,
   SETTING_DEFAULTS,
   SETTING_KEYS,
+  USER_DATA_FOLDER_LABEL,
 } from '@shared/api';
 import type { AppSettings, SettingKey } from '@shared/api';
 import type { Unsubscribe } from '@shared/utils/emitter';
 
 import { getStore } from './private/store';
+
+export function formatCacheFolder(folder: string): string {
+  if (!isAbsolute(folder)) return folder;
+  const suffix = relative(app.getPath('userData'), folder);
+  if (!suffix) return USER_DATA_FOLDER_LABEL;
+  if (isAbsolute(suffix) || suffix === '..' || suffix.startsWith(`..${sep}`)) {
+    return folder;
+  }
+  return `${USER_DATA_FOLDER_LABEL}/${suffix.split(sep).join('/')}`;
+}
+
+export function resolveCacheFolder(): string {
+  const configured = readSetting('cacheFolder');
+  return isAbsolute(configured)
+    ? configured
+    : join(app.getPath('userData'), '.cache');
+}
 
 /**
  * Every setting, sanitized: a missing, mistyped or out-of-bounds value (a

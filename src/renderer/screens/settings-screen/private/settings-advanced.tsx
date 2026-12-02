@@ -4,12 +4,20 @@ import {
   SettingsGroup,
   SettingsRow,
 } from '@renderer/components/shared/settings-group';
+import { Button } from '@renderer/components/ui/button';
+import { ShowInFolderIcon } from '@renderer/components/ui/icons';
 import { Select } from '@renderer/components/ui/select';
 import type { SelectOption } from '@renderer/components/ui/select';
 import { TooltipIcon } from '@renderer/components/ui/tooltip-icon';
-import { useSetting } from '@renderer/state/settings';
+import {
+  chooseCacheFolder,
+  openCacheFolder,
+  useSetting,
+} from '@renderer/state/settings';
+import { USER_DATA_FOLDER_LABEL } from '@shared/api';
 import type { LogThreshold } from '@shared/logs';
 
+import { SettingNumberInput } from './setting-number-input';
 import { rowMatches } from './settings-section';
 import type { SettingsSectionProps } from './settings-section';
 
@@ -27,8 +35,16 @@ const FILE_LOG_LEVEL_ROW = [
   ...FILE_LOG_LEVEL_OPTIONS.map(({ label }) => label),
 ].join(' ');
 
+const CACHE_FOLDER_ROW = 'Cache folder';
+const CACHE_LIMIT_ROWS = [
+  ['Cache max size (MB)', 'cacheMaxSizeMb', undefined],
+  ['Cache max age (days)', 'cacheMaxAgeDays', undefined],
+  ['Cache max files', 'cacheMaxFiles', 1],
+] as const;
+
 const SettingsAdvanced: FC<SettingsSectionProps> = ({ query }) => {
   const [fileLogLevel, setFileLogLevel] = useSetting('fileLogLevel');
+  const [cacheFolder, setCacheFolder] = useSetting('cacheFolder');
 
   return (
     <SettingsGroup title="Advanced">
@@ -52,6 +68,49 @@ const SettingsAdvanced: FC<SettingsSectionProps> = ({ query }) => {
           />
         </SettingsRow>
       )}
+      {rowMatches(query, ADVANCED_SECTION, CACHE_FOLDER_ROW) && (
+        <SettingsRow label={CACHE_FOLDER_ROW}>
+          {!cacheFolder ||
+          cacheFolder === USER_DATA_FOLDER_LABEL ||
+          cacheFolder.startsWith(`${USER_DATA_FOLDER_LABEL}/`) ? (
+            <code className="max-w-72 truncate font-mono" title={cacheFolder}>
+              {cacheFolder || `${USER_DATA_FOLDER_LABEL}/.cache`}
+            </code>
+          ) : (
+            <span className="max-w-72 truncate" title={cacheFolder}>
+              {cacheFolder}
+            </span>
+          )}
+          <Button
+            size="sm"
+            onClick={() => void chooseCacheFolder(setCacheFolder)}
+          >
+            Choose folder…
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            square
+            ariaLabel="Open cache folder"
+            onClick={openCacheFolder}
+          >
+            <ShowInFolderIcon size={13} />
+          </Button>
+          {cacheFolder && (
+            <Button size="sm" onClick={() => setCacheFolder('')}>
+              Use default
+            </Button>
+          )}
+        </SettingsRow>
+      )}
+      {CACHE_LIMIT_ROWS.map(
+        ([label, setting, step]) =>
+          rowMatches(query, ADVANCED_SECTION, label) && (
+            <SettingsRow key={setting} label={label}>
+              <SettingNumberInput setting={setting} min={0} step={step} />
+            </SettingsRow>
+          )
+      )}
     </SettingsGroup>
   );
 };
@@ -59,7 +118,11 @@ const SettingsAdvanced: FC<SettingsSectionProps> = ({ query }) => {
 export const ADVANCED_SECTION = {
   id: 'advanced',
   label: 'Advanced',
-  rows: [FILE_LOG_LEVEL_ROW],
+  rows: [
+    FILE_LOG_LEVEL_ROW,
+    CACHE_FOLDER_ROW,
+    ...CACHE_LIMIT_ROWS.map(([label]) => label),
+  ],
   alsoMatches: ['logs', 'logging', 'verbosity', 'debug'],
   View: SettingsAdvanced,
 } as const;

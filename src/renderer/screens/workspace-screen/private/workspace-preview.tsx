@@ -88,12 +88,13 @@ function audioNoteFor(
 ): PanelVideoAudioNote | undefined {
   const { state, convertedUpTo } = proxy;
   if (state === undefined) {
-    // No entry while on: the conversion is about to be queued.
     return converts
-      ? { status: 'queued', codec }
+      ? undefined
       : { status: 'off', codec, external: proxy.external };
   }
   switch (state.status) {
+    case 'checking-cache':
+      return undefined;
     case 'queued':
       return { status: 'queued', codec };
     case 'converting':

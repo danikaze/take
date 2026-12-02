@@ -17,6 +17,8 @@ export type DialogsApiNamespace = {
   openMedia(): Promise<string | undefined>;
   /** Picks one supported subtitle or audio file to add to the loaded video. */
   chooseInputFile(): Promise<string | undefined>;
+  /** Picks a cache directory. Electron's user-data directory uses its display label. */
+  chooseCacheFolder(): Promise<string | undefined>;
 };
 
 /**
@@ -27,4 +29,5 @@ export type DialogsApiNamespace = {
 export const DIALOGS_METHOD_NAMES = [
   'openMedia',
   'chooseInputFile',
+  'chooseCacheFolder',
 ] as const satisfies readonly (keyof DialogsApiNamespace & string)[];

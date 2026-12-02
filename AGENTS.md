@@ -55,9 +55,19 @@ synchronization (global delay, per-line time and duration edits).
      (Always). A single ffprobe scan measures all
      embedded streams. The dialog shows running packet byte totals while the
      scan reads interleaved tracks, excluding shared container overhead.
-     Attached files use their payload size. Completed totals are cached for
-     the app session and reused while file identity, size, and timestamps
-     match. Staged files show their
+     Attached files use their payload size. Completed totals persist across
+     app sessions in Settings → Advanced → Cache folder (defaults to
+     `userData/.cache`, shown as `<userData>/.cache`). Choosing the user-data
+     folder itself shows `<userData>`, and paths inside it use that prefix.
+     The folder picker opens at the resolved cache location. An icon beside
+     Choose folder opens the default or custom cache folder in the system file manager.
+     The managed `take-media` subfolder stores versioned
+     results, including converted preview audio, under the SHA-256 hex digest of device ID, inode, size, and
+     modification time in nanoseconds. Ordinary same-volume renames reuse
+     the same entry. There is no central index. The cache expires unused
+     results after 7 days by default and evicts least recently used sources
+     to stay within 2048 MB and 10 sources. The limits are configurable and
+     setting any limit to zero disables caching. Staged files show their
      source file size when available. Audio and subtitle rows
      can stage edits to their language tag and description
      through the same structural job as reordering. The language selector reuses
@@ -72,7 +82,11 @@ synchronization (global delay, per-line time and duration edits).
      Manual title edits override Organize's generated titles. Edits are tied to
      the source index or, for pending additions, the add job ID. Probed streams
      retain their original ffprobe stream object
-     for an expandable metadata view. Staged additions use the metadata already
+     for an expandable metadata view. The ffprobe container and stream listing
+     persists as `media-info-v1.json` in the same cache. Reopening unchanged
+     media maps the cached listing against the current path without running ffprobe.
+     The probe cache stores no subtitle cue content or cue counts.
+     Staged additions use the metadata already
      available to their rows. The Streams row shows a rectangular
      `country-flag-icons` flag with a light outline when the language tag resolves
      to a country. `LanguageFlag` uses a single flag for explicit locale
@@ -161,7 +175,11 @@ synchronization (global delay, per-line time and duration edits).
      The timeline's
      waveform strip draws REAL peaks since 5.6's third slice (2026-09-26;
      `--color-wave` token) — the demo's are synthesized fixtures
-     (`MOCK_WAVEFORMS`) — and the Audio select it shares with the preview
+     (`MOCK_WAVEFORMS`). Completed embedded and staged audio waveforms use the
+     shared media cache as `waveform-v1-stream-<index>-<mono|stereo>.bin`.
+     The binary contains raw unsigned byte peaks at 100 buckets per second,
+     with left and right interleaved for stereo. A cache hit skips decoding.
+     The Audio select it shares with the preview
      also switches the track the `<video>` element PLAYS (2026-09-26):
      Chromium's demuxer can switch audio tracks for plain `src` playback,
      but the `HTMLMediaElement.audioTracks` API driving it is an
@@ -1514,8 +1532,9 @@ pipe:1` — ffmpeg converts whatever TEXT codec the track has (`subrip`,
      `waveformChannels` setting (Settings → Subtitles: "Stereo when
      available" | "Mono", default stereo) capped by the track's parsed
      `channels` (new on `AudioStreamDescriptor`; a mono track is never drawn
-     as two identical halves). **Only the SELECTED track is read**, queued
-     behind the subtitle reads in the ONE serial read queue
+     as two identical halves). **Only the SELECTED track is read**. The
+     cache lookup runs immediately. Cache misses queue decoding behind
+     the subtitle reads in the serial read queue
      (`mediaReads`/`enqueueMediaRead`, `state/workspace.ts`) — every read
      walks the whole container, and parallel passes would thrash the disk —
      by `ensureWaveform()`: after the probe, on every track selection, and
@@ -1564,10 +1583,13 @@ pipe:1` — ffmpeg converts whatever TEXT codec the track has (`subrip`,
         while the file stays open, a request for a conversion in flight JOINS
         it, `cancel()` aborts conversions (ready proxies stay), `clear()`
         cancels and deletes everything (the adapter calls it whenever the open
-        file is forgotten), ids are random UUIDs. Files live in
+        file is forgotten), ids are random UUIDs. Playback files live in
         `<OS temp>/take-media-tool/audio-proxies/<launch uuid>/` (`TEMP_FOLDER_NAME`, see
-        Conventions, "Temporary files") — never `userData`,
-        which roams on Windows. **Quit HOLDS for the deletion**
+        Conventions, "Temporary files"). Completed conversions also persist
+        in the media cache as `audio-proxy-v1-<stream index>.<extension>`.
+        The cache shares the configured byte, age, and source limits with
+        stream sizes. On a hit, Take copies the proxy into the launch folder
+        so eviction cannot interrupt playback. **Quit HOLDS for the deletion**
         (`registerAudioProxies`, like the jobs' drain): the first
         `before-quit` hides the windows, closes the protocol streams still
         serving proxies (`proxyStreams` — Chromium keeps a media request
@@ -1601,11 +1623,11 @@ streamIndex)` → `MediaAudioProxyResult` (`{ ok, url }` or the
         cancels the conversion in flight, and `prepareAudioProxy` answers
         `cancelled` while it is off; a proxy already converted keeps playing
         (it costs nothing). **Renderer:** `LoadedMedia.audioProxies`
-        (`AudioProxyState`: `queued` | `converting` | `ready` + url | `failed`)
-        and `ensureAudioProxy()` — the waveform's shape: called after the probe
-        (queued BEFORE the waveform, after the subtitle reads, in the one
-        serial read queue), on every track selection and when the setting
-        changes (`WorkspacePreview`'s effect); a track deselected or the
+        (`AudioProxyState`: `checking-cache` | `queued` | `converting` |
+        `ready` + url | `failed`) and `ensureAudioProxy()` check the cache
+        after the probe, on every track selection and when the setting
+        changes. The conversion overlay appears only after a cache miss
+        queues a conversion in the serial read queue. A track deselected or the
         setting turned off while QUEUED drops out at its turn; one already
         converting finishes into the cache (main's cancellation is per file —
         only the setting cancels it); a failed one retries on the next ensure.

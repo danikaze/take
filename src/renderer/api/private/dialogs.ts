@@ -14,3 +14,6 @@ export const showOpenMediaDialog: AppApi['dialogs']['openMedia'] = () =>
 
 export const showAddStreamDialog: AppApi['dialogs']['chooseInputFile'] = () =>
   bridge().dialogs.chooseInputFile();
+
+export const showCacheFolderDialog: AppApi['dialogs']['chooseCacheFolder'] =
+  () => bridge().dialogs.chooseCacheFolder();

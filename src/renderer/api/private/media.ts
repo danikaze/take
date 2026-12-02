@@ -40,17 +40,21 @@ export const readStagedSubtitles: AppApi['media']['readStagedSubtitles'] = (
 export const readMediaWaveform: AppApi['media']['readWaveform'] = (
   path,
   streamIndex,
-  channels
-) => bridge().media.readWaveform(path, streamIndex, channels);
+  channels,
+  cacheOnly
+) => bridge().media.readWaveform(path, streamIndex, channels, cacheOnly);
 
 export const readStagedWaveform: AppApi['media']['readStagedWaveform'] = (
   jobId,
-  channels
-) => bridge().media.readStagedWaveform(jobId, channels);
+  channels,
+  cacheOnly
+) => bridge().media.readStagedWaveform(jobId, channels, cacheOnly);
 export const prepareMediaAudioProxy: AppApi['media']['prepareAudioProxy'] = (
   path,
-  streamIndex
-) => bridge().media.prepareAudioProxy(path, streamIndex);
+  streamIndex,
+  cacheOnly
+) => bridge().media.prepareAudioProxy(path, streamIndex, cacheOnly);
 
 export const prepareStagedAudioProxy: AppApi['media']['prepareStagedAudioProxy'] =
-  (jobId) => bridge().media.prepareStagedAudioProxy(jobId);
+  (jobId, cacheOnly) =>
+    bridge().media.prepareStagedAudioProxy(jobId, cacheOnly);

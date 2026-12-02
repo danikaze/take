@@ -10,6 +10,7 @@ import type {
   TranscodeAudioProxyOptions,
   TranscodeAudioProxyResult,
 } from '@main/ffmpeg';
+import { createMediaCache, mediaFileKey } from '@main/media-cache';
 import type { AudioProxyProgress } from '@shared/api';
 
 import { createTempDir, tempRoot } from '../helpers/temp-dir';
@@ -112,6 +113,66 @@ async function setUp() {
 }
 
 describe('createAudioProxies', () => {
+  it('restores converted audio across launches and keeps playback available after eviction', async () => {
+    const root = await createTempDir('cached-proxies');
+    const source = path.join(root, 'film.mkv');
+    await writeFile(source, 'media');
+    const config = {
+      folder: path.join(root, 'cache'),
+      maxBytes: 12,
+      maxAgeMs: 60_000,
+      maxFiles: 1,
+    };
+    const createCache = () =>
+      createMediaCache(() => config, 'stream-sizes-v1.json');
+    const { calls, transcode } = createFakeTranscode();
+    const first = createAudioProxies({ root, transcode, cache: createCache() });
+    const pending = first.prepare('/bin/ffmpeg', source, 1);
+    await callsReach(calls, 1);
+    await calls[0]!.succeed();
+    const converted = await pending;
+    expect(converted.ok).toBe(true);
+    await first.dispose();
+    if (converted.ok) expect(await exists(converted.value.path)).toBe(false);
+
+    const cache = createCache();
+    const reopened = createAudioProxies({
+      root,
+      cache,
+      transcode: () => {
+        throw new Error('Expected a cache hit');
+      },
+    });
+    const restored = await reopened.prepare(undefined, source, 1);
+    await expect(reopened.prepare(undefined, source, 2)).rejects.toMatchObject({
+      kind: 'cancelled',
+      message: 'No cached audio proxy',
+    });
+    expect(restored).toMatchObject({
+      ok: true,
+      value: {
+        elapsed: 0,
+        mimeType: 'audio/webm',
+        size: 4,
+      },
+    });
+    const key = (await mediaFileKey(source))!;
+    await cache.write(key, '{"1":4}');
+    await expect(cache.read(key)).resolves.toBe('{"1":4}');
+    config.maxBytes = 8;
+    await cache.prune();
+    await expect(cache.read(key)).resolves.toBeUndefined();
+    await expect(
+      cache.restoreAudio(
+        key,
+        'audio-proxy-v1-1.webm',
+        path.join(root, 'evicted.webm')
+      )
+    ).resolves.toBeUndefined();
+    if (restored.ok) expect(await exists(restored.value.path)).toBe(true);
+    await reopened.dispose();
+  });
+
   it('converts once, then serves the cached proxy by id', async () => {
     const { progress, proxies, calls } = await setUp();
     const first = proxies.prepare('/bin/ffmpeg', '/media/film.mkv', 1);

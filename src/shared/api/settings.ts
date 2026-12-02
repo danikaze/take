@@ -62,6 +62,8 @@ export const STREAM_SIZE_MODES = [
 ] as const;
 export type StreamSizeMode = (typeof STREAM_SIZE_MODES)[number];
 
+export const USER_DATA_FOLDER_LABEL = '<userData>';
+
 export const STREAM_TITLE_MATCH_MAX_LENGTH = 256;
 
 export function isStreamTitleMatch(value: unknown): value is string {
@@ -196,6 +198,10 @@ export type AppSettings = {
   recentStreamLanguages: string[];
   /** When to measure and display stream sizes. */
   streamSizeMode: StreamSizeMode;
+  cacheFolder: string;
+  cacheMaxSizeMb: number;
+  cacheMaxAgeDays: number;
+  cacheMaxFiles: number;
   /** How Organize edits titles based on each track's language. */
   organizeNameStreams: StreamNamingMode;
   /** Stage unmatched audio streams for removal when organizing. */
@@ -251,6 +257,10 @@ export const SETTING_DEFAULTS: AppSettings = {
   preferredLanguageOrder: [],
   recentStreamLanguages: [],
   streamSizeMode: 'on-click',
+  cacheFolder: '',
+  cacheMaxSizeMb: 2048,
+  cacheMaxAgeDays: 7,
+  cacheMaxFiles: 10,
   organizeNameStreams: 'unchanged',
   organizeRemoveUnmatchedAudio: false,
   organizeRemoveUnmatchedSubtitles: false,
@@ -438,6 +448,12 @@ const SETTING_VALIDATORS: {
     ) &&
     new Set(value).size === value.length,
   streamSizeMode: isOneOf(STREAM_SIZE_MODES),
+  cacheFolder: (value): value is string =>
+    typeof value === 'string' && !value.includes('\0'),
+  cacheMaxSizeMb: isNumberAtLeast(0),
+  cacheMaxAgeDays: isNumberAtLeast(0),
+  cacheMaxFiles: (value): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0,
   organizeNameStreams: isOneOf(STREAM_NAMING_MODES),
   organizeRemoveUnmatchedAudio: isBoolean,
   organizeRemoveUnmatchedSubtitles: isBoolean,
@@ -553,6 +569,8 @@ export function sanitizeSettings(stored: unknown): AppSettings {
 
 /** Methods of the `settings` namespace: the persisted settings store. */
 export type SettingsApiNamespace = {
+  /** Opens the resolved cache folder in the system file manager. */
+  showCacheFolder(): Promise<void>;
   /**
    * Every setting, sanitized (see {@link sanitizeSettings}) — the renderer's
    * cache seeds from this once, before its first render.
@@ -576,6 +594,7 @@ export type SettingsApiNamespace = {
  * misspelled or non-existent method name.
  */
 export const SETTINGS_METHOD_NAMES = [
+  'showCacheFolder',
   'getAll',
   'set',
 ] as const satisfies readonly (keyof SettingsApiNamespace & string)[];

@@ -2,11 +2,33 @@ import { atom, getDefaultStore, useAtom } from 'jotai';
 import type { WritableAtom } from 'jotai';
 import { useEffect } from 'react';
 
-import { getAllSettings, setSetting } from '@renderer/api';
+import {
+  getAllSettings,
+  setSetting,
+  showCacheFolder,
+  showCacheFolderDialog,
+} from '@renderer/api';
 import { SETTING_DEFAULTS } from '@shared/api';
 import type { AppSettings, RendererSettingKey } from '@shared/api';
 
 import { log } from './logs';
+
+export function openCacheFolder(): void {
+  void showCacheFolder().catch((error: unknown) => {
+    log.warn('Could not open the cache folder:', error);
+  });
+}
+
+export async function chooseCacheFolder(
+  setFolder: (folder: string) => void
+): Promise<void> {
+  try {
+    const folder = await showCacheFolderDialog();
+    if (folder !== undefined) setFolder(folder);
+  } catch (error) {
+    log.warn('Could not choose a cache folder:', error);
+  }
+}
 
 /**
  * Settings state: a write-through cache of the main-owned settings store
@@ -90,6 +112,10 @@ const settingAtoms = {
   preferredLanguageOrder: settingAtom('preferredLanguageOrder'),
   recentStreamLanguages: settingAtom('recentStreamLanguages'),
   streamSizeMode: settingAtom('streamSizeMode'),
+  cacheFolder: settingAtom('cacheFolder'),
+  cacheMaxSizeMb: settingAtom('cacheMaxSizeMb'),
+  cacheMaxAgeDays: settingAtom('cacheMaxAgeDays'),
+  cacheMaxFiles: settingAtom('cacheMaxFiles'),
   organizeNameStreams: settingAtom('organizeNameStreams'),
   organizeRemoveUnmatchedAudio: settingAtom('organizeRemoveUnmatchedAudio'),
   organizeRemoveUnmatchedSubtitles: settingAtom(

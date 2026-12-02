@@ -20,7 +20,11 @@ export {
   ping,
   setWorkspacePanels,
 } from './private/app';
-export { showAddStreamDialog, showOpenMediaDialog } from './private/dialogs';
+export {
+  showAddStreamDialog,
+  showCacheFolderDialog,
+  showOpenMediaDialog,
+} from './private/dialogs';
 export { onApiEvent } from './private/events';
 export {
   cancelFfmpegInstall,
@@ -64,4 +68,8 @@ export {
   readStagedWaveform,
   readMediaStreamSize,
 } from './private/media';
-export { getAllSettings, setSetting } from './private/settings';
+export {
+  getAllSettings,
+  setSetting,
+  showCacheFolder,
+} from './private/settings';

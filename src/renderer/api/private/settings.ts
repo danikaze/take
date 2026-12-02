@@ -13,3 +13,5 @@ export const getAllSettings: AppApi['settings']['getAll'] = () =>
   bridge().settings.getAll();
 export const setSetting: AppApi['settings']['set'] = (key, value) =>
   bridge().settings.set(key, value);
+export const showCacheFolder: AppApi['settings']['showCacheFolder'] = () =>
+  bridge().settings.showCacheFolder();
