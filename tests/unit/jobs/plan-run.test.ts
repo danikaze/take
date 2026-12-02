@@ -30,6 +30,61 @@ function extract(
 }
 
 describe('planRun', () => {
+  it('updates one subtitle job and keeps its cues attached through removal and reordering', () => {
+    const tracks = [
+      { index: 0, type: 'video', codec: 'h264' },
+      { index: 1, type: 'subtitle', codec: 'subrip' },
+      { index: 2, type: 'subtitle', codec: 'subrip', flags: ['forced'] },
+      { index: 3, type: 'subtitle', codec: 'subrip' },
+    ] as const;
+    const source: FileDescriptor = {
+      ...SOURCE,
+      streamCount: tracks.length,
+      remuxStreams: [...tracks],
+    };
+    const manager = createJobManager({ binaries: async () => undefined });
+    const spec: JobSpecs['add-stream'] = {
+      source,
+      file: { path: '/media/edit.srt', name: 'edit.srt', container: 'srt' },
+      replacesStream: 2,
+      editedCues: [{ start: 100, end: 1000, text: 'First revision' }],
+    };
+    const edit = manager.create('add-stream', spec);
+    const latest = manager.create('add-stream', {
+      ...spec,
+      editedCues: [{ start: 100, end: 1000, text: 'Latest revision' }],
+    });
+    expect(latest.id).toBe(edit.id);
+    manager.create('remove-stream', { source, stream: tracks[1] });
+    manager.create('reorder-streams', {
+      source,
+      streamOrder: [0, 1, 3, 2],
+      defaultStreams: [2],
+      streamMetadata: [{ target: 2, language: 'jpn', title: 'Edited title' }],
+    });
+    const plan = planRun(manager.list());
+    expect(plan.inputs).toHaveLength(1);
+    expect(plan.inputs[0]?.srt).toContain('Latest revision');
+    const args = buildRunArgs(plan);
+    expect(
+      args.flatMap((arg, index) => (arg === '-map' ? [args[index + 1]] : []))
+    ).toEqual(['0:0', '0:3', '1:0']);
+    expect(args).toContain('0:s:2');
+    expect(args).toContain('default+forced');
+    expect(args).toContain('language=jpn');
+    expect(args).toContain('title=Edited title');
+
+    const removal = manager.create('remove-stream', {
+      source,
+      stream: tracks[2],
+    });
+    expect(planRun(manager.list()).inputs).toEqual([]);
+    manager.discard(removal.id);
+    expect(planRun(manager.list()).inputs[0]?.srt).toContain('Latest revision');
+    manager.discard(edit.id);
+    expect(planRun(manager.list()).inputs).toEqual([]);
+  });
+
   it('requires explicit removal of PGS tracks before remuxing to MP4', () => {
     const pgs = {
       index: 1,

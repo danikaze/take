@@ -598,9 +598,7 @@ test('adds the first cue to an empty SRT', async () => {
     await streamRow(window, 7).click();
     await window.getByRole('button', { name: 'Add cue', exact: true }).click();
     await window.locator('textarea').fill('First cue');
-    const save = window.getByRole('button', { name: 'Save', exact: true });
-    await save.click();
-    await expect(save).toBeDisabled();
+    await expect(streamRow(window, 7)).toContainText('1 cue · edited');
     await expect(window.getByRole('cell', { name: 'First cue' })).toBeVisible();
     await window.getByRole('button', { name: 'Run jobs', exact: true }).click();
     await window
@@ -615,7 +613,7 @@ test('adds the first cue to an empty SRT', async () => {
   }
 });
 
-test('inserts and removes subtitle cues from row actions before saving', async () => {
+test('stages embedded subtitle edits from cue row actions', async () => {
   const app = await electron.launch({
     args: launchArgs(await createUserDataDir()),
   });
@@ -650,9 +648,26 @@ test('inserts and removes subtitle cues from row actions before saving', async (
         ).setAttribute('data-test-original-node', 'true');
       });
     }
+    await first.click();
+    const details = panel.locator('textarea');
+    await details.fill('First revision');
+    await expect(window.getByText('1 job pending')).toBeVisible();
+    await details.fill('Second revision');
+    await expect(window.getByText('1 job pending')).toBeVisible();
+    await details.fill('Where are we?');
+    await expect(
+      window.getByRole('button', { name: 'Run jobs', exact: true })
+    ).toHaveCount(0);
+    await details.fill('Revision to revert');
+    await expect(window.getByText('1 job pending')).toBeVisible();
+    await panel.getByRole('button', { name: 'Revert subtitle edits' }).click();
+    await window.getByRole('button', { name: 'Revert all edits' }).click();
+    await expect(first).toBeVisible();
+    await expect(
+      window.getByRole('button', { name: 'Run jobs', exact: true })
+    ).toHaveCount(0);
     await first.hover();
     await first.getByRole('button', { name: 'Add cue after' }).click();
-    const details = panel.locator('textarea');
     await expect(details).toHaveValue('');
     await expect(panel.getByLabel('Start', { exact: true })).toHaveValue(
       '00:00:02.000'
@@ -678,17 +693,23 @@ test('inserts and removes subtitle cues from row actions before saving', async (
       panel.getByRole('row').nth(1).getByRole('cell').first()
     ).toHaveText('1');
     await expect(details).toHaveValue('<i>Run!</i>');
-    await panel.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(streamRow(window, 3)).toContainText('3 cues · edited');
+    await expect(window.getByText('1 job pending')).toBeVisible();
+    await streamRow(window, 4).click();
+    await streamRow(window, 4)
+      .getByRole('button', { name: 'Stage removal' })
+      .click();
+    await window
+      .getByRole('button', { name: 'Reorder subtitle stream 5' })
+      .press('ArrowUp');
+    await expect(window.getByText('3 jobs pending')).toBeVisible();
     await window.getByRole('button', { name: 'Run jobs', exact: true }).click();
     await window
       .getByRole('navigation', { name: 'Screens' })
       .getByRole('button', { name: 'Jobs' })
       .click();
     await expect(
-      runCard(window, 'Add sample-multitrack.3.eng.edited.srt').getByText(
-        'done',
-        { exact: true }
-      )
+      runCard(window, 'Edit subtitle #3').getByText('done', { exact: true })
     ).toBeVisible();
     const pathToOutput = path.join(
       path.dirname(source),
@@ -702,11 +723,21 @@ test('inserts and removes subtitle cues from row actions before saving', async (
       window.getByRole('heading', { name: 'Preview' }),
       pathToOutput
     );
-    await expect(streamRow(window, 7)).toBeVisible();
-    const result = await window.evaluate((file) => {
+    await expect(streamRow(window, 3)).toContainText('English (forced)');
+    await expect(streamRow(window, 4)).toContainText('English');
+    await expect(streamRow(window, 5)).not.toContainText('Japanese');
+    await expect(streamRow(window, 6)).toHaveCount(0);
+    const [untouched, result] = await window.evaluate(async (file) => {
       const { appApi } = globalThis as unknown as { appApi: AppApi };
-      return appApi.media.readSubtitles(file, 7);
+      return Promise.all([
+        appApi.media.readSubtitles(file, 3),
+        appApi.media.readSubtitles(file, 4),
+      ]);
     }, pathToOutput);
+    expect(untouched).toEqual({
+      ok: true,
+      cues: [{ start: 4500, end: 5800, text: '[sign: EXIT]' }],
+    });
     expect(result).toEqual({
       ok: true,
       cues: [
@@ -776,8 +807,11 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
     .locator('../..');
   await expect(subtitles.getByText('مرحبًا.', { exact: true })).toBeVisible();
   await expect(subtitles.getByText('وداعًا.', { exact: true })).toBeVisible();
-  const save = subtitles.getByRole('button', { name: 'Save', exact: true });
-  await expect(save).toBeDisabled();
+  const revert = subtitles.getByRole('button', {
+    name: 'Revert subtitle edits',
+    exact: true,
+  });
+  await expect(revert).toBeDisabled();
   const firstOverlayCue = previewPanel.getByText('مرحبًا.', { exact: true });
   const secondOverlayCue = previewPanel.getByText('وداعًا.', { exact: true });
   await subtitles.getByRole('cell', { name: 'وداعًا.', exact: true }).click();
@@ -804,9 +838,8 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
     previewPanel.getByText('مرحبًا بك.', { exact: true })
   ).toBeVisible();
   await subtitles.getByRole('button', { name: '+', exact: true }).click();
-  await expect(save).toBeEnabled();
-  await save.click();
-  await expect(save).toBeDisabled();
+  await expect(revert).toBeEnabled();
+  await expect(subtitleRow).toContainText('edited');
   await expect(window.getByText('1 job pending')).toBeVisible();
   expect(await readFile(subtitle, 'utf8')).toBe(arabicSrt);
 

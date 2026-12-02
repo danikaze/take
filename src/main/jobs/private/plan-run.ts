@@ -114,6 +114,10 @@ export function planRun(jobs: readonly Job[]): RunPlan {
       : outputExtension === 'webm'
         ? 'webvtt'
         : undefined;
+    const replacementSource = structural.find(
+      (job) =>
+        job.type === 'add-stream' && job.input.replacesStream !== undefined
+    )?.input.source;
     const changesContainer =
       fileExtension(editedSource.name).toLowerCase() !== outputExtension;
     const remuxStreams = changesContainer
@@ -126,6 +130,15 @@ export function planRun(jobs: readonly Job[]): RunPlan {
     }
     const removedStreams: number[] = [];
     const addedStreams: AddedStream[] = [];
+    const subtitleReplacements = new Map<
+      number,
+      AddedStream & { flags?: readonly string[] }
+    >();
+    const removedIndices = new Set(
+      structural.flatMap((job) =>
+        job.type === 'remove-stream' ? [job.input.stream.index] : []
+      )
+    );
     const additionsById = new Map<string, AddedStream>();
     const reorder = structural.findLast(
       (job) => job.type === 'reorder-streams'
@@ -164,6 +177,9 @@ export function planRun(jobs: readonly Job[]): RunPlan {
           removedStreams.push(job.input.stream.index);
           break;
         case 'add-stream': {
+          const replacement = job.input.replacesStream;
+          if (replacement !== undefined && removedIndices.has(replacement))
+            break;
           let cues = job.input.editedCues ?? job.input.cues;
           if (cues && textCodec === 'mov_text' && hasOverlappingCues(cues)) {
             cues = combineOverlappingCues(cues);
@@ -191,8 +207,19 @@ export function planRun(jobs: readonly Job[]): RunPlan {
             ...(language === undefined ? {} : { language }),
             ...(title === undefined ? {} : { title }),
           };
-          addedStreams.push(added);
-          additionsById.set(job.id, added);
+          if (replacement === undefined) {
+            addedStreams.push(added);
+            additionsById.set(job.id, added);
+          } else {
+            subtitleReplacements.set(replacement, {
+              input: added.input,
+              streamIndex: added.streamIndex,
+              codec: textCodec,
+              flags: job.input.source.remuxStreams?.find(
+                ({ index }) => index === replacement
+              )?.flags,
+            });
+          }
           inputs.push({
             path: job.input.file.path,
             ...(cues
@@ -224,12 +251,19 @@ export function planRun(jobs: readonly Job[]): RunPlan {
       }
     }
     const streamOrder =
-      reorder?.input.streamOrder ?? remuxStreams?.map(({ index }) => index);
+      reorder?.input.streamOrder ??
+      (
+        remuxStreams ??
+        (subtitleReplacements.size
+          ? replacementSource?.remuxStreams
+          : undefined)
+      )?.map(({ index }) => index);
     outputs.push({
       kind: 'edited',
       path: editedPath,
       removedStreams,
       addedStreams,
+      ...(subtitleReplacements.size ? { subtitleReplacements } : {}),
       ...(streamOrder === undefined ? {} : { streamOrder }),
       ...(streamTitles.size > 0 ? { streamTitles: [...streamTitles] } : {}),
       ...(streamCodecs.length > 0 ? { streamCodecs } : {}),

@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import type { FC } from 'react';
+import { Fragment, type FC, type ReactNode } from 'react';
 
 import type {
   BitsPerSecond,
@@ -40,6 +40,7 @@ export type MediaDetails = {
   bitrate?: BitsPerSecond;
   /** Number of subtitle cues; shown as `498 cues`. */
   cueCount?: number;
+  cuesEdited?: boolean;
   /** Duration in ms. Shown as `m:ss`, or `h:mm:ss` from one hour up. */
   duration?: Milliseconds;
   /** Data size; shown human-readable (e.g. `356 MB`). */
@@ -56,7 +57,7 @@ export type MediaDetails = {
  * bottom, so every caller shows the same facts the same way in the same
  * order. As-is string fields pass through unformatted.
  */
-function formatDetails(details: MediaDetails): string[] {
+function formatDetails(details: MediaDetails): ReactNode[] {
   return [
     details.container ?? '',
     formatResolution(details.resolution),
@@ -65,6 +66,7 @@ function formatDetails(details: MediaDetails): string[] {
     formatSampleRate(details.sampleRate),
     formatBitrate(details.bitrate),
     formatCueCount(details.cueCount),
+    details.cuesEdited ? <strong>edited</strong> : '',
     formatMediaDuration(details.duration),
     formatFileSize(details.size),
     details.fileName ?? '',
@@ -106,7 +108,12 @@ export const DetailLine: FC<DetailLineProps> = ({ details, className }) => {
 
   return (
     <span className={clsx('text-ink-soft', className)}>
-      {parts.join(' · ')}
+      {parts.map((part, index) => (
+        <Fragment key={index}>
+          {index > 0 && ' · '}
+          {part}
+        </Fragment>
+      ))}
     </span>
   );
 };

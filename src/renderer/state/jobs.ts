@@ -178,7 +178,7 @@ export function stageJob<T extends JobType>(
 /** Saves an edited snapshot on the existing staged subtitle job. */
 export function saveStagedSubtitleCues(
   jobId: string,
-  cues: readonly SubtitleCue[]
+  cues: readonly SubtitleCue[] | undefined
 ): Promise<void> {
   return api.updateSubtitleCues(jobId, cues);
 }
@@ -199,6 +199,32 @@ function sendJobRequest(action: string, request: Promise<void>): void {
 }
 
 /**
+ * Serializes cue staging by source and track. Run admission waits for these
+ * writes so it freezes the latest workspace revision.
+ */
+const pendingCueWrites = new Map<string, Promise<void>>();
+
+export function queueCueWrite(key: string, update: () => Promise<void>): void {
+  const previous = pendingCueWrites.get(key) ?? Promise.resolve();
+  const write = previous
+    .then(async () => {
+      if (pendingCueWrites.get(key) === write) await update();
+    })
+    .catch((error: unknown) => {
+      log.error('Could not stage subtitle edits:', error);
+    })
+    .finally(() => {
+      if (pendingCueWrites.get(key) === write) pendingCueWrites.delete(key);
+    });
+  pendingCueWrites.set(key, write);
+}
+
+async function flushCueWrites(): Promise<void> {
+  while (pendingCueWrites.size > 0)
+    await Promise.all(pendingCueWrites.values());
+}
+
+/**
  * Runs a planned run now — every job in it — `running`, or `queued` while
  * another run is in progress (the queue is serial today). On a failed run
  * this is Retry: main re-plans its jobs and admits them.
@@ -206,7 +232,10 @@ function sendJobRequest(action: string, request: Promise<void>): void {
  * @param runId - The run to start.
  */
 export function runNow(runId: string): void {
-  sendJobRequest(`start run ${runId}`, api.startRun(runId));
+  sendJobRequest(
+    `start run ${runId}`,
+    flushCueWrites().then(() => api.startRun(runId))
+  );
 }
 
 /**
@@ -217,7 +246,10 @@ export function runNow(runId: string): void {
  * @param jobId - The job to run alone.
  */
 export function runOnly(jobId: string): void {
-  sendJobRequest(`run job ${jobId} alone`, api.runJobAlone(jobId));
+  sendJobRequest(
+    `run job ${jobId} alone`,
+    flushCueWrites().then(() => api.runJobAlone(jobId))
+  );
 }
 
 /**
@@ -269,7 +301,10 @@ export function dismissRun(runId: string): void {
 
 /** Runs every planned run, oldest first (main's serial queue admits one at a time). */
 export function runAllJobs(): void {
-  sendJobRequest('run all the planned runs', api.runAllJobs());
+  sendJobRequest(
+    'run all the planned runs',
+    flushCueWrites().then(() => api.runAllJobs())
+  );
 }
 
 /**

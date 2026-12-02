@@ -3,6 +3,7 @@ import { atomFamily } from 'jotai-family';
 import type { Getter } from 'jotai/vanilla';
 import { useCallback } from 'react';
 
+import { discardJob } from '@renderer/api';
 import type { MoveCueGroup } from '@renderer/shared/cue-move';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import { playbackPositionAt } from '@renderer/shared/playback';
@@ -16,11 +17,16 @@ import type { Milliseconds } from '@shared/types';
 import { fileStem, siblingFilePath } from '@shared/utils/file-path';
 import { stripSubtitleMarkup } from '@shared/utils/subtitle-markup';
 
-import { saveStagedSubtitleCues, stageJob } from './jobs';
-import { log } from './logs';
+import {
+  jobsAtom,
+  queueCueWrite,
+  saveStagedSubtitleCues,
+  stageJob,
+} from './jobs';
 import {
   applyCueEdits,
   EMPTY_CUE_EDITS,
+  haveSameCues,
   isEmptyCueEdits,
   withTextOverride,
   withCueGroupShift,
@@ -28,6 +34,7 @@ import {
   type CueEdits,
 } from './private/cue-edits';
 import {
+  appliedCueEditsAtom,
   cueEditsAtom,
   cueSearchAtom,
   editingSecondarySubtitleAtom,
@@ -47,6 +54,7 @@ import {
   secondarySubtitleAtom,
   seek,
   selectedWaveformAtom,
+  stagedSubtitleOriginalFamily,
 } from './workspace';
 import type { SubtitleReadState, WaveformState } from './workspace';
 
@@ -54,9 +62,7 @@ import type { SubtitleReadState, WaveformState } from './workspace';
  * Subtitle-editing state: which stream the editor targets, the cue-edit
  * overlay (offset, per-cue text/time overrides and optional cue list — the
  * pristine cues in `loadedMediaAtom` are never touched), cue
- * selection/search, and the timeline window. The panel's "Save" converts the
- * overlay into a pending add-stream job — the moment a work-in-progress edit
- * becomes a declared intent owned by `state/jobs.ts`.
+ * selection/search, and the timeline window. Each cue edit stages the latest snapshot in the track’s pending job.
  */
 
 export type { CueEdits };
@@ -126,19 +132,24 @@ const editedCueKeyAtom = atom(
   (get) => get(editedStagedSubtitleAtom)?.jobId ?? get(editedSubtitleIndexAtom)
 );
 
-/** Staged saves in flight, keyed by job ID. */
-const savingStagedCuesAtom = atom<ReadonlyMap<string, readonly SubtitleCue[]>>(
-  new Map<string, readonly SubtitleCue[]>()
-);
-
-/** Whether the staged track has left the editable pending state. */
+/** Whether the track has a revision frozen in a queued or running job. */
 const readOnlySubtitleAtom = atom((get) => {
   const staged = get(editedStagedSubtitleAtom);
-  return (
-    staged !== undefined &&
-    (!staged.editable || get(savingStagedCuesAtom).has(staged.jobId))
-  );
+  if (staged) return !staged.editable;
+  return hasFrozenSubtitleJob(get, get(editedSubtitleIndexAtom));
 });
+
+function hasFrozenSubtitleJob(get: Getter, index: number | undefined): boolean {
+  const path = get(loadedMediaAtom)?.file.path;
+  return get(jobsAtom).some(
+    (job) =>
+      job.type === 'add-stream' &&
+      job.input.source.path === path &&
+      job.input.replacesStream !== undefined &&
+      job.input.replacesStream === index &&
+      (job.status === 'queued' || job.status === 'running')
+  );
+}
 
 /** The subtitle stream the editor targets, if any. */
 const editedStreamAtom = atom<SubtitleStreamDescriptor | undefined>((get) => {
@@ -172,18 +183,18 @@ const editedReadStateAtom = atom<SubtitleReadState | undefined>((get) => {
     : get(loadedMediaAtom)?.subtitleReads.get(index);
 });
 
-/** Applies the draft for a staged track to its latest saved cues. */
+/** Applies cue edits to the staged track's original content. */
 function getEditedStagedCues(
-  staged: { jobId: string; result?: MediaSubtitlesResult },
+  staged: {
+    jobId: string;
+    result?: MediaSubtitlesResult;
+    original?: MediaSubtitlesResult;
+  },
   get: Getter
 ): readonly SubtitleCue[] {
-  const saving = get(savingStagedCuesAtom).get(staged.jobId);
-  return (
-    saving ??
-    (staged.result?.ok
-      ? applyCueEdits(staged.result.cues, get(cueEditsAtom).get(staged.jobId))
-      : NO_CUES)
-  );
+  const edits = get(cueEditsAtom).get(staged.jobId);
+  const result = staged.original ?? staged.result;
+  return result?.ok ? applyCueEdits(result.cues, edits) : NO_CUES;
 }
 
 /** The upper lane's cues in selection order. */
@@ -270,7 +281,14 @@ const hasUnsavedCueEditsAtom = atom((get) => {
   return edits !== undefined && !isEmptyCueEdits(edits);
 });
 
-const canSaveCuesAtom = atom((get) => {
+const hasPendingCueEditsAtom = atom((get) => {
+  const key = get(editedCueKeyAtom);
+  if (key === undefined) return false;
+  const edits = get(cueEditsAtom).get(key);
+  return edits !== undefined && edits !== get(appliedCueEditsAtom).get(key);
+});
+
+const canRevertCuesAtom = atom((get) => {
   const status = get(editedReadStateAtom)?.status;
   return (
     !get(readOnlySubtitleAtom) &&
@@ -304,18 +322,74 @@ const overlayCuesAtom = atom<readonly SubtitleCue[]>((get) => {
 const store = getDefaultStore();
 const cueRevealRequestAtom = atom(0);
 
+let previousJobs = store.get(jobsAtom);
+store.sub(jobsAtom, () => {
+  const jobs = store.get(jobsAtom);
+  const before = previousJobs;
+  previousJobs = jobs;
+  const media = store.get(loadedMediaAtom);
+  if (!media) return;
+  for (const job of before) {
+    if (
+      job.type !== 'add-stream' ||
+      job.input.source.path !== media.file.path ||
+      job.input.replacesStream === undefined ||
+      !job.input.editedCues
+    )
+      continue;
+    const key = job.input.replacesStream;
+    const revisions = store.get(cueEditsAtom);
+    const edits = revisions.get(key);
+    const original = media.cuesByStream.get(key);
+    if (
+      !edits ||
+      !original ||
+      !haveSameCues(applyCueEdits(original, edits), job.input.editedCues)
+    )
+      continue;
+    const current = jobs.find(({ id }) => id === job.id);
+    if (job.status !== 'done' && current?.status === 'done') {
+      store.set(appliedCueEditsAtom, (applied) =>
+        new Map(applied).set(key, edits)
+      );
+    } else if (
+      !current &&
+      (job.status === 'pending' || job.status === 'queued')
+    ) {
+      const next = new Map(revisions);
+      next.delete(key);
+      store.set(cueEditsAtom, next);
+    }
+  }
+});
+
 /** Applies `update` to one stream's overlay, dropping it when it no-ops. */
 function updateCueEdits(
   key: number | string,
   update: (edits: CueEdits) => CueEdits
 ): void {
+  if (typeof key === 'number' && hasFrozenSubtitleJob(store.get, key)) return;
   const edits = new Map(store.get(cueEditsAtom));
   const previous = edits.get(key) ?? EMPTY_CUE_EDITS;
   const next = update(previous);
   if (next === previous) return;
-  if (isEmptyCueEdits(next)) edits.delete(key);
+  const staged =
+    typeof key === 'string'
+      ? store.get(stagedSubtitleOriginalFamily(key))
+      : undefined;
+  const original =
+    typeof key === 'number'
+      ? store.get(loadedMediaAtom)?.cuesByStream.get(key)
+      : staged?.ok
+        ? staged.cues
+        : undefined;
+  if (!original) return;
+  const cues = applyCueEdits(original, next);
+  const unchanged = isEmptyCueEdits(next) || haveSameCues(cues, original);
+  if (unchanged) edits.delete(key);
   else edits.set(key, next);
   store.set(cueEditsAtom, edits);
+  stageCueEdits(key, unchanged ? undefined : cues);
 }
 
 /**
@@ -396,13 +470,14 @@ function changeStreamCue(
 
 /** Applies a cue override using the staged job ID so row shifts are harmless. */
 function changeStagedCue(
-  staged: { jobId: string; editable: boolean; result?: MediaSubtitlesResult },
+  staged: { jobId: string; editable: boolean; original?: MediaSubtitlesResult },
   cueIndex: number,
   cue: SubtitleCue
 ): void {
-  if (!staged.editable || store.get(savingStagedCuesAtom).has(staged.jobId))
-    return;
-  const original = staged.result?.ok ? staged.result.cues[cueIndex] : undefined;
+  if (!staged.editable) return;
+  const original = staged.original?.ok
+    ? staged.original.cues[cueIndex]
+    : undefined;
   applyCueOverride(staged.jobId, cueIndex, cue, original);
 }
 
@@ -410,7 +485,7 @@ function changeStagedCue(
 function moveTrackCues(
   key: number | string | undefined,
   staged:
-    | { jobId: string; editable: boolean; result?: MediaSubtitlesResult }
+    | { jobId: string; editable: boolean; original?: MediaSubtitlesResult }
     | undefined,
   targets: Parameters<MoveCueGroup>[0],
   shift: Milliseconds
@@ -421,12 +496,8 @@ function moveTrackCues(
       updateCueEdits(key, (edits) =>
         withCueGroupShift(edits, cues, targets, shift)
       );
-  } else if (
-    staged?.editable &&
-    staged.result?.ok &&
-    !store.get(savingStagedCuesAtom).has(staged.jobId)
-  ) {
-    const { cues } = staged.result;
+  } else if (staged?.editable && staged.original?.ok) {
+    const { cues } = staged.original;
     updateCueEdits(staged.jobId, (edits) =>
       withCueGroupShift(edits, cues, targets, shift)
     );
@@ -543,61 +614,79 @@ export function offsetCues(delta: Milliseconds): void {
   }));
 }
 
-/**
- * Saves the cue snapshot in its pending add-stream job. An embedded track's
- * draft becomes a new subtitle addition in the edited copy.
- */
-export function saveCuesAsStream(): void {
-  if (!store.get(canSaveCuesAtom)) return;
+function stageCueEdits(
+  key: number | string,
+  cues: readonly SubtitleCue[] | undefined
+): void {
   const media = store.get(loadedMediaAtom);
-  const stream = store.get(editedStreamAtom);
-  if (!media || !stream) return;
-  const staged = store.get(editedStagedSubtitleAtom);
-  if (staged) {
-    const { jobId } = staged;
-    const cues = store.get(editedCuesAtom);
-    store.set(savingStagedCuesAtom, (current) =>
-      new Map(current).set(jobId, cues)
-    );
-    void saveStagedSubtitleCues(jobId, cues)
-      .then(() => updateCueEdits(jobId, () => EMPTY_CUE_EDITS))
-      .catch((error: unknown) => {
-        log.error(`Could not save staged subtitle #${stream.index}:`, error);
-      })
-      .finally(() =>
-        store.set(
-          savingStagedCuesAtom,
-          (current) => new Map([...current].filter(([id]) => id !== jobId))
-        )
-      );
-    return;
-  }
-  const streamIndex = stream.index;
-  const language = /^[a-z]{2,3}$/i.test(stream.language ?? '')
-    ? stream.language
-    : 'untagged';
-  const name = `${fileStem(media.file.name)}.${streamIndex}.${language}.edited.srt`;
-  const draft = store.get(cueEditsAtom).get(streamIndex);
-  void stageJob('add-stream', {
-    source: media.file,
-    file: {
-      path: siblingFilePath(media.file.path, name),
-      name,
-      container: 'srt',
-    },
-    editedCues: store.get(editedCuesAtom),
-  })
-    .then(() => {
-      if (store.get(cueEditsAtom).get(streamIndex) === draft) {
-        updateCueEdits(streamIndex, () => EMPTY_CUE_EDITS);
-      }
-    })
-    .catch((error: unknown) => {
-      log.error(
-        `Could not save the edited cues of stream #${streamIndex} of ${media.file.path} (the edits are kept):`,
-        error
-      );
+  if (!media) return;
+  const writeKey = JSON.stringify([media.file.path, key]);
+  queueCueWrite(writeKey, async () => {
+    if (store.get(loadedMediaAtom)?.file.path !== media.file.path) return;
+    if (typeof key === 'string') {
+      await saveStagedSubtitleCues(key, cues);
+      return;
+    }
+    if (!cues) {
+      const existing = store
+        .get(jobsAtom)
+        .find(
+          (job) =>
+            job.type === 'add-stream' &&
+            job.status === 'pending' &&
+            job.input.source.path === media.file.path &&
+            job.input.replacesStream === key
+        );
+      if (existing) await discardJob(existing.id);
+      return;
+    }
+    const name = `${fileStem(media.file.name)}.${key}.edited.srt`;
+    const job = await stageJob('add-stream', {
+      source: {
+        ...media.file,
+        remuxStreams: media.streams.map(
+          ({ index, type, codec, title, flags, probeDetails }) => {
+            const disposition = probeDetails?.disposition;
+            return {
+              index,
+              type,
+              codec,
+              title,
+              flags:
+                disposition && typeof disposition === 'object'
+                  ? Object.entries(disposition)
+                      .filter(([, value]) => value === 1)
+                      .map(([flag]) => flag)
+                  : flags?.map((flag) =>
+                      flag === 'sdh'
+                        ? 'hearing_impaired'
+                        : flag === 'commentary'
+                          ? 'comment'
+                          : flag
+                    ),
+            };
+          }
+        ),
+      },
+      file: {
+        path: siblingFilePath(media.file.path, name),
+        name,
+        container: 'srt',
+      },
+      replacesStream: key,
+      editedCues: cues,
     });
+    if (store.get(loadedMediaAtom)?.file.path !== media.file.path)
+      await discardJob(job.id);
+  });
+}
+
+function revertCues(): void {
+  if (!store.get(canRevertCuesAtom)) return;
+  const key = store.get(editedCueKeyAtom);
+  if (key === undefined) return;
+  updateCueEdits(key, () => EMPTY_CUE_EDITS);
+  clearCueSelection();
 }
 
 /** Stages exporting the edited stream to its own file (pending job). */
@@ -671,11 +760,12 @@ export type SubtitleEditing = {
   removeCue: (cueIndex: number) => void;
   /** Shifts all cues (see {@link offsetCues}). */
   offsetCues: (delta: Milliseconds) => void;
-  /** The "Save" button: stages the edits (see {@link saveCuesAsStream}). */
-  saveAsStream: () => void;
+  /** Resets all cue edits on the current track. */
+  revertCues: () => void;
   /** Stages an export of the edited stream (see {@link exportCues}). */
   exportCues: (start?: boolean) => void;
-  canSave: boolean;
+  canRevert: boolean;
+  edited: boolean;
   canExport: boolean;
 };
 
@@ -704,9 +794,10 @@ export function useSubtitleEditing(): SubtitleEditing {
     addCueAfter,
     removeCue,
     offsetCues,
-    saveAsStream: saveCuesAsStream,
+    revertCues: revertCues,
     exportCues,
-    canSave: useAtomValue(canSaveCuesAtom),
+    canRevert: useAtomValue(canRevertCuesAtom),
+    edited: useAtomValue(hasPendingCueEditsAtom),
     canExport: useAtomValue(exportableSubtitleAtom) !== undefined,
   };
 }
@@ -782,7 +873,6 @@ export function useTimeline(): TimelineView {
   const secondaryKey = secondary?.key;
   const secondaryStaged = secondary?.staged;
   const primaryStaged = useAtomValue(primaryStagedSubtitleAtom);
-  const savingStagedCues = useAtomValue(savingStagedCuesAtom);
   const primaryIndex = useAtomValue(primarySubtitleIndexAtom);
   const editingSecondary = useAtomValue(editingSecondarySubtitleAtom);
   const selectedIndex = useAtomValue(clampedSelectedCueAtom);
@@ -821,9 +911,7 @@ export function useTimeline(): TimelineView {
     secondaryCues,
     selectSecondaryCue: secondaryCues ? selectSecondaryTimelineCue : undefined,
     changeSecondaryCue:
-      typeof secondaryKey === 'number' ||
-      (secondaryStaged?.editable &&
-        !savingStagedCues.has(secondaryStaged.jobId))
+      typeof secondaryKey === 'number' || secondaryStaged?.editable
         ? changeSecondaryCue
         : undefined,
     moveSecondaryCueGroup,
@@ -836,8 +924,7 @@ export function useTimeline(): TimelineView {
     clearCueSelection,
     selectCue: selectPrimaryTimelineCue,
     changeCue:
-      primaryIndex !== undefined ||
-      (primaryStaged?.editable && !savingStagedCues.has(primaryStaged.jobId))
+      primaryIndex !== undefined || primaryStaged?.editable
         ? changePrimaryCue
         : undefined,
     moveCueGroup: movePrimaryCueGroup,

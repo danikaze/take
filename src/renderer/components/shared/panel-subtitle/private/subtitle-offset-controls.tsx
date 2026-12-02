@@ -1,6 +1,7 @@
 import { useEffect, useState, type FC, type MouseEvent } from 'react';
 
 import { Button } from '@renderer/components/ui/button';
+import { AddIcon, MinusIcon } from '@renderer/components/ui/icons';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import type { SubtitleCue } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
@@ -62,19 +63,25 @@ export const SubtitleOffsetControls: FC<{
       <Tooltip content={`Move all cues ${step.label} earlier`}>
         <Button
           size="sm"
+          square
+          className="size-[23px]"
+          ariaLabel="−"
           disabled={!canApplyOffset(-ALT_STEP.value)}
           onClick={(event) => applyOffset(event, -1)}
         >
-          −
+          <MinusIcon size={13} className="shrink-0" />
         </Button>
       </Tooltip>
       <Tooltip content={`Move all cues ${step.label} later`}>
         <Button
           size="sm"
+          square
+          className="size-[23px]"
+          ariaLabel="+"
           disabled={!canApplyOffset(ALT_STEP.value)}
           onClick={(event) => applyOffset(event, 1)}
         >
-          +
+          <AddIcon size={13} className="shrink-0" />
         </Button>
       </Tooltip>
     </div>

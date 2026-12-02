@@ -29,7 +29,7 @@ export type JobsApiNamespace = {
   /** Saves the cue snapshot on an existing pending subtitle addition. */
   updateSubtitleCues(
     jobId: string,
-    cues: readonly SubtitleCue[]
+    cues: readonly SubtitleCue[] | undefined
   ): Promise<void>;
   /** Admits a `planned` run (Run now), or re-plans and admits a `failed` one (Retry). */
   run(runId: string): Promise<void>;

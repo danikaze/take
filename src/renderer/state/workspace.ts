@@ -1,4 +1,5 @@
 import { atom, getDefaultStore, useAtom, useAtomValue } from 'jotai';
+import { atomFamily } from 'jotai-family';
 import { selectAtom } from 'jotai/utils';
 import type { Getter } from 'jotai/vanilla';
 import { useEffect } from 'react';
@@ -94,6 +95,7 @@ import {
 } from './private/mock-media';
 import { stagedStreamFromFile } from './private/staged-stream';
 import {
+  appliedCueEditsAtom,
   cueEditsAtom,
   editingSecondarySubtitleAtom,
   hasAnyCueEditsAtom,
@@ -549,7 +551,9 @@ const isDemoVideoAtom = atom(false);
 
 /** Whether an add/remove job currently counts as a staged change. */
 const isStagedAdd = (job: Job): job is AddStreamJob =>
-  job.type === 'add-stream' && ACTIVE_JOB_STATUSES.includes(job.status);
+  job.type === 'add-stream' &&
+  job.input.replacesStream === undefined &&
+  ACTIVE_JOB_STATUSES.includes(job.status);
 
 /** See {@link isStagedAdd}. */
 const isStagedRemove = (job: Job): job is RemoveStreamJob =>
@@ -575,6 +579,7 @@ const activeAddJobsAtom = selectAtom(
       sourcePath: job.input.source.path,
       file: job.input.file,
       cues: job.input.editedCues ?? job.input.cues,
+      originalCues: job.input.cues,
       merged: job.input.cues !== undefined,
       editable: job.status === 'pending',
       subtitleTitle: job.input.subtitleTitle,
@@ -612,6 +617,7 @@ type StagedAddition = {
   merged: boolean;
   /** The saved subtitle snapshot, when generated or edited in memory. */
   cues?: readonly SubtitleCue[];
+  originalCues?: readonly SubtitleCue[];
   /** The synthesized stream shown as the staged "added" row. */
   stream: StreamDescriptor;
 };
@@ -635,6 +641,7 @@ const stagedAdditionsAtom = atom<readonly StagedAddition[]>((get) => {
       path: add.file.path,
       sourceSize: add.file.size,
       cues: add.cues,
+      originalCues: add.originalCues,
       editable: add.editable,
       merged: add.merged,
       stream: add.merged
@@ -759,8 +766,21 @@ function getStagedSubtitle(get: Getter, job: string) {
   const subtitle: SubtitleStreamDescriptor = result?.ok
     ? { ...stream, cueCount: result.cues.length }
     : stream;
-  return { jobId: job, stream: subtitle, result, editable: addition.editable };
+  const original = addition.originalCues
+    ? { ok: true as const, cues: addition.originalCues }
+    : get(stagedSubtitleReadsAtom).get(job);
+  return {
+    jobId: job,
+    stream: subtitle,
+    result,
+    original,
+    editable: addition.editable,
+  };
 }
+
+export const stagedSubtitleOriginalFamily = atomFamily((jobId: string) =>
+  atom((get) => getStagedSubtitle(get, jobId)?.original)
+);
 
 const embeddedSubtitleCuesAtom = atom(
   (get) => get(loadedMediaAtom)?.cuesByStream
@@ -793,7 +813,8 @@ export const cueLanguageSourcesAtom = atom((get) => {
   }
   for (const { jobId, stream } of get(stagedAdditionsAtom)) {
     if (stream.type !== 'subtitle') continue;
-    const result = getStagedSubtitle(get, jobId)?.result;
+    const staged = getStagedSubtitle(get, jobId);
+    const result = edits.has(jobId) ? staged?.original : staged?.result;
     collect(jobId, stream, result?.ok ? result.cues : undefined);
   }
   return sources;
@@ -920,6 +941,30 @@ const workspaceStreamItemsAtom = atom<readonly WorkspaceStreamItem[]>((get) => {
       }
     )
   );
+  const cueEdits = get(cueEditsAtom);
+  const applied = get(appliedCueEditsAtom);
+  for (const [key, item] of [...embedded, ...added]) {
+    if (item.stream.type !== 'subtitle' || item.staged === 'removed') continue;
+    const edits = cueEdits.get(key);
+    if (!edits) continue;
+    const result =
+      typeof key === 'string'
+        ? getStagedSubtitle(get, key)?.original
+        : undefined;
+    const original =
+      typeof key === 'number'
+        ? media.cuesByStream.get(key)
+        : result?.ok
+          ? result.cues
+          : undefined;
+    if (original) {
+      item.stream = {
+        ...item.stream,
+        cueCount: applyCueEdits(original, edits).length,
+        cuesEdited: applied.get(key) !== edits,
+      };
+    }
+  }
   return orderStreamReferences(
     [...embedded.keys()],
     [...added.keys()],
@@ -2600,7 +2645,8 @@ const mergeSourcesAtom = atom((get) => {
     const added = additions.find(({ stream }) => stream.index === index);
     if (added) {
       const result = reads.get(added.jobId);
-      const cues = added.cues ?? (result?.ok ? result.cues : undefined);
+      const base = edits.has(added.jobId) ? added.originalCues : added.cues;
+      const cues = base ?? (result?.ok ? result.cues : undefined);
       if (!cues) return undefined;
       sources.push({
         cues: applyCueEdits(cues, edits.get(added.jobId)),

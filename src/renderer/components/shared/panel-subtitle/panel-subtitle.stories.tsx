@@ -73,7 +73,7 @@ const InteractivePanel: FC = () => {
           )
         }
         onExport={() => undefined}
-        onSaveAsStream={() => undefined}
+        onRevert={() => undefined}
       />
     </div>
   );

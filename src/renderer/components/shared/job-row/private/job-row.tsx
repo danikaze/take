@@ -40,6 +40,8 @@ function jobTitle(job: Job): string {
     case 'extract-stream':
       return `Extract stream #${job.input.stream.index} → ${output}`;
     case 'add-stream':
+      if (job.input.replacesStream !== undefined)
+        return `Edit subtitle #${job.input.replacesStream} → ${output}`;
       return `Add ${job.input.subtitleTitle ?? job.input.file.name} → ${output}`;
     case 'reorder-streams':
       return `${job.input.streamMetadata ? 'Update stream metadata' : job.input.streamTitles ? 'Organize streams' : 'Reorder streams'} → ${output}`;
@@ -54,6 +56,8 @@ function jobBody(job: Job): ReactNode {
     case 'extract-stream':
       return <ExtractStreamJobBody job={job} />;
     case 'add-stream':
+      if (job.input.replacesStream !== undefined)
+        return `${job.input.editedCues?.length ?? 0} cues`;
       return <AddStreamJobBody job={job} />;
     case 'reorder-streams':
       return [

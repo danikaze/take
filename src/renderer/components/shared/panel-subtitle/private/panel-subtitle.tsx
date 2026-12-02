@@ -3,7 +3,13 @@ import { useMemo, type FC } from 'react';
 import { CueTable } from '@renderer/components/shared/cue-table';
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
-import { AddIcon, LanguageFlag } from '@renderer/components/ui/icons';
+import { useDialog } from '@renderer/components/ui/dialog';
+import {
+  AddIcon,
+  ExtractIcon,
+  LanguageFlag,
+  RetryIcon,
+} from '@renderer/components/ui/icons';
 import { Input } from '@renderer/components/ui/input';
 import { Spinner } from '@renderer/components/ui/spinner';
 import { Tooltip } from '@renderer/components/ui/tooltip';
@@ -56,13 +62,15 @@ export type PanelSubtitleProps = {
   onRemoveCue?: (index: number) => void;
   /** Called with the signed step chosen by the header's − / + buttons. */
   onOffset?: (delta: Milliseconds) => void;
-  /** Whether the current stream can be exported or its edits saved. */
+  /** Whether the selected track can be exported. */
   canExport?: boolean;
-  canSave?: boolean;
+  canRevert?: boolean;
+  /** Whether the selected track has pending cue edits. */
+  edited?: boolean;
   /** Called by the "Export…" button. */
   onExport?: (start: boolean) => void;
-  /** Called by the "Save" button (stages the edits as a pending job). */
-  onSaveAsStream?: () => void;
+  /** Restores the track’s original cues. */
+  onRevert?: () => void;
 };
 
 /** The failure copy per query error kind. */
@@ -108,10 +116,27 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   onRemoveCue,
   onOffset,
   canExport = true,
-  canSave = true,
+  canRevert = true,
+  edited,
   onExport,
-  onSaveAsStream,
+  onRevert,
 }) => {
+  const { show: showRevert, Dialog: RevertDialog } = useDialog({
+    title: 'Revert subtitle edits?',
+    children: <p>This restores the selected track’s original cues.</p>,
+    actions: [
+      { label: 'Cancel', onClick: ({ close }) => close() },
+      {
+        label: 'Revert all edits',
+        type: 'danger',
+        onClick: ({ close }) => {
+          onRevert?.();
+          close();
+        },
+      },
+    ],
+  });
+
   const timings = cueTimingSource(cues);
   const orderedIndices = useMemo(() => cueIndicesByStart(timings), [timings]);
   const query = search.trim().toLowerCase();
@@ -151,6 +176,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
     <Card
       title="Subtitles"
       wrapHeader
+      actionsClassName="min-w-0 basis-full"
       subtitle={
         stream && (
           <span className="inline-flex max-w-full items-center gap-1.5 align-middle">
@@ -164,6 +190,11 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
                 stream.language ? ` · ${stream.language}` : ''
               }`}
             </span>
+            {edited && (
+              <span className="shrink-0">
+                · <strong>edited</strong>
+              </span>
+            )}
           </span>
         )
       }
@@ -173,11 +204,12 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
           {onAddCueAfter && (
             <Button
               size="sm"
+              className="shrink-0"
               disabled={!canAddCue}
               onClick={() => onAddCueAfter()}
             >
-              <AddIcon size={13} />
-              Add cue
+              <AddIcon size={13} className="shrink-0" />
+              <span>Add cue</span>
             </Button>
           )}
           <Input
@@ -186,7 +218,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
             onChange={(value) => onSearchChange?.(value)}
             placeholder="Search…"
             type="search"
-            className="w-28"
+            className="min-w-0 flex-1"
           />
           {!readOnly && (
             <>
@@ -195,23 +227,32 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
                 duration={duration}
                 onOffset={loading || readError ? undefined : onOffset}
               />
-              <Button
-                size="sm"
-                disabled={!canExport || !onExport}
-                onClick={(event) => onExport?.(event.ctrlKey)}
-              >
-                Export…
-              </Button>
-              <Tooltip align="end" content="Save changes to the subtitle cues">
+              <Tooltip content="Export subtitle cues">
                 <Button
-                  variant="primary"
                   size="sm"
-                  disabled={!canSave || !onSaveAsStream}
-                  onClick={onSaveAsStream}
+                  square
+                  ariaLabel="Export subtitle cues"
+                  disabled={!canExport || !onExport}
+                  onClick={(event) => onExport?.(event.ctrlKey)}
                 >
-                  Save
+                  <ExtractIcon size={13} />
                 </Button>
               </Tooltip>
+              <Tooltip
+                align="end"
+                content="Revert all edits to this subtitle track"
+              >
+                <Button
+                  size="sm"
+                  square
+                  ariaLabel="Revert subtitle edits"
+                  disabled={!canRevert || !onRevert}
+                  onClick={showRevert}
+                >
+                  <RetryIcon size={13} className="-scale-x-100" />
+                </Button>
+              </Tooltip>
+              <RevertDialog />
             </>
           )}
         </>

@@ -76,7 +76,7 @@ function streamDetails(stream: StreamDescriptor): MediaDetails {
         bitrate: stream.bitrate,
       };
     case 'subtitle':
-      return { cueCount: stream.cueCount };
+      return { cueCount: stream.cueCount, cuesEdited: stream.cuesEdited };
     case 'attachment':
       return { fileName: stream.fileName, mimeType: stream.mimeType };
   }

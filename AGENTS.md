@@ -113,8 +113,15 @@ synchronization (global delay, per-line time and duration edits).
      preceding cue's end and is selected for editing. The Subtitles header
      offers Add cue at the playhead for any editable track, including after
      staging a zero-byte SRT.
-     Save snapshots the edited cue list into
-     the pending addition, including edits originating from embedded tracks.
+     Cue edits stage automatically and update one pending job per source track.
+     Embedded edits replace the original track in the edited output. Edits to
+     pending additions update their existing job. Preview, Timeline and
+     Subtitles keep displaying the current cues throughout staging. Streams
+     shows “edited” beside the cue count. A square Revert button confirms and
+     restores original cues. Reaching the original cues manually has the same
+     effect: the cue-edit job disappears, or the underlying addition remains.
+     Removal takes precedence over replacement. Remuxing resolves cue edits,
+     stream metadata and reordering by original source index or addition ID.
      Cue projections retain unchanged objects and keep renderer keys through
      edits, so memoized cue rows and Timeline blocks remain mounted when a
      neighbor changes. Text-only edits reuse cue ordering and Timeline placement.
@@ -433,8 +440,7 @@ synchronization (global delay, per-line time and duration edits).
      itself reports it (unhandled today — see Known TODOs if that needs a
      message too). Rejection shows the existing `ui/dialog` component
      (`useDialog`) naming the file — its first real usage outside its own
-     story; the Known TODOs' two future dialogs (Subtitles Save re-use,
-     unapplied-changes confirmation) reuse the same component. Covered by
+     story; the Known TODOs' unapplied-changes confirmation reuse the same component. Covered by
      `tests/e2e/video-playback.spec.ts`'s "rejecting non-video drops" suite.
    - 3.13 ✅ **`loadDemoMedia` gated to non-packaged runs — via `AppInfo`,
      NOT a build-time flag.** First attempt used `import.meta.env.DEV`
@@ -504,7 +510,7 @@ synchronization (global delay, per-line time and duration edits).
      like a seed," and found one real gap: `stageAddStream` (the Streams
      panel's "+ Add" button) stages `MOCK_EXTERNAL_SUBTITLE` — a FABRICATED
      file — and unlike `stageRemoveStream`/`extractStream`/
-     `saveCuesAsStream`/`exportCues` (all naturally unreachable for a real
+     cue staging and `exportCues` (all naturally unreachable for a real
      file, since `loadMediaPath` — `loadRealMedia` then — leaves
      `streams`/`cuesByStream` empty until ffprobe exists), "+ Add" is wired
      UNCONDITIONALLY — reachable the moment ANY file loads, mock or real. A real user could hit it, get a
@@ -536,7 +542,7 @@ synchronization (global delay, per-line time and duration edits).
      `setOpen(false)`, so it fires for EVERY dismissal path, not just a
      named action's own `onClick` — and `WorkspacePreview` went back to the
      hook (`useDialog({ onClose: closeFile, ... })`). The two dialogs still
-     on the Known TODOs list (Subtitles Save re-use, unapplied-changes
+     on the Known TODOs list (unapplied-changes
      confirmation) can reuse this too if they turn out to need it. New
      fixture: `tests/assets/corrupted.mp4` (a truncated `sample-h264.mp4` —
      a real container header, no playable data — passes the extension gate
@@ -1212,7 +1218,7 @@ readPaths, writePaths, probe?, detect? })` → `current()` (awaits the
        used to create two remove jobs (the synchronous mock never could), and
        only the list's owner can guarantee "one staged change per stream"
        for every caller — "+ Add" twice now stages one row too. This is also
-       the mechanism the Subtitles "Save" re-use rides on (Known TODOs).
+       embedded subtitle cue edits also reuse a job keyed by source and stream index.
        **Review pass after 5.3:** `promote` used to pick the oldest QUEUED job
        by creation order — wrong when a job created earlier is run later than
        one created after it; a `queuedRunOrder` list now records the actual
@@ -1330,8 +1336,8 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
      source is no longer loaded; `stageRemoveStream` also keeps an in-flight
      set per stream index (with main's idempotent `create` the second click
      was already a no-op, so this is redundant hardening).
-     `saveCuesAsStream` clears the cue overlay only after main confirms the
-     job, so a failed create no longer loses the edits. (A dropped `File`'s
+     Subtitle cue staging keeps the edited overlay visible even if a job
+     request fails. (A dropped `File`'s
      per-drop-unique stand-in path, `<uuid>/<name>`, is history: 5.9
      resolves the real one.)
      Housekeeping: `retryJob` is an alias of `runJob`; `isOneOf`
@@ -1344,8 +1350,7 @@ unsubscribe`: an allowlist check (`isApiEventName`, throws on anything
      source join its run).** A JOB is what the user sees and acts on (a card: Run,
      Discard, Retry). A RUN is what has a process, a command line, a log,
      progress, an exit code and a cancel. Extract/export: one job = one run.
-     Structural jobs (add/remove stream, later metadata edits and the subtitle
-     "Save") on the SAME source compile into ONE `-c copy` remux run with ONE
+     Structural jobs (stream additions, removals, metadata and cue edits) on the SAME source compile into ONE `-c copy` remux run with ONE
      output (the compile rule under "Jobs are pending by default") — two
      separate processes would each write `<stem>.edited.<ext>`, and the second
      output would not even contain the first change. Jobs never learn how
@@ -1851,7 +1856,7 @@ found` rows) and drives `setPaths` with paths that are missing/not
        `jobs.list`.
      - **The compiler** (layer B, pure): pending jobs → one `RunPlan` per
        group, one output per distinct output path (structural jobs and the
-       subtitle Save share the edited output; each extract is its own).
+       subtitle edits share the edited output; each extract is its own).
        Rules, in order: (1) jobs sharing an OUTPUT always share a run;
        (2) jobs sharing only a SOURCE share a run by default; (3) an output
        flagged as isolating (re-encodes, when they exist) never shares a
@@ -1910,9 +1915,8 @@ found` rows) and drives `setPaths` with paths that are missing/not
        of run cards and job rows, stories and the e2e. The planning check and the consent dialog (5.5) stay
        deferred, safely: layer A's `output-exists` refusal makes an
        existing output a clean failure, never a hang.
-6. ⏳ Implement real actions. The "Save into the edited stream" job (see "Known
-   TODOs") lands here as a structural job of its source's run; it produces a NEW
-   file until the deferred replace-the-source improvement exists.
+6. ⏳ Implement real actions. Subtitle cue edits stage a structural job in the
+   source’s run and write a new file while replace-the-source mode is deferred.
    - 6.1 ✅ **Drop a subtitle or audio file onto a loaded video = add stream**
      (owner request, 2026-10-05) — the first real add-stream staging.
      `useFileDrop` takes `{ onOpen, onAddStream? }` and routes by extension:
@@ -2036,7 +2040,7 @@ found` rows) and drives `setPaths` with paths that are missing/not
 
    - 6.5 ✅ **Edit staged text subtitles.** Both Timeline lanes and the
      Subtitles panel can edit cues of pending file-backed or merged staging
-     jobs. Save updates the same job with an in-memory cue snapshot. FFmpeg
+     jobs. Each edit updates the same job with an in-memory cue snapshot. FFmpeg
      uses that snapshot for remuxing instead of reopening the subtitle file.
      The saved revision freezes when the job is admitted to the serial queue.
      Cancel returns it to pending, where it can be edited again. A standalone
@@ -2174,7 +2178,7 @@ found` rows) and drives `setPaths` with paths that are missing/not
        cancelled (`info`); a partial output deleted (`info`) or left behind
        because it couldn't be (`warn`); ffmpeg killed after ignoring the
        graceful `q` (`warn`); the quit drain (`info`). Renderer side: any
-       job request or staging that fails — including the cue Save, whose
+       job request or staging that fails — including cue staging, whose
        edits are kept (`error`).
      - _Renderer at large_ — setting writes, hydrations, detection, the
        logs folder, uncaught errors and unhandled rejections (`error`).
@@ -2861,12 +2865,9 @@ the list.
   tooltip shows the current step as modifier keys change. It skips any step
   that would move a cue before zero or beyond the known media duration.
   A direction is disabled when even the 10 ms step cannot fit.
-  Save requires loaded cues with unapplied edits. Export follows
-  the Streams panel's text subtitle extraction rule. The panel's "Save"
-  converts the overlay into a pending
-  add-stream job (work-in-progress becomes a declared intent owned by the
-  jobs domain; the decided END state is updating the edited stream through
-  one reusable job — see "Known TODOs").
+  Loaded subtitle edits stage automatically. Revert restores the source cue
+  list and clears the pending edit. The icon-only Export action follows the
+  Streams panel’s text subtitle extraction rule.
 - **Playback position is a clock anchor, not a ticking number (decided).**
   Preview transport starts with Go to beginning and ends with Go to end.
   The speaker button mutes both native and proxy playback while preserving
@@ -3123,30 +3124,6 @@ the list.
 
 - macOS entitlements (`build/` buildResources dir, still empty — the app icon is done,
   see "App identity & build info") — before first real release.
-- **Subtitles "Save" = update the edited stream, through ONE reusable job
-  (decided intent, lands with the real jobs backend, steps 5/6).** The panel's
-  primary button is labeled `Save` and MEANS "save my edits into the stream
-  being edited" — NOT "add a new stream". (A `Save` + `▽` dropdown split with a
-  separate "Save as new stream" entry was considered and dropped for now — the
-  new-stream variant's usefulness is unclear.) Today's mock still stages an
-  add-stream job (`saveCuesAsStream`); when the real actions land:
-  - Repeated saves of the same stream RE-USE the already-queued job, which
-    always runs with the LATEST version of the edits — one ffmpeg run however
-    often `Save` was clicked, never one job per click. The job manager's
-    `create` is already idempotent per staged change (roadmap 5.1 B); the
-    save variant only has to key on the edited stream and refresh the job's
-    input instead of returning it untouched.
-  - Saving while such a job is already queued shows an informative dialog,
-    copy along these lines: _“There's already one job queued to update the
-    media stream for the Subtitle "English". Saving it again will not create a
-    new job, but instead the existing job will use the latest version of the
-    edited Subtitle.”_ with a "Don't show this dialog again" checkbox (scope —
-    this session vs. forever — to decide when implemented).
-  - That dialog uses the existing `components/ui/dialog` (`Dialog`/
-    `useDialog`) — built for this originally, and already in real use
-    elsewhere (the Workspace drop zone's unsupported-file rejection, see
-    roadmap 3.12): a title, a body, and action buttons passed as props so
-    they render consistently (`Accept`, `Cancel`, …).
 - **Replace-the-source mode (DISCUSSED 2026-09, DEFERRED — an improvement AFTER every
   basic feature works, not part of steps 5/6).** Today every run writes a NEW file and
   the source stays byte-identical (roadmap 5.5). The wish: edits that FEEL in-place —
@@ -3171,11 +3148,9 @@ the list.
     platform anyway, since the streams changed.
   - The planning check (5.5) treats this mode as consent for the source only; the
     temp path is always fresh, so the run still uses `-n`.
-  - The Subtitles "Save" semantics (above) depend on it: with new-file mode every
-    save after the first produces `<stem>.edited.<ext>` again FROM THE ORIGINAL,
-    never from the previous save; with this mode Save rewrites the file you're
-    looking at and the workspace reloads it — what the button's label promises.
-    Until then the Save job defaults to a new file (step 6).
+  - Subtitle edits currently apply when the pending job runs and writes the
+    edited copy. Replace-the-source mode would publish that output to the
+    source path and reload the workspace.
   - Shape when implemented: a setting ("When applying changes: create a new file /
     replace the original", default new file) with a per-run override later.
   - The cheap subtitle path stays the sidecar export (`<stem>.eng.srt` next to the

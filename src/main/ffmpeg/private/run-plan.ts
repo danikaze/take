@@ -92,6 +92,10 @@ export type EditedOutput = {
   path: string;
   /** Container indexes of the source streams left out. */
   removedStreams: readonly number[];
+  subtitleReplacements?: ReadonlyMap<
+    number,
+    AddedStream & { flags?: readonly string[] }
+  >;
   streamOrder?: readonly number[];
   /** Explicit output order including additions, before removing embedded streams. */
   streamOrderWithAdditions?: readonly (number | AddedStream)[];

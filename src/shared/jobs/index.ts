@@ -64,6 +64,8 @@ export type JobInputs = {
     file: FileDescriptor;
     /** Saved edits to the staged subtitle, used in place of the original input. */
     editedCues?: readonly SubtitleCue[];
+    /** Source index whose subtitle content this job replaces. */
+    replacesStream?: number;
     /** Display title for a generated subtitle track. */
     subtitleTitle?: string;
     /** In-memory subtitle content, when the added stream was generated. */
@@ -436,6 +438,16 @@ export function isJobSpec<T extends JobType>(
     case 'add-stream':
       return (
         isFileDescriptor(candidate.file) &&
+        (candidate.replacesStream === undefined ||
+          (typeof candidate.replacesStream === 'number' &&
+            Number.isInteger(candidate.replacesStream) &&
+            candidate.replacesStream >= 0 &&
+            candidate.source.remuxStreams?.some(
+              (stream) =>
+                stream.index === candidate.replacesStream &&
+                stream.type === 'subtitle'
+            ) === true &&
+            candidate.editedCues !== undefined)) &&
         (candidate.editedCues === undefined ||
           (candidate.cues === undefined &&
             candidate.file.container === 'srt' &&

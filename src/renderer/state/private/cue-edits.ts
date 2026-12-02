@@ -95,6 +95,25 @@ export function isEmptyCueEdits(edits: CueEdits): boolean {
   );
 }
 
+/** Compares cue content in source order, independently of renderer keys. */
+export function haveSameCues(
+  a: readonly SubtitleCue[],
+  b: readonly SubtitleCue[]
+): boolean {
+  return (
+    a.length === b.length &&
+    a.every((cue, index) => {
+      const other = b[index];
+      return (
+        other &&
+        cue.text === other.text &&
+        cue.start === other.start &&
+        cue.end === other.end
+      );
+    })
+  );
+}
+
 /**
  * The edited view of a stream's cues: the pristine cues with the overlay's
  * offset, time shifts, and text overrides applied. Pure; returns `cues`

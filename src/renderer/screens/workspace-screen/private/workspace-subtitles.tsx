@@ -45,9 +45,10 @@ export const WorkspaceSubtitles: FC = memo(function WorkspaceSubtitles() {
       onRemoveCue={editing.removeCue}
       onOffset={editing.offsetCues}
       canExport={editing.canExport}
-      canSave={editing.canSave}
+      canRevert={editing.canRevert}
+      edited={editing.edited}
       onExport={editing.exportCues}
-      onSaveAsStream={editing.saveAsStream}
+      onRevert={editing.revertCues}
     />
   );
 });

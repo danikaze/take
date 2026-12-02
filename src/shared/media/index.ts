@@ -51,7 +51,10 @@ export type FileDescriptor = {
    */
   streamCount?: number;
   /** Probed stream order and codecs used to plan remuxes into another container. */
-  remuxStreams?: Pick<StreamDescriptor, 'index' | 'type' | 'codec' | 'title'>[];
+  remuxStreams?: Pick<
+    StreamDescriptor,
+    'index' | 'type' | 'codec' | 'title' | 'flags'
+  >[];
 };
 
 /**
@@ -112,6 +115,8 @@ export type SubtitleStreamDescriptor = StreamDescriptorBase & {
   type: 'subtitle';
   /** Number of cues; shown as `498 cues`. */
   cueCount?: number;
+  /** Whether the workspace has staged cue changes. */
+  cuesEdited?: boolean;
 };
 
 /** {@link StreamDescriptor} variant: an attachment (font, cover art, …). */

@@ -161,7 +161,10 @@ export type JobManager = {
    */
   create<T extends JobType>(type: T, spec: JobSpecs[T]): JobOf<T>;
   /** Updates an existing subtitle addition while it is still pending. */
-  updateSubtitleCues(jobId: string, cues: readonly SubtitleCue[]): void;
+  updateSubtitleCues(
+    jobId: string,
+    cues: readonly SubtitleCue[] | undefined
+  ): void;
   /**
    * Admits a `planned` run — `running` when nothing runs, else `queued` —
    * or, for a `failed` run, returns its jobs to pending, re-plans them
@@ -395,6 +398,9 @@ function stagingKey<T extends JobType>(
     }
     case 'add-stream': {
       const { source, file, cues } = spec as JobSpecs['add-stream'];
+      const { replacesStream } = spec as JobSpecs['add-stream'];
+      if (replacesStream !== undefined)
+        return JSON.stringify(['subtitle-edit', source.path, replacesStream]);
       return cues ? undefined : JSON.stringify(['add', source.path, file.path]);
     }
     case 'reorder-streams':

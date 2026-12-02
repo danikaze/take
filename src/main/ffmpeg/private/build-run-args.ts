@@ -39,7 +39,7 @@ function editedArgs(output: EditedOutput, plan: RunPlan): string[] {
     ? kept.flatMap((stream) => [
         '-map',
         typeof stream === 'number'
-          ? `0:${stream}`
+          ? sourceMap(stream)
           : `${stream.input + 1}:${stream.streamIndex}`,
       ])
     : [
@@ -73,12 +73,34 @@ function editedArgs(output: EditedOutput, plan: RunPlan): string[] {
       if (typeof stream === 'number') {
         const title = titles.get(stream);
         const language = languages.get(stream);
-        const codec = codecs.get(stream);
+        const replacement = output.subtitleReplacements?.get(stream);
+        const codec = replacement
+          ? (replacement.codec ?? 'srt')
+          : codecs.get(stream);
+        // FFmpeg disables implicit stream metadata copying when any explicit
+        // stream metadata map is present. Map the metadata for every track.
+        if (output.subtitleReplacements?.size)
+          args.push(`-map_metadata:s:${index}`, `0:s:${stream}`);
+        if (replacement) {
+          const flags = (replacement.flags ?? []).filter(
+            (flag) => flag !== 'default' && /^[a-z_]+$/.test(flag)
+          );
+          const isDefault = output.defaultStreams
+            ? output.defaultStreams.includes(stream)
+            : replacement.flags?.includes('default');
+          if (isDefault) flags.unshift('default');
+          args.push(`-disposition:${index}`, flags.join('+') || '0');
+        }
         if (codec !== undefined) args.push(`-c:${index}`, codec);
         if (language !== undefined)
           args.push(`-metadata:s:${index}`, `language=${language}`);
         if (title !== undefined) writeTitle(index, title);
       } else {
+        if (output.subtitleReplacements?.size)
+          args.push(
+            `-map_metadata:s:${index}`,
+            `${stream.input + 1}:s:${stream.streamIndex}`
+          );
         writeAddedTags(stream, index);
       }
     });
@@ -99,6 +121,13 @@ function editedArgs(output: EditedOutput, plan: RunPlan): string[] {
     args.push('-max_interleave_delta', '0');
   args.push(output.path);
   return args;
+
+  function sourceMap(index: number): string {
+    const replacement = output.subtitleReplacements?.get(index);
+    return replacement
+      ? `${replacement.input + 1}:${replacement.streamIndex}`
+      : `0:${index}`;
+  }
 
   function writeTitle(index: number, title: string): void {
     args.push(`-metadata:s:${index}`, `title=${title}`);

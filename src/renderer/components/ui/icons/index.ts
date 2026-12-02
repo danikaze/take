@@ -17,6 +17,7 @@ export { SubtitleStreamIcon } from './private/subtitle-stream-icon';
 export { AttachmentStreamIcon } from './private/attachment-stream-icon';
 export { LanguageFlag } from './private/flags/language-flag';
 export { AddIcon } from './private/add-icon';
+export { MinusIcon } from './private/minus-icon';
 export { RemoveIcon } from './private/remove-icon';
 export { ExtractIcon } from './private/extract-icon';
 export { MergeIcon } from './private/merge-icon';

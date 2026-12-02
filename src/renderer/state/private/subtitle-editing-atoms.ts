@@ -47,6 +47,11 @@ export const timelineWindowDurationAtom = atom<Milliseconds>(
   DEFAULT_TIMELINE_WINDOW
 );
 
+/** Cue revisions already written to an output for this workspace. */
+export const appliedCueEditsAtom = atom<ReadonlyMap<number | string, CueEdits>>(
+  new Map()
+);
+
 /**
  * Whether ANY subtitle stream has unapplied cue edits — the overlay drops
  * no-op entries (see `cue-edits.ts`), so presence is the whole check.
@@ -55,13 +60,19 @@ export const timelineWindowDurationAtom = atom<Milliseconds>(
  * stream's edits, not just the targeted one's, so that's what the
  * confirmation in `workspace.ts` must ask about.
  */
-export const hasAnyCueEditsAtom = atom((get) => get(cueEditsAtom).size > 0);
+export const hasAnyCueEditsAtom = atom((get) => {
+  const applied = get(appliedCueEditsAtom);
+  return [...get(cueEditsAtom)].some(
+    ([key, edits]) => applied.get(key) !== edits
+  );
+});
 
 /** Resets the whole editing state — for the workspace's load/close actions. */
 export const resetSubtitleEditingAtom = atom(null, (_get, set) => {
   set(primarySubtitleIndexAtom, undefined);
   set(editingSecondarySubtitleAtom, false);
   set(cueEditsAtom, new Map());
+  set(appliedCueEditsAtom, new Map());
   set(selectedCueIndexAtom, undefined);
   set(cueSearchAtom, '');
   set(timelineWindowDurationAtom, DEFAULT_TIMELINE_WINDOW);
