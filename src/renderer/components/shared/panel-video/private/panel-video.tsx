@@ -226,8 +226,10 @@ export const PanelVideo: FC<PanelVideoProps> = ({
       }
     >
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="relative flex aspect-video min-h-0 flex-1 items-center justify-center bg-ink">
-          {children ?? <span className="text-3xl text-ink-soft">▶</span>}
+        <div className="relative flex aspect-video min-h-0 flex-1 items-center justify-center bg-preview">
+          {children ?? (
+            <span className="text-3xl text-preview-placeholder">▶</span>
+          )}
           {subtitleOverlay ??
             (overlayCues && overlayCues.length > 0 && (
               <VideoOverlay

@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 
 import {
   getAllSettings,
+  getCacheFolder,
   setSetting,
   showCacheFolder,
   showCacheFolderDialog,
@@ -12,6 +13,11 @@ import { SETTING_DEFAULTS } from '@shared/api';
 import type { AppSettings, RendererSettingKey } from '@shared/api';
 
 import { log } from './logs';
+
+/** Resolves the configured cache path for the path copy action. */
+export function resolveCacheFolder(): Promise<string> {
+  return getCacheFolder();
+}
 
 export function openCacheFolder(): void {
   void showCacheFolder().catch((error: unknown) => {

@@ -5,13 +5,14 @@ import {
   SettingsRow,
 } from '@renderer/components/shared/settings-group';
 import { Button } from '@renderer/components/ui/button';
-import { ShowInFolderIcon } from '@renderer/components/ui/icons';
+import { Path } from '@renderer/components/ui/path';
 import { Select } from '@renderer/components/ui/select';
 import type { SelectOption } from '@renderer/components/ui/select';
 import { TooltipIcon } from '@renderer/components/ui/tooltip-icon';
 import {
   chooseCacheFolder,
   openCacheFolder,
+  resolveCacheFolder,
   useSetting,
 } from '@renderer/state/settings';
 import { USER_DATA_FOLDER_LABEL } from '@shared/api';
@@ -70,31 +71,16 @@ const SettingsAdvanced: FC<SettingsSectionProps> = ({ query }) => {
       )}
       {rowMatches(query, ADVANCED_SECTION, CACHE_FOLDER_ROW) && (
         <SettingsRow label={CACHE_FOLDER_ROW}>
-          {!cacheFolder ||
-          cacheFolder === USER_DATA_FOLDER_LABEL ||
-          cacheFolder.startsWith(`${USER_DATA_FOLDER_LABEL}/`) ? (
-            <code className="max-w-72 truncate font-mono" title={cacheFolder}>
-              {cacheFolder || `${USER_DATA_FOLDER_LABEL}/.cache`}
-            </code>
-          ) : (
-            <span className="max-w-72 truncate" title={cacheFolder}>
-              {cacheFolder}
-            </span>
-          )}
+          <Path
+            path={cacheFolder || `${USER_DATA_FOLDER_LABEL}/.cache`}
+            resolvePath={resolveCacheFolder}
+            onOpenFolder={openCacheFolder}
+          />
           <Button
             size="sm"
             onClick={() => void chooseCacheFolder(setCacheFolder)}
           >
             Choose folder…
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            square
-            ariaLabel="Open cache folder"
-            onClick={openCacheFolder}
-          >
-            <ShowInFolderIcon size={13} />
           </Button>
           {cacheFolder && (
             <Button size="sm" onClick={() => setCacheFolder('')}>

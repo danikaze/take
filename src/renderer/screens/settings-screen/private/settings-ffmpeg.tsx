@@ -6,7 +6,7 @@ import {
   SettingsRow,
 } from '@renderer/components/shared/settings-group';
 import { Button } from '@renderer/components/ui/button';
-import { Code } from '@renderer/components/ui/code';
+import { Path } from '@renderer/components/ui/path';
 import { Select } from '@renderer/components/ui/select';
 import { Spinner } from '@renderer/components/ui/spinner';
 import { Tag } from '@renderer/components/ui/tag';
@@ -19,6 +19,7 @@ import {
 } from '@renderer/state/ffmpeg';
 import { openFfmpegManager } from '@renderer/state/ffmpeg-install';
 import { log } from '@renderer/state/logs';
+import { openPathFolder } from '@renderer/state/path';
 import { useSetting } from '@renderer/state/settings';
 import { BINARY_NAMES, isFfmpegReady } from '@shared/api';
 import type {
@@ -66,25 +67,29 @@ const ERROR_LABELS: Record<BinaryErrorKind, string> = {
 const BinaryVersions: FC<{ status?: FfmpegStatus }> = ({ status }) => {
   if (!status) return <Spinner size={14} />;
   return (
-    <div className="min-w-0 space-y-1">
+    <div className="min-w-0 space-y-1 self-stretch">
       {BINARY_NAMES.map((name) => {
         const { version, path, error, source, managed } = status[name];
         return (
           <div
             key={name}
-            className="flex min-w-0 flex-wrap items-center gap-2 text-xs"
+            className="flex min-w-0 flex-col items-start gap-1 text-xs"
           >
-            <Code>{name}</Code>
-            {version === undefined ? (
-              <span className={error ? 'text-danger' : 'text-warn'}>
-                {error ? ERROR_LABELS[error.kind] : 'Not found'}
-              </span>
-            ) : (
-              <span className="select-text">{version}</span>
-            )}
-            {source === 'configured' && !managed && <Tag>configured path</Tag>}
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <strong>{name}</strong>
+              {version === undefined ? (
+                <span className={error ? 'text-danger' : 'text-warn'}>
+                  {error ? ERROR_LABELS[error.kind] : 'Not found'}
+                </span>
+              ) : (
+                <span className="select-text">{version}</span>
+              )}
+              {source === 'configured' && !managed && (
+                <Tag>configured path</Tag>
+              )}
+            </div>
             {path && (
-              <Code className="min-w-0 truncate select-text">{path}</Code>
+              <Path path={path} onOpenFolder={() => openPathFolder(path)} />
             )}
           </div>
         );
@@ -134,10 +139,10 @@ const SettingsFfmpeg: FC<SettingsSectionProps> = ({ query }) => {
     <SettingsGroup title="FFmpeg">
       {rowMatches(query, FFMPEG_SECTION, SYSTEM_ROW) && (
         <SettingsRow label="System install" align="start">
-          <div className="flex min-w-0 flex-col items-start gap-2">
+          <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
             <BinaryVersions status={resolution?.detected} />
             {hasOverride && (
-              <div className="min-w-0">
+              <div className="min-w-0 self-stretch">
                 <p className="mb-1 text-xs text-ink-soft">
                   Manually selected tools
                 </p>
@@ -174,7 +179,7 @@ const SettingsFfmpeg: FC<SettingsSectionProps> = ({ query }) => {
       )}
       {rowMatches(query, FFMPEG_SECTION, MANAGED_ROW) && (
         <SettingsRow label="Take install" align="start">
-          <div className="flex min-w-0 flex-col items-start gap-2">
+          <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
             <BinaryVersions status={resolution?.managed} />
             <div className="flex flex-wrap items-center gap-2">
               <Button

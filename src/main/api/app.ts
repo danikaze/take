@@ -1,5 +1,5 @@
-import { copyFile, mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { copyFile, mkdir, stat } from 'node:fs/promises';
+import { dirname, isAbsolute, join } from 'node:path';
 
 import { app, BrowserWindow, screen, shell } from 'electron';
 import type { IpcMainInvokeEvent } from 'electron';
@@ -31,6 +31,16 @@ export const appHandlers: Omit<AppApi['app'], 'setWorkspacePanels'> = {
     // here — the preload bakes them into `window.appConstants` — and the
     // resolved binaries have their own pushed namespace (`./ffmpeg`).
     return { isPackaged: app.isPackaged };
+  },
+
+  async showPathFolder(path) {
+    if (typeof path !== 'string' || !isAbsolute(path) || path.includes('\0')) {
+      throw new Error('Expected an absolute filesystem path');
+    }
+    const info = await stat(path);
+    const folder = info.isDirectory() ? path : dirname(path);
+    const error = await shell.openPath(folder);
+    if (error) throw new Error(error);
   },
 
   async openLicense(document) {

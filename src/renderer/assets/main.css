@@ -13,6 +13,8 @@
   --color-line-soft: #e3e3e8;
   --color-ink: #26262b;
   --color-ink-soft: #6f6f78;
+  --color-preview: #000000;
+  --color-preview-placeholder: #9a9aa4;
   /*
    * The accent is the app icon's bamboo green (Material light-green: 700 on
    * light, the icon's own 600 on dark); accent-soft and wave are tinted to
@@ -42,7 +44,12 @@
   }
 }
 
+:root {
+  color-scheme: light;
+}
+
 .dark {
+  color-scheme: dark;
   --color-app: #18181c;
   --color-panel: #232329;
   --color-line: #45454e;

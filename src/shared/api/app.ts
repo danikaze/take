@@ -49,6 +49,8 @@ export type AppApiNamespace = {
   getInfo(): Promise<AppInfo>;
   /** Opens the requested license document in the system viewer. */
   openLicense(document: 'app' | 'third-party'): Promise<void>;
+  /** Opens a local directory or the containing directory of a local file. */
+  showPathFolder(path: string): Promise<void>;
   /** Updates the native window minimum for the visible Workspace panels. */
   setWorkspacePanels(panels: LayoutPreset[]): Promise<void>;
 };
@@ -62,5 +64,6 @@ export const APP_METHOD_NAMES = [
   'ping',
   'getInfo',
   'openLicense',
+  'showPathFolder',
   'setWorkspacePanels',
 ] as const satisfies readonly (keyof AppApiNamespace & string)[];

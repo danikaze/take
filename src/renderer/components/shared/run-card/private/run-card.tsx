@@ -31,6 +31,8 @@ import {
 export type RunCardProps = {
   /** The run to render ({@link Run}). */
   run: Run;
+  /** Opens the run source's containing folder. */
+  onOpenSourceFolder?: () => void;
   /** The run's job rows (`shared/job-row`), in the run's order. */
   children: ReactNode;
   /** Planned only: called by "Run now" — the whole run. */
@@ -73,6 +75,7 @@ function statusLabel(status: RunStatus): TagVariant & string {
  */
 export const RunCard: FC<RunCardProps> = ({
   run,
+  onOpenSourceFolder,
   children,
   onRun,
   onDiscardAll,
@@ -90,9 +93,13 @@ export const RunCard: FC<RunCardProps> = ({
       <div className="flex flex-col gap-1.5">
         <header className="flex items-center gap-2">
           <Tag variant={status}>{status}</Tag>
-          <span className="flex min-w-0 items-baseline gap-1.5 text-xs text-ink-soft">
+          <span className="flex min-w-0 items-center gap-1.5 text-xs text-ink-soft">
             <span>Source</span>
-            <FileInfo file={run.source} />
+            <FileInfo
+              file={run.source}
+              align="center"
+              onOpenFolder={onOpenSourceFolder}
+            />
           </span>
           {run.status === 'done' && run.elapsed !== undefined && (
             <span className="text-xs whitespace-nowrap text-ink-soft">

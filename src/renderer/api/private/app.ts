@@ -14,6 +14,8 @@ export const getAppInfo: AppApi['app']['getInfo'] = () =>
   bridge().app.getInfo();
 export const openLicense: AppApi['app']['openLicense'] = (document) =>
   bridge().app.openLicense(document);
+export const showPathFolder: AppApi['app']['showPathFolder'] = (path) =>
+  bridge().app.showPathFolder(path);
 export const setWorkspacePanels: AppApi['app']['setWorkspacePanels'] = (
   panels
 ) => bridge().app.setWorkspacePanels(panels);

@@ -6,8 +6,13 @@ import { join } from 'node:path';
 import { _electron as electron, expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-import { BINARY_NAMES, isFfmpegReady } from '@shared/api';
-import type { AppApi, AppSettings, FfmpegStatus } from '@shared/api';
+import { apiEventChannel, BINARY_NAMES, isFfmpegReady } from '@shared/api';
+import type {
+  AppApi,
+  AppSettings,
+  FfmpegResolution,
+  FfmpegStatus,
+} from '@shared/api';
 
 import { createUserDataDir, launchArgs } from './launch';
 
@@ -89,7 +94,7 @@ test('resolves the binaries at launch and reports them in the shell and Settings
     const binary = status[name];
     if (binary.source === 'detected' && binary.path !== undefined) {
       await expect(
-        window.getByText(binary.path, { exact: true })
+        window.getByTitle(binary.path, { exact: true })
       ).toBeVisible();
     }
   }
@@ -108,6 +113,94 @@ test('resolves the binaries at launch and reports them in the shell and Settings
   expect(await readStatus(window)).toEqual(status);
 
   await app.close();
+});
+
+test('keeps long FFmpeg paths and their actions inside Settings', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    const path = `C:\\Tools\\${'long-directory-name\\'.repeat(8)}bin`;
+    const detected: FfmpegStatus = {
+      ffmpeg: {
+        source: 'detected',
+        version: '8.1',
+        path: `${path}\\ffmpeg.exe`,
+      },
+      ffprobe: {
+        source: 'detected',
+        version: '8.1',
+        path: 'C:\\Tools\\ffprobe.exe',
+      },
+    };
+    const resolution: FfmpegResolution = {
+      source: 'system',
+      detected,
+      active: detected,
+      system: detected,
+      managed: {
+        ffmpeg: { source: 'none' },
+        ffprobe: { source: 'none' },
+      },
+      systemChangedOnStartup: false,
+    };
+    await window.setViewportSize({ width: 1000, height: 700 });
+    const installer = window.getByRole('dialog', { name: 'Set up FFmpeg' });
+    await expect(window.getByRole('contentinfo')).toBeVisible();
+    if (await installer.isVisible()) {
+      await installer.getByRole('button', { name: 'Close' }).click();
+    }
+    await window
+      .getByRole('navigation', { name: 'Screens' })
+      .getByRole('button', { name: 'Settings' })
+      .click();
+    await app.evaluate(
+      ({ BrowserWindow }, { channel, resolution }) => {
+        BrowserWindow.getAllWindows()[0]?.webContents.send(channel, resolution);
+      },
+      { channel: apiEventChannel('ffmpeg.statusChanged'), resolution }
+    );
+    await window
+      .getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('button', { name: 'FFmpeg' })
+      .click();
+    const section = window
+      .getByRole('heading', { name: 'FFmpeg', exact: true })
+      .locator('xpath=ancestor::section[1]');
+    const ffmpegPath = section.getByTitle(detected.ffmpeg.path!);
+    await expect(ffmpegPath).toHaveText(detected.ffmpeg.path!);
+    const ffprobePath = await section
+      .getByTitle(detected.ffprobe.path!)
+      .boundingBox();
+    const ffprobeName = await section
+      .getByText('ffprobe', { exact: true })
+      .first()
+      .boundingBox();
+    expect(ffprobePath!.y).toBeGreaterThanOrEqual(
+      ffprobeName!.y + ffprobeName!.height
+    );
+    const prefix = ffmpegPath.locator(':scope > span').first();
+    await expect(prefix).toHaveText('C:\\');
+    await expect(prefix).toHaveCSS('flex-shrink', '0');
+    await expect
+      .poll(() =>
+        prefix.evaluate((span) => span.scrollWidth > span.clientWidth)
+      )
+      .toBe(false);
+    const suffix = ffmpegPath.locator(':scope > span').last();
+    await expect(suffix).toHaveCSS('direction', 'rtl');
+    await expect(suffix).toHaveCSS('text-overflow', 'ellipsis');
+    for (const name of ['Copy path', 'Open folder']) {
+      const buttons = section.getByRole('button', { name });
+      await expect(buttons).toHaveCount(2);
+      for (const button of await buttons.all()) {
+        await expect(button).toBeInViewport({ ratio: 1 });
+      }
+    }
+  } finally {
+    await app.close();
+  }
 });
 
 /**

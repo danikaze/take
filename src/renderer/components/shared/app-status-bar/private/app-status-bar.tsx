@@ -1,8 +1,7 @@
 import type { FC } from 'react';
 
-import { Button } from '@renderer/components/ui/button';
 import { FileInfo } from '@renderer/components/ui/file-info';
-import { ShowInFolderIcon, WarningIcon } from '@renderer/components/ui/icons';
+import { WarningIcon } from '@renderer/components/ui/icons';
 import type { FileDescriptor } from '@shared/media';
 
 /** Props for {@link AppStatusBar}. */
@@ -57,25 +56,19 @@ export const AppStatusBar: FC<AppStatusBarProps> = ({
   update,
 }) => {
   return (
-    <footer className="flex items-center gap-2 border-t border-line bg-panel px-3 py-1 font-mono text-[11px] text-ink-soft">
-      {file && onShowFolder && (
-        <Button
-          variant="ghost"
-          size="sm"
-          square
-          ariaLabel="Open media folder"
-          onClick={onShowFolder}
-        >
-          <ShowInFolderIcon size={13} />
-        </Button>
+    <footer className="flex h-8 shrink-0 items-center gap-2 border-t border-line bg-panel px-3 font-mono text-[11px] whitespace-nowrap text-ink-soft">
+      {file ? (
+        <FileInfo file={file} align="center" onOpenFolder={onShowFolder} />
+      ) : (
+        <span>no file loaded</span>
       )}
-      {file ? <FileInfo file={file} /> : <span>no file loaded</span>}
-      <span className="grow" />
+      <span className="flex-auto" />
       {!warning && update && (
         <button
           type="button"
           onClick={update.onClick}
-          className="cursor-pointer text-ok hover:underline"
+          title={update.text}
+          className="min-w-0 cursor-pointer truncate text-ok hover:underline"
         >
           {update.text}
         </button>
@@ -87,12 +80,12 @@ export const AppStatusBar: FC<AppStatusBarProps> = ({
           type="button"
           title="Open the Jobs screen"
           onClick={onJobsClick}
-          className="cursor-pointer hover:text-ink"
+          className="shrink-0 cursor-pointer hover:text-ink"
         >
           {jobsStatus}
         </button>
       ) : (
-        <span>{jobsStatus}</span>
+        <span className="shrink-0">{jobsStatus}</span>
       )}
     </footer>
   );
@@ -110,13 +103,16 @@ type WarningNoticeProps = {
 const WarningNotice: FC<WarningNoticeProps> = ({ text, onClick }) => {
   const content = (
     <>
-      <WarningIcon size={13} />
-      {text}
+      <WarningIcon size={13} className="shrink-0" />
+      <span className="truncate">{text}</span>
     </>
   );
   if (!onClick) {
     return (
-      <span className="inline-flex items-center gap-1 text-warn">
+      <span
+        title={text}
+        className="inline-flex min-w-0 items-center gap-1 text-warn"
+      >
         {content}
       </span>
     );
@@ -125,7 +121,8 @@ const WarningNotice: FC<WarningNoticeProps> = ({ text, onClick }) => {
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex cursor-pointer items-center gap-1 text-warn hover:underline"
+      title={text}
+      className="inline-flex min-w-0 cursor-pointer items-center gap-1 text-warn hover:underline"
     >
       {content}
     </button>

@@ -21,6 +21,8 @@ export type AppTopBarProps = {
   title?: string;
   /** The loaded file; omitted when no file is open (chip is hidden). */
   file?: FileDescriptor;
+  /** Opens the loaded file's containing folder. */
+  onShowFolder?: () => void;
   /** Called when the "Open media…" button is clicked. */
   onOpenMedia: () => void;
   openMediaDisabled?: boolean;
@@ -39,6 +41,7 @@ export type AppTopBarProps = {
 export const AppTopBar: FC<AppTopBarProps> = ({
   title,
   file,
+  onShowFolder,
   onOpenMedia,
   openMediaDisabled,
   onCloseFile,
@@ -47,7 +50,7 @@ export const AppTopBar: FC<AppTopBarProps> = ({
     <header className="flex items-center gap-2.5 border-b border-line bg-panel px-3 py-2">
       <span
         className={clsx(
-          'inline-flex items-center gap-1.5',
+          'inline-flex shrink-0 items-center gap-1.5',
           'text-sm font-bold tracking-wide text-ink'
         )}
       >
@@ -55,12 +58,18 @@ export const AppTopBar: FC<AppTopBarProps> = ({
         {title}
       </span>
       {file && (
-        <span className="inline-flex items-center gap-2 rounded-md border border-dashed border-line px-2.5 py-0.5 text-xs">
-          <FileInfo file={file} align="center" />
+        <span className="inline-flex min-w-0 items-center gap-2 rounded-md border border-dashed border-line px-2.5 py-0.5 text-xs">
+          <FileInfo
+            file={file}
+            align="center"
+            onOpenFolder={onShowFolder}
+            tooltipSide="bottom"
+          />
           <Tooltip content="Close file" side="bottom">
             <Button
               variant="ghost"
               size="sm"
+              className="shrink-0"
               ariaLabel="Close file"
               onClick={onCloseFile}
             >
@@ -69,8 +78,12 @@ export const AppTopBar: FC<AppTopBarProps> = ({
           </Tooltip>
         </span>
       )}
-      <span className="grow" />
-      <Button size="sm" disabled={openMediaDisabled} onClick={onOpenMedia}>
+      <Button
+        size="sm"
+        className="ms-auto shrink-0"
+        disabled={openMediaDisabled}
+        onClick={onOpenMedia}
+      >
         <OpenMediaIcon size={13} />
         Open media…
       </Button>

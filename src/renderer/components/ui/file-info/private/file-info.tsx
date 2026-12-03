@@ -1,14 +1,18 @@
 import { clsx } from 'clsx';
 import type { FC } from 'react';
 
-import { Code } from '@renderer/components/ui/code';
 import { DetailLine } from '@renderer/components/ui/detail-line';
+import { Path } from '@renderer/components/ui/path';
 import type { FileDescriptor } from '@shared/media';
 
 /** Props for {@link FileInfo}. */
 export type FileInfoProps = {
   /** The file to display ({@link FileDescriptor}). */
   file: FileDescriptor;
+  /** Opens the directory containing the file. */
+  onOpenFolder?: () => void;
+  /** Side of the path action buttons where their tooltips open. */
+  tooltipSide?: 'top' | 'bottom';
   /** Vertical alignment of the filename and its details. */
   align?: 'baseline' | 'center';
   /**
@@ -35,19 +39,27 @@ export type FileInfoProps = {
  */
 export const FileInfo: FC<FileInfoProps> = ({
   file,
+  onOpenFolder,
+  tooltipSide,
   align = 'baseline',
   className,
 }) => {
   return (
     <span
       className={clsx(
-        'inline-flex gap-2',
+        'inline-flex min-w-0 gap-2',
         align === 'center' ? 'items-center' : 'items-baseline',
         className
       )}
     >
-      <Code>{file.name}</Code>
+      <Path
+        path={file.path}
+        label={file.name}
+        onOpenFolder={onOpenFolder}
+        tooltipSide={tooltipSide}
+      />
       <DetailLine
+        className="shrink-0 whitespace-nowrap"
         details={{
           container: file.container,
           duration: file.duration,

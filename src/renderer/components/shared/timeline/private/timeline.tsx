@@ -249,37 +249,46 @@ export const Timeline: FC<TimelineProps> = ({
     <Card
       title="Timeline"
       titleActions={
-        <TimelineCueNavigation
-          registerCueNavigation={registerCueNavigation}
-          cues={cues}
-          secondaryCues={secondaryCues}
-          clock={clock}
-          duration={duration}
-          onSelectCue={onSelectCue && jumpToPrimaryCue}
-          onSelectSecondaryCue={onSelectSecondaryCue && jumpToSecondaryCue}
-        />
+        <>
+          <TimelineCueNavigation
+            registerCueNavigation={registerCueNavigation}
+            cues={cues}
+            secondaryCues={secondaryCues}
+            clock={clock}
+            duration={duration}
+            onSelectCue={onSelectCue && jumpToPrimaryCue}
+            onSelectSecondaryCue={onSelectSecondaryCue && jumpToSecondaryCue}
+          />
+          {(onMoveCueGroup || onMoveSecondaryCueGroup) && (
+            <>
+              <span aria-hidden="true" className="h-4 w-px shrink-0 bg-line" />
+              <div
+                role="group"
+                aria-label="Cue move mode"
+                className="flex gap-1"
+              >
+                {CUE_MOVE_MODES.map(({ mode, label, filled }) => (
+                  <Tooltip key={mode} content={label}>
+                    <Button
+                      size="sm"
+                      square
+                      ariaLabel={label}
+                      ariaPressed={cueMoveMode === mode}
+                      variant={cueMoveMode === mode ? 'primary' : 'secondary'}
+                      onClick={() => setCueMoveMode(mode)}
+                    >
+                      <CueMoveIcon size={14} filled={filled} />
+                    </Button>
+                  </Tooltip>
+                ))}
+              </div>
+            </>
+          )}
+        </>
       }
       flush
       actions={
         <>
-          {(onMoveCueGroup || onMoveSecondaryCueGroup) && (
-            <div role="group" aria-label="Cue move mode" className="flex gap-1">
-              {CUE_MOVE_MODES.map(({ mode, label, filled }) => (
-                <Tooltip key={mode} content={label}>
-                  <Button
-                    size="sm"
-                    square
-                    ariaLabel={label}
-                    ariaPressed={cueMoveMode === mode}
-                    variant={cueMoveMode === mode ? 'primary' : 'secondary'}
-                    onClick={() => setCueMoveMode(mode)}
-                  >
-                    <CueMoveIcon size={14} filled={filled} />
-                  </Button>
-                </Tooltip>
-              ))}
-            </div>
-          )}
           <Tooltip
             content={
               panCenter === undefined

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { _electron as electron, expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -68,6 +68,115 @@ test('scrolls settings beneath the fixed title and shell bars', async () => {
       .getByRole('main')
       .evaluate((main) => main.scrollHeight - main.clientHeight);
     expect(mainScroll).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('shortens paths in the middle and copies the resolved cache folder', async () => {
+  const userData = await createUserDataDir();
+  const suffix = `projects/${'long-segment-'.repeat(8)}final-cache`;
+  const folder = join(userData, suffix);
+  const app = await electron.launch({ args: launchArgs(userData) });
+  try {
+    const window = await app.firstWindow();
+    await window.evaluate(async (folder) => {
+      const { appApi } = globalThis as unknown as { appApi: AppApi };
+      await appApi.settings.set('cacheFolder', folder);
+    }, folder);
+    await window.reload();
+    await window.setViewportSize({ width: 900, height: 650 });
+    await window
+      .getByRole('navigation', { name: 'Screens' })
+      .getByRole('button', { name: 'Settings' })
+      .click();
+    const advanced = window
+      .getByRole('heading', { name: 'Advanced' })
+      .locator('xpath=ancestor::section[1]');
+    const path = advanced.locator('code');
+    const prefix = path.locator(':scope > span').first();
+    const suffixSpan = path.locator(':scope > span').last();
+    await expect(prefix).toHaveText('<userData>/');
+    await expect(prefix).toHaveCSS('text-overflow', 'ellipsis');
+    await expect
+      .poll(() =>
+        prefix.evaluate((span) => span.scrollWidth > span.clientWidth)
+      )
+      .toBe(true);
+    const renderedSuffix = () =>
+      suffixSpan.evaluate((span) => {
+        const range = span.ownerDocument.createRange();
+        range.selectNodeContents(span);
+        const text = range.getBoundingClientRect();
+        const box = span.getBoundingClientRect();
+        return {
+          leadingEdgeClipped: text.left < box.left,
+          trailingEdgeVisible: text.right <= box.right + 1,
+        };
+      });
+    await expect.poll(renderedSuffix).toEqual({
+      leadingEdgeClipped: true,
+      trailingEdgeVisible: true,
+    });
+    await window.setViewportSize({ width: 1800, height: 650 });
+    await expect(path).toHaveText(`<userData>/${suffix}`);
+    await expect.poll(renderedSuffix).toEqual({
+      leadingEdgeClipped: false,
+      trailingEdgeVisible: true,
+    });
+    await expect
+      .poll(() =>
+        prefix.evaluate((span) => span.scrollWidth > span.clientWidth)
+      )
+      .toBe(false);
+
+    await window.evaluate(() => {
+      const context = globalThis as unknown as {
+        navigator: { clipboard: object };
+        copiedPath?: string;
+      };
+      Object.defineProperty(context.navigator.clipboard, 'write', {
+        value: async ([item]: { getType(type: string): Promise<Blob> }[]) => {
+          if (!item) throw new Error('Expected clipboard data');
+          const blob = await item.getType('text/plain');
+          context.copiedPath = await blob.text();
+        },
+      });
+    });
+    await advanced.getByRole('button', { name: 'Copy path' }).click();
+    await expect
+      .poll(() => window.evaluate(() => Reflect.get(globalThis, 'copiedPath')))
+      .toBe(folder);
+    await expect(
+      advanced.getByRole('button', { name: 'Open folder' })
+    ).toBeEnabled();
+
+    const file = assetPath('sample-h264.mp4');
+    const opened = await app.evaluate(
+      async ({ BrowserWindow, shell }, file) => {
+        const window = BrowserWindow.getAllWindows()[0];
+        if (!window) throw new Error('Expected an app window');
+        const paths: string[] = [];
+        const originalOpen = shell.openPath;
+        shell.openPath = async (path) => {
+          paths.push(path);
+          return '';
+        };
+        try {
+          await window.webContents.executeJavaScript(
+            `appApi.app.showPathFolder(${JSON.stringify(file)})`
+          );
+          await window.webContents.executeJavaScript(
+            'appApi.settings.showCacheFolder()'
+          );
+          return paths;
+        } finally {
+          shell.openPath = originalOpen;
+        }
+      },
+      file
+    );
+    expect(opened).toEqual([dirname(file), folder]);
   } finally {
     await app.close();
   }
@@ -150,13 +259,17 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   // on any host theme.
   await window.getByRole('radio', { name: 'Dark' }).click();
   await expect(window.locator('html')).toHaveClass(/dark/);
+  await expect(window.getByRole('main')).toHaveCSS('color-scheme', 'dark');
   await window.getByRole('radio', { name: 'Light' }).click();
   await expect(window.locator('html')).not.toHaveClass(/dark/);
+  await expect(window.getByRole('main')).toHaveCSS('color-scheme', 'light');
   await window.emulateMedia({ colorScheme: 'dark' });
   await window.getByRole('radio', { name: 'System' }).click();
   await expect(window.locator('html')).toHaveClass(/dark/);
+  await expect(window.getByRole('main')).toHaveCSS('color-scheme', 'dark');
   await window.emulateMedia({ colorScheme: 'light' });
   await expect(window.locator('html')).not.toHaveClass(/dark/);
+  await expect(window.getByRole('main')).toHaveCSS('color-scheme', 'light');
   await window.emulateMedia({ colorScheme: null });
   await window.getByRole('radio', { name: 'Light' }).click();
   // About renders real data from appApi.app.getInfo(): the product name as

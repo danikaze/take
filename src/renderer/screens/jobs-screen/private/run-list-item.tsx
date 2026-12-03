@@ -5,6 +5,7 @@ import { RunCard } from '@renderer/components/shared/run-card';
 import { useFfmpegStatus } from '@renderer/state/ffmpeg';
 import { openFfmpegManager } from '@renderer/state/ffmpeg-install';
 import { useJobActions, useRun, useRunJobs } from '@renderer/state/jobs';
+import { openPathFolder } from '@renderer/state/path';
 import { canRunOnly } from '@shared/jobs';
 
 /** Props for {@link RunListItem}. */
@@ -55,6 +56,7 @@ export const RunListItem: FC<RunListItemProps> = ({ id }) => {
   return (
     <RunCard
       run={run}
+      onOpenSourceFolder={() => openPathFolder(run.source.path)}
       onRun={() => runNow(id)}
       onDiscardAll={() => discardPlannedRuns(id)}
       onCancel={() => cancelRun(id)}

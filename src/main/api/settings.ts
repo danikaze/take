@@ -27,6 +27,10 @@ import type { AppApi } from '@shared/api';
  * compile error.
  */
 export const settingsHandlers: AppApi['settings'] = {
+  async getCacheFolder() {
+    return resolveCacheFolder();
+  },
+
   async showCacheFolder() {
     const folder = resolveCacheFolder();
     try {

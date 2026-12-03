@@ -19,6 +19,7 @@ export {
   openLicense,
   ping,
   setWorkspacePanels,
+  showPathFolder,
 } from './private/app';
 export {
   showAddStreamDialog,
@@ -69,6 +70,7 @@ export {
   readMediaStreamSize,
 } from './private/media';
 export {
+  getCacheFolder,
   getAllSettings,
   setSetting,
   showCacheFolder,

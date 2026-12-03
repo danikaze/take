@@ -129,6 +129,7 @@ const App: FC = () => {
       <AppTopBar
         title={productName}
         file={media?.file}
+        onShowFolder={isDemoVideo ? undefined : showMediaFolder}
         onOpenMedia={() => void pickAndOpenMedia()}
         openMediaDisabled={ffmpegAvailability !== 'ready'}
         onCloseFile={closeFile}

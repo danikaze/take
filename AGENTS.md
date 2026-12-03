@@ -59,8 +59,8 @@ synchronization (global delay, per-line time and duration edits).
      app sessions in Settings → Advanced → Cache folder (defaults to
      `userData/.cache`, shown as `<userData>/.cache`). Choosing the user-data
      folder itself shows `<userData>`, and paths inside it use that prefix.
-     The folder picker opens at the resolved cache location. An icon beside
-     Choose folder opens the default or custom cache folder in the system file manager.
+     The folder picker opens at the resolved cache location. The cache path's
+     folder button opens the default or custom cache folder in the system file manager.
      The managed `take-media` subfolder stores versioned
      results, including converted preview audio, under the SHA-256 hex digest of device ID, inode, size, and
      modification time in nanoseconds. Ordinary same-volume renames reuse
@@ -100,6 +100,7 @@ synchronization (global delay, per-line time and duration edits).
      title order. The Subtitles header uses the same flags before the
      selected stream number. Both Preview track selectors and the Timeline's
      waveform track label and options show the same flags. The Preview
+     video canvas stays black in both themes. The Preview
      selectors shorten closed track labels with an ellipsis when space
      is tight. The preview (`panel-video`: track selects, overlay,
      transport), the subtitle editing set (`cue-table` — rows carry full-list
@@ -138,7 +139,8 @@ synchronization (global delay, per-line time and duration edits).
      `zoomBy(0.5)`/`zoomBy(2)`) — its blocks drag-edit cues per the
      wireframe (body = move preserving duration, edge handles = start/end
      preserving the other bound; 10 ms snap, 200 ms minimum). The Timeline's cue move mode buttons
-     choose one cue, all cues, or cues starting at or before/after the grabbed
+     follow the cue navigation buttons on the left, separated by a vertical
+     divider. They choose one cue, all cues, or cues starting at or before/after the grabbed
      cue, including equal starts. Group body drags shift only the grabbed
      track by one shared delta. Edge drags always resize one cue. Cue bars retain
      their full duration at the current zoom and the viewport clips offscreen
@@ -223,9 +225,19 @@ synchronization (global delay, per-line time and duration edits).
      FFmpeg reports it. The e2e test
      now smoke-tests the shell + navigation and drives the IPC round-trip
      directly through `window.appApi` (no UI calls the API until step 5).
-     The status bar has a ghost folder button before the filename for real
-     media. It opens the containing folder through `media.showFolder`,
-     using the current file path held by main.
+     The status bar has a fixed height and keeps its contents on a single
+     line. The top and status bars use the same `ui/path` component as the
+     FFmpeg binary paths, Advanced cache folder, and Jobs source labels.
+     Paths stay on one line. CSS gives the suffix priority, with the
+     ellipsis before the rest of the path. Absolute paths preserve their
+     root. Relative paths split after the first directory separator. Square bordered
+     buttons copy the full absolute path and open its folder or its file's
+     containing folder. FFmpeg paths always appear below the binary name and
+     version. FFmpeg's binary lists fit the available Settings
+     column width so even long installation paths can shorten. The bars
+     display the filename and reveal the full
+     path on hover. For real media, both bars open the containing folder
+     through `media.showFolder`, using the current file path held by main.
    - 3.6 ✅ About screen: identity + version + commit/build info (since the
      `appConstants` split: entirely synchronous from `useAppConstants()` —
      the ffmpeg row it carried until step 4 was DROPPED once the binaries
@@ -2945,7 +2957,9 @@ the list.
   `main.tsx` AWAITS before the first render so the stored values are in place
   for the first paint. `useThemeClass()` (called once by the shell) toggles
   the `dark` class on the document root from the cached theme — the same
-  mechanism as Storybook's theme toolbar. The MAIN-OWNED keys (the binary
+  mechanism as Storybook's theme toolbar. The root's CSS `color-scheme`
+  follows the class so native scrollbars match the active theme. The
+  MAIN-OWNED keys (the binary
   paths, roadmap 4.3) have no per-key view: every accessor is typed over
   `RendererSettingKey`, and `settings.set` rejects them — main writes them
   through `ffmpeg.setPaths`, and main reads its own store through

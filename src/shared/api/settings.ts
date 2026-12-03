@@ -576,6 +576,8 @@ export function sanitizeSettings(stored: unknown): AppSettings {
 export type SettingsApiNamespace = {
   /** Opens the resolved cache folder in the system file manager. */
   showCacheFolder(): Promise<void>;
+  /** Returns the actual absolute cache directory for copying to the clipboard. */
+  getCacheFolder(): Promise<string>;
   /**
    * Every setting, sanitized (see {@link sanitizeSettings}) — the renderer's
    * cache seeds from this once, before its first render.
@@ -600,6 +602,7 @@ export type SettingsApiNamespace = {
  */
 export const SETTINGS_METHOD_NAMES = [
   'showCacheFolder',
+  'getCacheFolder',
   'getAll',
   'set',
 ] as const satisfies readonly (keyof SettingsApiNamespace & string)[];

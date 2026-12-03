@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 
 /** Props for {@link Code}. */
 export type CodeProps = {
@@ -9,8 +9,10 @@ export type CodeProps = {
   wrap?: boolean;
   /** Extra classes merged after the built-in ones. */
   className?: string;
-  /** The code text to display, verbatim. */
-  children: string;
+  /** Full text to show on hover, for example when the snippet is truncated. */
+  title?: string;
+  /** The snippet content. */
+  children: ReactNode;
 };
 
 /**
@@ -23,10 +25,17 @@ export type CodeProps = {
  * <Code block>{job.command}</Code>
  * ```
  */
-export const Code: FC<CodeProps> = ({ block, wrap, className, children }) => {
+export const Code: FC<CodeProps> = ({
+  block,
+  wrap,
+  className,
+  title,
+  children,
+}) => {
   if (!block) {
     return (
       <code
+        title={title}
         className={clsx(
           'rounded border border-line-soft bg-app px-1 py-px font-mono text-[11px] text-ink',
           className
@@ -39,6 +48,7 @@ export const Code: FC<CodeProps> = ({ block, wrap, className, children }) => {
 
   return (
     <pre
+      title={title}
       className={clsx(
         'overflow-x-auto rounded-md border border-line-soft bg-app px-2.5 py-1.5',
         wrap ? 'whitespace-pre-wrap' : 'whitespace-pre',
