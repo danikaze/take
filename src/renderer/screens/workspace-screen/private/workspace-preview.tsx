@@ -8,7 +8,9 @@ import {
 import type { PanelVideoAudioNote } from '@renderer/components/shared/panel-video';
 import { Code } from '@renderer/components/ui/code';
 import { useDialog } from '@renderer/components/ui/dialog';
+import { useAppConstants } from '@renderer/shared/app-constants';
 import type { PlaybackClock } from '@renderer/shared/playback';
+import { shortcutLabels } from '@renderer/shared/shortcuts';
 import { log } from '@renderer/state/logs';
 import { useNavigation } from '@renderer/state/navigation';
 import { useSetting } from '@renderer/state/settings';
@@ -21,6 +23,7 @@ import {
   useWorkspaceSubtitleStreams,
 } from '@renderer/state/workspace';
 import type { AudioProxyView, LoadedMedia } from '@renderer/state/workspace';
+import { ShortcutCommand, effectiveShortcut } from '@shared/api/shortcuts';
 import { isPreviewPlayableAudio } from '@shared/media';
 import type { AudioStreamDescriptor } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
@@ -160,6 +163,13 @@ function audioNoteFor(
  */
 const WorkspacePreviewView: FC<WorkspacePreviewProps> = ({ media }) => {
   const playback = usePlayback();
+  const [shortcutOverrides] = useSetting('shortcuts');
+  const { isMac, cmdOrControlKeySymbol } = useAppConstants();
+  const playShortcut = effectiveShortcut(
+    shortcutOverrides,
+    ShortcutCommand.PlayPause,
+    isMac
+  );
   const { videoUrl, isDemoVideo, closeFile } = useLoadedMedia();
   const audioProxy = useAudioProxy();
   const { ensureAudioProxy } = audioProxy;
@@ -353,6 +363,13 @@ const WorkspacePreviewView: FC<WorkspacePreviewProps> = ({ media }) => {
   return (
     <>
       <PanelVideo
+        playShortcutLabel={
+          playShortcut
+            ? shortcutLabels(playShortcut, isMac, cmdOrControlKeySymbol).join(
+                ' + '
+              )
+            : undefined
+        }
         audioStreams={audioStreams}
         subtitleStreams={subtitleStreams}
         selectedAudioIndex={playback.selectedAudioIndex}

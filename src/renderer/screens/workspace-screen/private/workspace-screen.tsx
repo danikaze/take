@@ -5,6 +5,7 @@ import { useFileDrop } from '@renderer/screens/use-file-drop';
 import {
   addDroppedStream,
   openDroppedFile,
+  toggleWorkspacePanel,
   useLayoutPreset,
   useWorkspaceLayout,
   useWorkspacePanelOverrides,
@@ -12,7 +13,7 @@ import {
 } from '@renderer/state/workspace';
 import type { LoadedMedia } from '@renderer/state/workspace';
 import { LAYOUT_PANELS, WORKSPACE_LAYOUT_PRESETS } from '@shared/api';
-import type { LayoutPreset, WorkspaceLayout } from '@shared/api';
+import type { WorkspaceLayout } from '@shared/api';
 import { PANEL_MIN_WIDTHS, WORKSPACE_ROW_MIN_HEIGHTS } from '@shared/constants';
 
 import { PanelResizeHandle } from './panel-resize-handle';
@@ -87,16 +88,6 @@ export const WorkspaceScreen: FC<WorkspaceScreenProps> = ({ media }) => {
     layout.timeline?.[1] ?? overrides.timelineHeight ?? defaults.timeline![1];
   const splitRows = showTimeline && columns.length > 0;
 
-  const togglePanel = (panel: LayoutPreset): void => {
-    setOverrides((current) => ({
-      ...current,
-      visibility: {
-        ...current.visibility,
-        [panel]: !visiblePanels.includes(panel),
-      },
-    }));
-  };
-
   const resizeColumns = (tracks: number[], commit: boolean): void => {
     const available = widths.reduce((sum, width) => sum + width, 0);
     const shares = distributeShares(tracks, available);
@@ -149,7 +140,7 @@ export const WorkspaceScreen: FC<WorkspaceScreenProps> = ({ media }) => {
       <WorkspaceToolbar
         onPresetChange={setPreset}
         visiblePanels={visiblePanels}
-        onTogglePanel={togglePanel}
+        onTogglePanel={toggleWorkspacePanel}
       />
       <div
         style={{

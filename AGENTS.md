@@ -2861,7 +2861,7 @@ the list.
   offset nudge still moves time-edited cues with the rest of the stream);
   the edited cue list derives as pristine ⊕ overlay, so the diff IS the
   state. The Subtitles panel offsets all cues in 100 ms steps by default,
-  10 s with Ctrl, 1 s with Shift, and 10 ms with Alt. Each offset button's
+  10 s with CommandOrControl, 1 s with Shift, and 10 ms with Alt. Each offset button's
   tooltip shows the current step as modifier keys change. It skips any step
   that would move a cue before zero or beyond the known media duration.
   A direction is disabled when even the 10 ms step cannot fit.
@@ -2905,6 +2905,36 @@ the list.
   the dev app before judging UI behavior — a half-swapped session can show
   layouts/values that no clean start reproduces. The e2e suite always runs a
   fresh build, which is the reference when dev and e2e disagree.
+- **Configurable workspace shortcuts** are defined in `src/shared/api/shortcuts.ts`
+  and edited in Settings → Shortcuts. The table groups global operations,
+  screen selection, Workspace panels, playback, track selection, Timeline, and
+  subtitle editing commands. Both Settings filters match group labels as well as commands.
+  The settings store persists key/modifier
+  overrides; missing entries use defaults, and null disables a command.
+  A saved assignment takes precedence over a conflicting default.
+  Shift+Left/Right select and seek to the previous/next cue across the
+  displayed Timeline tracks and resume playhead follow. CommandOrControl+Left/Right
+  use Playback's long jump span (30 seconds by default), with Command on macOS
+  and Ctrl on Windows and Linux. Defaults and captured shortcuts use the same
+  CommandOrCtrl modifier bit. Older macOS bindings stored with Meta still work.
+  Global defaults include 1 / 2 / 3 / 9 / 0 for Workspace / Jobs / Settings / Logs / About,
+  CommandOrCtrl+Enter for Run all jobs, CommandOrCtrl+O for the media picker,
+  and CommandOrCtrl+W to close open
+  media through the shell's normal discard confirmation. Workspace shortcuts
+  require loaded media and the active Workspace screen. Q / W / E / R toggle
+  Preview / Streams / Subtitles / Timeline. Z / Shift+Z cycle the Timeline
+  cue move modes forward / backward, wrapping through one cue, all cues,
+  this and later cues, and this and earlier cues. C resumes Timeline
+  follow; A / Shift+A cycle preview audio (also the waveform source), and
+  S / Shift+S cycle preview subtitle tracks, wrapping through none as the first option.
+  N adds a cue at the playhead, CommandOrCtrl+F focuses the Subtitles search,
+  and - / = zoom the Timeline out / in. Focused text inputs, text areas, and
+  editable content own their keystrokes.
+  New Shift-modified printable bindings also store the physical key code.
+  Their displayed label comes from Chromium's keyboard map, falling back
+  to the character reported at capture. The renderer's shell mounts one
+  shortcut manager that calls existing workspace
+  actions and suspends dispatch while a cell listens for input.
 - **Settings persist on disk, main-owned** (roadmap 3.17): an `electron-store`
   file (`settings.json` in `app.getPath('userData')`, atomic writes) behind
   the `settings` API namespace (`getAll` + `set`, both validating against the

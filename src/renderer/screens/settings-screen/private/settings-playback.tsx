@@ -5,7 +5,6 @@ import {
   SettingsRow,
 } from '@renderer/components/shared/settings-group';
 import { Checkbox } from '@renderer/components/ui/checkbox';
-import { Kbd } from '@renderer/components/ui/kbd';
 import { TooltipIcon } from '@renderer/components/ui/tooltip-icon';
 import { useSetting } from '@renderer/state/settings';
 import { MIN_JUMP_SPAN } from '@shared/api';
@@ -42,32 +41,12 @@ export const SettingsPlayback: FC<SettingsSectionProps> = ({ query }) => {
   return (
     <SettingsGroup title="Playback">
       {rowMatches(query, PLAYBACK_SECTION, SHORT_JUMP_ROW) && (
-        <SettingsRow
-          label={
-            <>
-              Short jump{' '}
-              <TooltipIcon align="start">
-                <Kbd>←</Kbd>/<Kbd>→</Kbd>
-              </TooltipIcon>
-            </>
-          }
-          hint="seconds"
-        >
+        <SettingsRow label="Short jump" hint="seconds">
           <SettingNumberInput setting="shortJumpSpan" min={MIN_JUMP_SPAN} />
         </SettingsRow>
       )}
       {rowMatches(query, PLAYBACK_SECTION, LONG_JUMP_ROW) && (
-        <SettingsRow
-          label={
-            <>
-              Long jump{' '}
-              <TooltipIcon align="start">
-                <Kbd>Shift</Kbd>+<Kbd>←</Kbd>/<Kbd>→</Kbd>
-              </TooltipIcon>
-            </>
-          }
-          hint="seconds"
-        >
+        <SettingsRow label="Long jump" hint="seconds">
           <SettingNumberInput setting="longJumpSpan" min={MIN_JUMP_SPAN} />
         </SettingsRow>
       )}

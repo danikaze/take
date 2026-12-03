@@ -17,6 +17,7 @@ import { SettingsScreen } from '@renderer/screens/settings-screen';
 import { WelcomeScreen } from '@renderer/screens/welcome-screen';
 import { WorkspaceScreen } from '@renderer/screens/workspace-screen';
 import { useAppConstants } from '@renderer/shared/app-constants';
+import { ShortcutManager } from '@renderer/shortcut-manager';
 import {
   useActiveFfmpegUpdate,
   useFfmpegAvailability,
@@ -65,7 +66,7 @@ const SCREEN_VIEWS: Record<Exclude<ScreenName, 'workspace'>, ReactNode> = {
  * bar, and the active screen between them. Screen switching is the
  * navigation atom (no router — see AGENTS.md "State management"). Also
  * home of the ONE "discard unsaved changes?" dialog: every way of opening or
- * closing media (top bar, drop, a future shortcut) funnels into the
+ * closing media (top bar, drop, keyboard shortcut) funnels into the
  * workspace state's pending media request, and the shell renders it —
  * whichever screen is active. Same for the ONE "could not open" dialog, fed
  * by the state's last failed open (a vanished file, a folder, …). While the
@@ -121,6 +122,10 @@ const App: FC = () => {
 
   return (
     <div className="flex h-screen flex-col bg-app text-ink">
+      <ShortcutManager
+        hasMedia={media !== undefined}
+        canOpenMedia={ffmpegAvailability === 'ready'}
+      />
       <AppTopBar
         title={productName}
         file={media?.file}

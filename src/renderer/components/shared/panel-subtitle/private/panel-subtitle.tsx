@@ -1,4 +1,4 @@
-import { useMemo, type FC } from 'react';
+import { useMemo, type FC, type Ref } from 'react';
 
 import { CueTable } from '@renderer/components/shared/cue-table';
 import { Button } from '@renderer/components/ui/button';
@@ -50,6 +50,7 @@ export type PanelSubtitleProps = {
   secondaryTrack?: boolean;
   /** Text filter applied to the cue list (kept by the caller). */
   search?: string;
+  searchRef?: Ref<HTMLInputElement>;
   /** Tint overlapping cues red (mirrors the setting). */
   overlapWarning?: OverlapWarning;
   /** Called with the new filter text on every keystroke. */
@@ -108,6 +109,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   cueRevealRequest,
   secondaryTrack,
   search = '',
+  searchRef,
   overlapWarning,
   onSearchChange,
   onSelectCue,
@@ -213,6 +215,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
             </Button>
           )}
           <Input
+            ref={searchRef}
             size="sm"
             value={search}
             onChange={(value) => onSearchChange?.(value)}

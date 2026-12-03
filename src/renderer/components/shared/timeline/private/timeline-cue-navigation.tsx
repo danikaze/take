@@ -1,19 +1,27 @@
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 
 import { Button } from '@renderer/components/ui/button';
 import { GoToBeginningIcon, GoToEndIcon } from '@renderer/components/ui/icons';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { cueTimingSource } from '@renderer/shared/cue-identity';
-import { usePlaybackPosition } from '@renderer/shared/playback';
+import {
+  playbackPositionAt,
+  usePlaybackPosition,
+} from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import type { SubtitleCue } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
+
+export type RegisterCueNavigation = (
+  navigate: (direction: -1 | 1) => void
+) => () => void;
 
 type CueNavigationProps = {
   cues: readonly SubtitleCue[];
   secondaryCues?: readonly SubtitleCue[];
   clock: PlaybackClock;
   duration: Milliseconds;
+  registerCueNavigation?: RegisterCueNavigation;
   onSelectCue?: (index: number) => void;
   onSelectSecondaryCue?: (index: number) => void;
 };
@@ -39,12 +47,25 @@ function lowerBound(
   return low;
 }
 
+function targetAt(
+  targets: readonly CueTarget[],
+  position: Milliseconds,
+  direction: -1 | 1
+): CueTarget | undefined {
+  const boundary = lowerBound(targets, position);
+  if (direction < 0) return targets[boundary - 1];
+  return targets[
+    targets[boundary]?.start === position ? boundary + 1 : boundary
+  ];
+}
+
 /** Cue navigation follows playback without updating the rest of the header. */
 export const TimelineCueNavigation = memo(function TimelineCueNavigation({
   cues,
   secondaryCues,
   clock,
   duration,
+  registerCueNavigation,
   onSelectCue,
   onSelectSecondaryCue,
 }: CueNavigationProps) {
@@ -74,12 +95,20 @@ export const TimelineCueNavigation = memo(function TimelineCueNavigation({
     onSelectCue,
     onSelectSecondaryCue,
   ]);
-  const boundary = lowerBound(targets, position);
-  const previous = targets[boundary - 1];
-  const next =
-    targets[boundary]?.start === position
-      ? targets[boundary + 1]
-      : targets[boundary];
+  useEffect(() => {
+    if (!registerCueNavigation) return;
+    return registerCueNavigation((direction) => {
+      const livePosition = Math.min(
+        Math.max(0, playbackPositionAt(clock, performance.now())),
+        duration
+      );
+      const target = targetAt(targets, livePosition, direction);
+      target?.select(target.index);
+    });
+  }, [clock, duration, registerCueNavigation, targets]);
+
+  const previous = targetAt(targets, position, -1);
+  const next = targetAt(targets, position, 1);
 
   return (
     <div className="flex flex-none items-center gap-1">

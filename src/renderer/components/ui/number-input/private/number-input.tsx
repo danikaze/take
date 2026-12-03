@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FC, KeyboardEvent } from 'react';
 
 import { Input } from '@renderer/components/ui/input';
+import { useAppConstants } from '@renderer/shared/app-constants';
 import { useCaretRestore } from '@renderer/shared/caret';
 
 /** Props for {@link NumberInput}. */
@@ -60,8 +61,11 @@ function isOnStep(value: number, base: number, step: number): boolean {
  * @param event - The arrow-key event.
  * @returns The multiplier for this press.
  */
-function stepFactor(event: KeyboardEvent<HTMLInputElement>): number {
-  if (event.metaKey || event.ctrlKey) return 100;
+function stepFactor(
+  event: KeyboardEvent<HTMLInputElement>,
+  isMac: boolean
+): number {
+  if (isMac ? event.metaKey : event.ctrlKey) return 100;
   if (event.shiftKey) return 10;
   if (event.altKey) return 0.1;
   return 1;
@@ -176,6 +180,7 @@ export const NumberInput: FC<NumberInputProps> = ({
   size,
   className,
 }) => {
+  const { isMac } = useAppConstants();
   const [text, setText] = useState(() => String(value));
   // The last value this input committed (or was seeded with): a `value`
   // prop that differs must come from outside, so it replaces the draft.
@@ -217,7 +222,7 @@ export const NumberInput: FC<NumberInputProps> = ({
     const current =
       text.trim() !== '' && Number.isFinite(typed) ? typed : value;
     const direction = event.key === 'ArrowUp' ? 1 : -1;
-    const next = stepFrom(current, direction, stepFactor(event), bounds);
+    const next = stepFrom(current, direction, stepFactor(event, isMac), bounds);
     const nextText = String(next);
     setText(nextText);
     if (!commitOnBlur) {

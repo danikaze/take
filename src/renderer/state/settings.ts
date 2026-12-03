@@ -100,6 +100,7 @@ const settingAtoms = {
   startupMode: settingAtom('startupMode'),
   editedOutputFormat: settingAtom('editedOutputFormat'),
   recentFileLimit: settingAtom('recentFileLimit'),
+  shortcuts: settingAtom('shortcuts'),
   shortJumpSpan: settingAtom('shortJumpSpan'),
   longJumpSpan: settingAtom('longJumpSpan'),
   convertPreviewAudio: settingAtom('convertPreviewAudio'),

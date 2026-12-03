@@ -3,6 +3,10 @@ import type { FC } from 'react';
 
 import { Timeline } from '@renderer/components/shared/timeline';
 import { useSetting } from '@renderer/state/settings';
+import {
+  registerTimelineControls,
+  registerTimelineCueNavigation,
+} from '@renderer/state/shortcuts';
 import { useTimeline } from '@renderer/state/subtitle-editing';
 import {
   usePlayback,
@@ -41,6 +45,8 @@ export const WorkspaceTimeline: FC = memo(function WorkspaceTimeline() {
 
   return (
     <Timeline
+      registerCueNavigation={registerTimelineCueNavigation}
+      registerControls={registerTimelineControls}
       cues={timeline.cues}
       secondaryCues={timeline.secondaryCues}
       cueLanguages={timeline.cueLanguages}

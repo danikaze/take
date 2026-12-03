@@ -109,12 +109,8 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
     window.getByRole('heading', { name: 'Take', exact: true })
   ).toBeVisible();
 
-  // Nav rail: switch to Jobs, then Settings. Scoped to the rail by its
-  // accessible name — other shell buttons may mention the screen names too
-  // (e.g. the status bar's "no background jobs"), and the Settings screen
-  // has a second navigation landmark (its section index).
-  const navRail = window.getByRole('navigation', { name: 'Screens' });
-  await navRail.getByRole('button', { name: 'Jobs' }).click();
+  // Global shortcuts navigate even before media is open.
+  await window.keyboard.press('2');
   await expect(window.getByRole('heading', { name: 'Jobs' })).toBeVisible();
 
   // A fresh launch has no jobs: the guidance empty state (the real flows —
@@ -126,7 +122,7 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
     .boundingBox())!;
   const jobsRight = jobs.x + jobs.width;
 
-  await navRail.getByRole('button', { name: 'Settings' }).click();
+  await window.keyboard.press('3');
   await expect(window.getByRole('heading', { name: 'Settings' })).toBeVisible();
   const settingsIndex = (await window
     .getByRole('navigation', { name: 'Settings sections' })
@@ -165,7 +161,9 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await window.getByRole('radio', { name: 'Light' }).click();
   // About renders real data from appApi.app.getInfo(): the product name as
   // the heading and the package.json version.
-  await navRail.getByRole('button', { name: 'About' }).click();
+  await window.keyboard.press('9');
+  await expect(window.getByRole('heading', { name: 'Logs' })).toBeVisible();
+  await window.keyboard.press('0');
   await expect(
     window.getByRole('heading', { name: 'Take', exact: true })
   ).toBeVisible();
@@ -175,10 +173,35 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   // video + streams layout. Selecting a subtitle stream (row #3) targets the
   // editor at it and auto-switches to the layout that shows it; the preset
   // buttons swap panels back.
-  await navRail.getByRole('button', { name: 'Workspace' }).click();
+  await window.keyboard.press('1');
   await window.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
   await expect(window.getByRole('heading', { name: 'Preview' })).toBeVisible();
   await expect(window.getByRole('heading', { name: 'Streams' })).toBeVisible();
+  const previewPanel = window
+    .getByRole('heading', { name: 'Preview' })
+    .locator('xpath=ancestor::section[1]');
+  await window.keyboard.press('a');
+  await expect(previewPanel.getByText(/English stereo/)).toBeVisible();
+  await window.keyboard.press('Shift+A');
+  await expect(previewPanel.getByText(/Japanese 5.1/)).toBeVisible();
+  await window.keyboard.press('s');
+  await expect(previewPanel.getByText(/#3 .*Japanese/)).toBeVisible();
+  await window.keyboard.press('s');
+  await expect(previewPanel.getByText(/#4 .*English/)).toBeVisible();
+  await window.keyboard.press('Shift+S');
+  await expect(previewPanel.getByText(/#3 .*Japanese/)).toBeVisible();
+  await window.keyboard.press('Shift+S');
+  await expect(
+    previewPanel.getByRole('button', { name: 'Subtitle' })
+  ).toHaveText('none');
+  await window.keyboard.press('Shift+S');
+  await expect(previewPanel.getByText(/#5 .*English/)).toBeVisible();
+  await window.keyboard.press('s');
+  await expect(
+    previewPanel.getByRole('button', { name: 'Subtitle' })
+  ).toHaveText('none');
+  await window.keyboard.press('s');
+  await expect(previewPanel.getByText(/#3 .*Japanese/)).toBeVisible();
   const subtitleRow = window.locator('[data-stream-index="3"]');
   const infoButton = subtitleRow.getByRole('button', { name: 'Stream info' });
   await expect(infoButton).toBeHidden();
@@ -201,6 +224,11 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   // renders the same cue text as the table row).
   await expect(window.getByText('ここはどこだ？').first()).toBeVisible();
 
+  await window.keyboard.press('ControlOrMeta+f');
+  const cueSearch = window.getByPlaceholder('Search…', { exact: true });
+  await expect(cueSearch).toBeFocused();
+  await window.getByRole('heading', { name: 'Timeline' }).click();
+
   const previousCue = window.getByRole('button', {
     name: 'Previous subtitle cue',
   });
@@ -209,10 +237,59 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await nextCue.click();
   await expect(window.locator('textarea')).toHaveValue('ここはどこだ？');
   await expect(previousCue).toBeDisabled();
-  await nextCue.click();
+  await window.keyboard.press('Shift+ArrowRight');
   await expect(window.locator('textarea')).toHaveValue('静かに。誰か来る。');
-  await previousCue.click();
+  await window.keyboard.press('Shift+ArrowLeft');
   await expect(window.locator('textarea')).toHaveValue('ここはどこだ？');
+
+  const cueText = window.locator('textarea');
+  await cueText.press('End');
+  await cueText.press('2');
+  await expect(cueText).toHaveValue('ここはどこだ？2');
+  await cueText.press('Backspace');
+  await expect(cueText).toHaveValue('ここはどこだ？');
+
+  const center = window.getByRole('button', { name: 'Center', exact: true });
+  await expect(center).toBeDisabled();
+  const firstTimelineCue = window.getByRole('button', {
+    name: 'ここはどこだ？',
+  });
+  await window.getByRole('heading', { name: 'Timeline' }).click();
+  const originalCueWidth = (await firstTimelineCue.boundingBox())!.width;
+  await window.keyboard.press('=');
+  await expect
+    .poll(async () => (await firstTimelineCue.boundingBox())!.width)
+    .toBeGreaterThan(originalCueWidth);
+  await window.keyboard.press('-');
+  await expect
+    .poll(async () => (await firstTimelineCue.boundingBox())!.width)
+    .toBeCloseTo(originalCueWidth);
+  await firstTimelineCue.hover();
+  await window.mouse.wheel(0, 180);
+  await expect(center).toBeEnabled();
+  await window.getByRole('heading', { name: 'Timeline' }).click();
+  await window.keyboard.press('c');
+  await expect(center).toBeDisabled();
+
+  const modes = window.getByRole('group', { name: 'Cue move mode' });
+  const modeNames = [
+    'Move one cue',
+    'Move all cues in the track',
+    'Move this cue and all cues starting at or after it',
+    'Move this cue and all cues starting at or before it',
+  ];
+  for (const name of [...modeNames.slice(1), modeNames[0]!]) {
+    await window.keyboard.press('z');
+    await expect(
+      modes.getByRole('button', { name, exact: true })
+    ).toHaveAttribute('aria-pressed', 'true');
+  }
+  for (const name of [...modeNames].reverse()) {
+    await window.keyboard.press('Shift+Z');
+    await expect(
+      modes.getByRole('button', { name, exact: true })
+    ).toHaveAttribute('aria-pressed', 'true');
+  }
 
   // Keep the cue list short enough to exercise scrolling at this viewport.
   const cueViewport = window.getByRole('table').locator('..');
@@ -410,7 +487,7 @@ test('resizes Workspace panels in all three presets', async () => {
     const previewWidth = (await preview.boundingBox())!.width;
     const subtitlesWidth = (await subtitles.boundingBox())!.width;
     expect(previewWidth).toBeGreaterThan(subtitlesWidth);
-    await streamsToggle.click();
+    await window.keyboard.press('w');
     await expect(streamsToggle).toHaveAttribute('aria-pressed', 'false');
     await expect(window.getByRole('heading', { name: 'Streams' })).toHaveCount(
       0
@@ -428,13 +505,24 @@ test('resizes Workspace panels in all three presets', async () => {
 
     const timelineToggle = panels.getByRole('button', { name: 'Timeline' });
     const previewHeight = (await preview.boundingBox())!.height;
-    await timelineToggle.click();
+    await window.keyboard.press('r');
+    await expect(timelineToggle).toHaveAttribute('aria-pressed', 'false');
     await expect(timeline).toHaveCount(0);
     expect((await preview.boundingBox())!.height).toBeGreaterThan(
       previewHeight
     );
     await timelineToggle.click();
     await expect(timeline).toBeVisible();
+    for (const [key, panel] of [
+      ['q', 'Preview'],
+      ['e', 'Subtitles'],
+    ] as const) {
+      const toggle = panels.getByRole('button', { name: panel });
+      await window.keyboard.press(key);
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      await window.keyboard.press(key);
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    }
 
     const previewToggle = panels.getByRole('button', { name: 'Preview' });
     await previewToggle.click();
@@ -696,8 +784,8 @@ test('confirms before discarding unsaved changes on open, drop, and close', asyn
   await window.getByRole('button', { name: 'Add' }).click();
   await expect(staged).toBeVisible();
 
-  // Close file: asks; Cancel changes nothing.
-  await window.getByRole('button', { name: 'Close file' }).click();
+  // Closing by shortcut uses the same confirmation.
+  await window.keyboard.press('ControlOrMeta+w');
   await expect(
     window.getByRole('heading', { name: 'Discard unsaved changes?' })
   ).toBeVisible();
@@ -712,7 +800,7 @@ test('confirms before discarding unsaved changes on open, drop, and close', asyn
   // return a fixture), then the SAME question, now naming the pick; Cancel
   // keeps the demo and its staged change.
   await stubOpenDialog(app, assetPath('sample-h265.mp4'));
-  await window.getByRole('button', { name: 'Open media…' }).click();
+  await window.keyboard.press('ControlOrMeta+o');
   await expect(
     window.getByRole('heading', { name: 'Discard unsaved changes?' })
   ).toBeVisible();

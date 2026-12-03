@@ -83,6 +83,8 @@ export type PanelVideoProps = {
   onSelectSubtitle?: (index: number | undefined) => void;
   /** Called when the play/pause button is clicked. */
   onTogglePlay?: () => void;
+  /** Formatted key combination, when Play/Pause has a configured shortcut. */
+  playShortcutLabel?: string;
   /** Called with the target position when seeking on the time bar. */
   onSeek?: (position: Milliseconds) => void;
   /** Called by the "jump back" transport button (span is a setting). */
@@ -141,6 +143,7 @@ export const PanelVideo: FC<PanelVideoProps> = ({
   onSelectAudio,
   onSelectSubtitle,
   onTogglePlay,
+  playShortcutLabel,
   onSeek,
   onJumpBack,
   onJumpForward,
@@ -271,7 +274,13 @@ export const PanelVideo: FC<PanelVideoProps> = ({
                   <PreviousFrameIcon size={13} title="Previous frame" />
                 </Button>
               </Tooltip>
-              <Tooltip content="Play / Pause (Space)">
+              <Tooltip
+                content={
+                  playShortcutLabel
+                    ? `Play / Pause (${playShortcutLabel})`
+                    : 'Play / Pause'
+                }
+              >
                 <Button size="sm" className="min-w-13" onClick={onTogglePlay}>
                   {playing ? (
                     <PauseIcon size={13} title="Pause" />

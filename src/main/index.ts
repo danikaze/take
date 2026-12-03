@@ -64,6 +64,21 @@ function createWindow(): void {
     },
   });
 
+  // Let the renderer handle CommandOrCtrl+W without invoking the native
+  // window-close accelerator, including while editing or capturing a shortcut.
+  mainWindow.webContents.on('before-input-event', (_event, input) => {
+    const commandOrCtrl =
+      process.platform === 'darwin'
+        ? input.meta && !input.control
+        : input.control && !input.meta;
+    mainWindow.webContents.setIgnoreMenuShortcuts(
+      commandOrCtrl &&
+        !input.alt &&
+        !input.shift &&
+        input.key.toLowerCase() === 'w'
+    );
+  });
+
   mainWindow.on('ready-to-show', () => {
     mainWindow.show();
     startFfmpegUpdateChecks();

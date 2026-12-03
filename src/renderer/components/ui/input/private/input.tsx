@@ -1,9 +1,10 @@
 import { Input as HeadlessInput } from '@headlessui/react';
 import { clsx } from 'clsx';
-import type { FC, FocusEventHandler, KeyboardEventHandler } from 'react';
+import type { FC, FocusEventHandler, KeyboardEventHandler, Ref } from 'react';
 
 /** Props for {@link Input}. */
 export type InputProps = {
+  ref?: Ref<HTMLInputElement>;
   /** Current text (controlled). */
   value: string;
   /** Called with the new text on every keystroke. */
@@ -40,6 +41,7 @@ export type InputProps = {
  * @returns The rendered input element.
  */
 export const Input: FC<InputProps> = ({
+  ref,
   value,
   onChange,
   onKeyDown,
@@ -56,6 +58,7 @@ export const Input: FC<InputProps> = ({
 }) => {
   return (
     <HeadlessInput
+      ref={ref}
       type={type}
       value={value}
       placeholder={placeholder}

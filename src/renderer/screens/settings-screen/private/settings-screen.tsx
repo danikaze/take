@@ -4,7 +4,9 @@ import type { FC } from 'react';
 import { Card } from '@renderer/components/ui/card';
 import { EmptyState } from '@renderer/components/ui/empty-state';
 import { Input } from '@renderer/components/ui/input';
+import { useAppConstants } from '@renderer/shared/app-constants';
 import { useNavigation } from '@renderer/state/navigation';
+import { useSetting } from '@renderer/state/settings';
 
 import { ADVANCED_SECTION } from './settings-advanced';
 import { APPEARANCE_SECTION } from './settings-appearance';
@@ -14,6 +16,7 @@ import { SettingsNav } from './settings-nav';
 import { PLAYBACK_SECTION } from './settings-playback';
 import { sectionMatches } from './settings-section';
 import type { SettingsSectionDef } from './settings-section';
+import { SHORTCUTS_SECTION, shortcutsSection } from './settings-shortcuts';
 import { STREAMS_SECTION } from './settings-streams';
 import { SUBTITLES_SECTION } from './settings-subtitles';
 import { useScrollSpy } from './use-scroll-spy';
@@ -31,6 +34,7 @@ const SECTIONS = [
   FILES_SECTION,
   SUBTITLES_SECTION,
   STREAMS_SECTION,
+  SHORTCUTS_SECTION,
   FFMPEG_SECTION,
   ADVANCED_SECTION,
 ] as const satisfies readonly SettingsSectionDef[];
@@ -58,6 +62,8 @@ export const SettingsScreen: FC = () => {
   const { activeScreen } = useNavigation();
   const requestedSection =
     activeScreen.screen === 'settings' ? activeScreen.section : undefined;
+  const display = useAppConstants();
+  const [shortcutOverrides] = useSetting('shortcuts');
   const [query, setQuery] = useState('');
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const sectionRefs = useRef<Partial<Record<SectionId, HTMLDivElement | null>>>(
@@ -65,8 +71,13 @@ export const SettingsScreen: FC = () => {
   );
 
   const visibleSections = useMemo(
-    () => SECTIONS.filter((section) => sectionMatches(query, section)),
-    [query]
+    () =>
+      SECTIONS.map((section) =>
+        section.id === SHORTCUTS_SECTION.id
+          ? shortcutsSection(shortcutOverrides, display)
+          : section
+      ).filter((section) => sectionMatches(query, section)),
+    [query, shortcutOverrides, display]
   );
   const visibleIds = useMemo(
     () => visibleSections.map(({ id }) => id),

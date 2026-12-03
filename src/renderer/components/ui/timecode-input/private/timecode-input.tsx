@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FC, KeyboardEvent } from 'react';
 
 import { Input } from '@renderer/components/ui/input';
+import { useAppConstants } from '@renderer/shared/app-constants';
 import { useCaretRestore } from '@renderer/shared/caret';
 import type { Milliseconds } from '@shared/types';
 import { formatTimecode, parseTimecode } from '@shared/utils/format';
@@ -85,8 +86,11 @@ function caretAfterUnit(formatted: string, unit: TimecodeUnit): number {
  * @param event - The arrow-key event.
  * @returns The multiplier for this press.
  */
-function stepFactor(event: KeyboardEvent<HTMLInputElement>): number {
-  if (event.metaKey || event.ctrlKey) return 100;
+function stepFactor(
+  event: KeyboardEvent<HTMLInputElement>,
+  isMac: boolean
+): number {
+  if (isMac ? event.metaKey : event.ctrlKey) return 100;
   if (event.shiftKey) return 10;
   if (event.altKey) return 0.1;
   return 1;
@@ -141,6 +145,7 @@ export const TimecodeInput: FC<TimecodeInputProps> = ({
   size,
   className,
 }) => {
+  const { isMac } = useAppConstants();
   const [text, setText] = useState(() => formatTimecode(value));
   // The last value this input committed (or was seeded with): a `value`
   // prop that differs must come from outside, so it replaces the draft.
@@ -171,7 +176,10 @@ export const TimecodeInput: FC<TimecodeInputProps> = ({
     const unit = unitAtCaret(text, caret);
     const current = parseTimecode(text) ?? value;
     const direction = event.key === 'ArrowUp' ? 1 : -1;
-    const delta = Math.max(1, Math.round(UNIT_SIZES[unit] * stepFactor(event)));
+    const delta = Math.max(
+      1,
+      Math.round(UNIT_SIZES[unit] * stepFactor(event, isMac))
+    );
     const next = Math.min(
       max ?? Infinity,
       Math.max(min ?? 0, current + direction * delta)

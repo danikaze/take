@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { FC } from 'react';
 
 import { Button } from '@renderer/components/ui/button';
@@ -16,6 +16,7 @@ import type { Milliseconds } from '@shared/types';
 import { TimelineBody } from './timeline-body';
 import type { TimelineLayout } from './timeline-body';
 import { TimelineCueNavigation } from './timeline-cue-navigation';
+import type { RegisterCueNavigation } from './timeline-cue-navigation';
 import type { TimelineWaveformState } from './timeline-waveform';
 
 /** Props for {@link Timeline}. */
@@ -68,6 +69,13 @@ export type TimelineProps = {
   waveform?: TimelineWaveformState;
   /** Called with the stream index of the chosen waveform source. */
   onSelectAudio?: (index: number) => void;
+  registerCueNavigation?: RegisterCueNavigation;
+  registerControls?: (controls: {
+    center: () => void;
+    zoomIn?: () => void;
+    zoomOut?: () => void;
+    cycleCueMoveMode: (direction: -1 | 1) => void;
+  }) => () => void;
   /** Called with the cue index when a block is clicked. */
   onSelectCue?: (index: number) => void;
   /** Clears the selected cue on a background click. */
@@ -150,6 +158,8 @@ export const Timeline: FC<TimelineProps> = ({
   selectedAudioIndex,
   waveform,
   onSelectAudio,
+  registerCueNavigation,
+  registerControls,
   onSelectCue,
   onClearCueSelection,
   onChangeCue,
@@ -169,7 +179,36 @@ export const Timeline: FC<TimelineProps> = ({
    * `state/subtitle-editing.ts`.
    */
   const [panCenter, setPanCenter] = useState<Milliseconds>();
+  const centerOnPlayhead = useCallback(() => setPanCenter(undefined), []);
   const [cueMoveMode, setCueMoveMode] = useState<CueMoveMode>('single');
+  const canMoveCues = Boolean(onMoveCueGroup || onMoveSecondaryCueGroup);
+  useEffect(
+    () =>
+      registerControls?.({
+        center: centerOnPlayhead,
+        zoomIn: canZoomIn ? onZoomIn : undefined,
+        zoomOut: canZoomOut ? onZoomOut : undefined,
+        cycleCueMoveMode: (direction) => {
+          if (!canMoveCues) return;
+          setCueMoveMode((current) => {
+            const index = CUE_MOVE_MODES.findIndex(
+              ({ mode }) => mode === current
+            );
+            const count = CUE_MOVE_MODES.length;
+            return CUE_MOVE_MODES[(index + direction + count) % count]!.mode;
+          });
+        },
+      }),
+    [
+      canMoveCues,
+      canZoomIn,
+      canZoomOut,
+      centerOnPlayhead,
+      onZoomIn,
+      onZoomOut,
+      registerControls,
+    ]
+  );
   const jumpToPrimaryCue = useCallback(
     (index: number) => {
       setPanCenter(undefined);
@@ -211,6 +250,7 @@ export const Timeline: FC<TimelineProps> = ({
       title="Timeline"
       titleActions={
         <TimelineCueNavigation
+          registerCueNavigation={registerCueNavigation}
           cues={cues}
           secondaryCues={secondaryCues}
           clock={clock}
@@ -250,7 +290,7 @@ export const Timeline: FC<TimelineProps> = ({
             <Button
               size="sm"
               disabled={panCenter === undefined}
-              onClick={() => setPanCenter(undefined)}
+              onClick={centerOnPlayhead}
             >
               Center
             </Button>

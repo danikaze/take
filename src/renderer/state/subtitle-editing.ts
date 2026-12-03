@@ -574,6 +574,11 @@ function addCueAfter(index?: number): void {
   store.set(cueRevealRequestAtom, (request) => request + 1);
 }
 
+/** Inserts a cue on the active editable track at the playhead. */
+export function addCueAtPlayhead(): void {
+  addCueAfter();
+}
+
 /** Deletes a row while keeping the selection on the same cue when possible. */
 function removeCue(index: number): void {
   const key = store.get(editedCueKeyAtom);

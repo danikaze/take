@@ -387,6 +387,18 @@ export function useWorkspacePanelOverrides() {
   return useAtom(workspacePanelOverridesAtom);
 }
 
+/** Toggles a panel without changing the active layout's saved proportions. */
+export function toggleWorkspacePanel(panel: LayoutPreset): void {
+  const visibleInLayout = Boolean(store.get(layoutAtom)[panel]);
+  store.set(workspacePanelOverridesAtom, (current) => ({
+    ...current,
+    visibility: {
+      ...current.visibility,
+      [panel]: !(current.visibility?.[panel] ?? visibleInLayout),
+    },
+  }));
+}
+
 function reportWorkspacePanels(panels: LayoutPreset[]): void {
   void setWorkspacePanels(panels).catch((error: unknown) => {
     log.warn('Could not update the Workspace window minimum', error);
@@ -1808,7 +1820,7 @@ function requestMedia(request: MediaRequest): void {
  * Opens media by OS path — THE single entry point: a drop onto the empty
  * state or the loaded workspace (via {@link openDroppedFile}, which resolves
  * the path), the OS picker behind the top bar's `Open media…` and the drop
- * zone's click (via {@link pickAndOpenMedia}), and a future `⌘/Ctrl+O` or
+ * zone's click (via {@link pickAndOpenMedia}), the `⌘/Ctrl+O` shortcut, or
  * a file opened from the OS (an IPC-driven caller lands here too,
  * confirmation included). With a file already loaded the new one REPLACES
  * it — its staged jobs are discarded and the workspace resets — after the
@@ -2778,8 +2790,18 @@ export function setVolume(volume: number): void {
   });
 }
 
+/** Seeks to the end of the loaded media. */
+export function seekToEnd(): void {
+  seek(mediaDuration());
+}
+
+/** Adjusts preview volume the same way as moving the volume slider. */
+export function adjustVolume(delta: number): void {
+  setVolume(store.get(volumeAtom).volume + delta);
+}
+
 /** Toggles preview mute while retaining the slider value. */
-function toggleMute(): void {
+export function toggleMute(): void {
   store.set(volumeAtom, (current) => ({ ...current, muted: !current.muted }));
 }
 
@@ -2812,6 +2834,39 @@ export function selectSubtitle(index: number | undefined): void {
     .find(({ stream }) => stream.index === index && stream.type === 'subtitle');
   store.set(overlaySubtitleKeyAtom, staged?.jobId ?? index);
   if (staged) ensureStagedSubtitleRead(staged.jobId, true);
+}
+
+/** Finds the next track in selector order, wrapping at either end. */
+function adjacentTrackIndex(
+  streams: readonly StreamDescriptor[],
+  selected: number | undefined,
+  direction: -1 | 1
+): number | undefined {
+  const current = streams.findIndex(({ index }) => index === selected);
+  if (current === -1) return streams.at(direction === 1 ? 0 : -1)?.index;
+  return streams[(current + direction + streams.length) % streams.length]
+    ?.index;
+}
+
+export function cycleAudio(direction: -1 | 1): void {
+  const selected = store.get(selectedAudioIndexAtom);
+  const next = adjacentTrackIndex(
+    store.get(workspaceAudioStreamsAtom),
+    selected,
+    direction
+  );
+  if (next !== undefined && next !== selected) selectAudio(next);
+}
+
+export function cycleSubtitle(direction: -1 | 1): void {
+  const selected = store.get(overlaySubtitleIndexAtom);
+  const options = [
+    undefined,
+    ...store.get(workspaceSubtitleStreamsAtom).map(({ index }) => index),
+  ];
+  const current = Math.max(0, options.indexOf(selected));
+  const next = options[(current + direction + options.length) % options.length];
+  if (next !== selected) selectSubtitle(next);
 }
 
 /** What {@link useLoadedMedia} returns. */

@@ -3,6 +3,7 @@ import type { FC } from 'react';
 
 import { PanelSubtitle } from '@renderer/components/shared/panel-subtitle';
 import { useSetting } from '@renderer/state/settings';
+import { registerSubtitleSearch } from '@renderer/state/shortcuts';
 import { useSubtitleEditing } from '@renderer/state/subtitle-editing';
 import { useUnsupportedSubtitleKind } from '@renderer/state/workspace';
 
@@ -37,6 +38,7 @@ export const WorkspaceSubtitles: FC = memo(function WorkspaceSubtitles() {
       selectedIndex={editing.selectedIndex}
       cueRevealRequest={editing.cueRevealRequest}
       search={editing.search}
+      searchRef={registerSubtitleSearch}
       overlapWarning={overlapWarning}
       onSearchChange={editing.setSearch}
       onSelectCue={editing.selectCue}

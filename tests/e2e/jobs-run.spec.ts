@@ -596,7 +596,10 @@ test('adds the first cue to an empty SRT', async () => {
     await stubOpenDialog(app, subtitle);
     await window.getByRole('button', { name: 'Add', exact: true }).click();
     await streamRow(window, 7).click();
-    await window.getByRole('button', { name: 'Add cue', exact: true }).click();
+    await expect(
+      window.getByRole('button', { name: 'Add cue', exact: true })
+    ).toBeEnabled();
+    await window.keyboard.press('n');
     await window.locator('textarea').fill('First cue');
     await expect(streamRow(window, 7)).toContainText('1 cue · edited');
     await expect(window.getByRole('cell', { name: 'First cue' })).toBeVisible();
@@ -1441,7 +1444,7 @@ test('stream drags coalesce and preserve mixed stream positions in the edited co
     const title = 'Reorder streams → mixed.edited.mkv';
     const card = runCard(window, title);
     await expect(jobRow(card, title)).toHaveCount(1);
-    await window.getByRole('button', { name: 'Run all' }).click();
+    await window.keyboard.press('ControlOrMeta+Enter');
     await expect(card.getByText('done', { exact: true })).toBeVisible();
 
     const result = await exec(ffprobe, [

@@ -22,8 +22,10 @@ import { isOneOf } from '@shared/utils/one-of';
 import { isFfmpegConfiguration } from './ffmpeg';
 import type { FfmpegConfiguration } from './ffmpeg';
 import type { FfmpegUpdateCheck } from './ffmpeg-install';
-
 /** The selectable color themes (see {@link ThemeName}). */
+import { isShortcutOverrides } from './shortcuts';
+import type { ShortcutOverrides } from './shortcuts';
+
 export const THEME_NAMES = ['light', 'dark', 'system'] as const;
 
 /** The app's color theme: a fixed one, or `system` following the OS. */
@@ -175,6 +177,7 @@ export type AppSettings = {
   /** Main-owned history of opened media paths, newest first. */
   recentFilePaths: string[];
   /** Span of the transport's jump back/forward buttons (`←`/`→`). */
+  shortcuts: ShortcutOverrides;
   shortJumpSpan: Seconds;
   /** Span of the long jump (`Shift+←`/`Shift+→`). */
   longJumpSpan: Seconds;
@@ -248,6 +251,7 @@ export const SETTING_DEFAULTS: AppSettings = {
   resumeFilePath: '',
   recentFileLimit: 10,
   recentFilePaths: [],
+  shortcuts: {},
   shortJumpSpan: 5,
   longJumpSpan: 30,
   convertPreviewAudio: true,
@@ -425,6 +429,7 @@ const SETTING_VALIDATORS: {
     Array.isArray(value) &&
     Array.from(value).every(isString) &&
     new Set(value).size === value.length,
+  shortcuts: isShortcutOverrides,
   shortJumpSpan: isNumberAtLeast(MIN_JUMP_SPAN),
   longJumpSpan: isNumberAtLeast(MIN_JUMP_SPAN),
   convertPreviewAudio: isBoolean,
