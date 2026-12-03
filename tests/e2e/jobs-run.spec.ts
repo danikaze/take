@@ -10,7 +10,7 @@ import { apiChannel, apiEventChannel, isFfmpegReady } from '@shared/api';
 import type { AppApi, FfmpegStatus } from '@shared/api';
 import type { Run } from '@shared/jobs';
 
-import { stubOpenDialog } from './dialogs';
+import { closeAppDiscardingEdits, stubOpenDialog } from './dialogs';
 import { assetPath, dropFile } from './drop';
 import { createUserDataDir, launchArgs } from './launch';
 import { createTempDir } from './temp-dir';
@@ -92,7 +92,7 @@ test('shows running progress in the status bar and refreshes the estimate', asyn
     await expect(eta).not.toHaveText(initial!);
     await expect(window.getByText('ffmpeg log')).toBeVisible();
   } finally {
-    await app.close();
+    await closeAppDiscardingEdits(app);
   }
 });
 
@@ -143,7 +143,7 @@ test('discards every pending job in one card or across all pending cards', async
     await expect(window.getByText('Nothing here yet')).toBeVisible();
     await expect(headerDiscard).toHaveCount(0);
   } finally {
-    await app.close();
+    await closeAppDiscardingEdits(app);
   }
 });
 
@@ -275,7 +275,7 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
       ])
     );
   } finally {
-    await app.close();
+    await closeAppDiscardingEdits(app);
   }
 });
 
@@ -338,7 +338,7 @@ test('Ctrl-click starts only the jobs from the single or bulk extract action', a
     }
     await expect(removal.getByText('pending', { exact: true })).toBeVisible();
   } finally {
-    await app.close();
+    await closeAppDiscardingEdits(app);
   }
 });
 
@@ -483,7 +483,7 @@ test('previews the merged run, runs an extraction alone and a removal for real, 
   await expect(window.getByText('Nothing here yet')).toBeVisible();
   expect(await readFile(extracted, 'utf8')).toContain('<i>Run!</i>');
 
-  await app.close();
+  await closeAppDiscardingEdits(app);
 });
 
 /** A two-cue SRT — a cue count none of the multitrack asset's tracks has. */
@@ -558,7 +558,7 @@ test('marks later matching subtitle streams while leaving the first unmarked', a
   await expect(
     streamRow(window, 3).getByLabel('Duplicate subtitle')
   ).toHaveCount(0);
-  await app.close();
+  await closeAppDiscardingEdits(app);
 });
 
 /**
@@ -612,7 +612,7 @@ test('adds the first cue to an empty SRT', async () => {
       runCard(window, 'Add empty.eng.srt').getByText('done', { exact: true })
     ).toBeVisible();
   } finally {
-    await app.close();
+    await closeAppDiscardingEdits(app);
   }
 });
 
@@ -750,7 +750,7 @@ test('stages embedded subtitle edits from cue row actions', async () => {
       ],
     });
   } finally {
-    await app.close();
+    await closeAppDiscardingEdits(app);
   }
 });
 
@@ -913,7 +913,7 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
     ],
   });
 
-  await app.close();
+  await closeAppDiscardingEdits(app);
 });
 
 test('loads selected subtitles before remaining tracks and then enables Merge', async () => {
@@ -983,7 +983,7 @@ test('loads selected subtitles before remaining tracks and then enables Merge', 
     });
     await expect(streamRow(window, 4).getByText('1 cue')).toBeVisible();
   } finally {
-    await app.close();
+    await closeAppDiscardingEdits(app);
   }
 });
 
@@ -1178,7 +1178,7 @@ Quiet. Someone's coming.
       embeddedMerge.getByText('English + Japanese', { exact: true })
     ).toBeVisible();
   } finally {
-    await app.close();
+    await closeAppDiscardingEdits(app);
   }
 });
 
@@ -1322,7 +1322,7 @@ for (const [sourceExtension, extension] of [
 私は誰だ`
       );
     } finally {
-      await app.close();
+      await closeAppDiscardingEdits(app);
     }
   });
 }
@@ -1490,6 +1490,6 @@ test('stream drags coalesce and preserve mixed stream positions in the edited co
     expect(addedCues[0]?.stdout).toContain('Bonjour.');
     expect(addedCues[1]?.stdout).toContain('Salut.');
   } finally {
-    await app.close();
+    await closeAppDiscardingEdits(app);
   }
 });

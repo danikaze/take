@@ -53,6 +53,10 @@ export type AppApiNamespace = {
   showPathFolder(path: string): Promise<void>;
   /** Updates the native window minimum for the visible Workspace panels. */
   setWorkspacePanels(panels: LayoutPreset[]): Promise<void>;
+  /** Whether a quit request is waiting for the user's decision. */
+  isQuitRequested(): Promise<boolean>;
+  /** Cancels or accepts the pending quit request. */
+  resolveQuitRequest(discard: boolean): Promise<void>;
 };
 
 /**
@@ -66,4 +70,14 @@ export const APP_METHOD_NAMES = [
   'openLicense',
   'showPathFolder',
   'setWorkspacePanels',
+  'isQuitRequested',
+  'resolveQuitRequest',
 ] as const satisfies readonly (keyof AppApiNamespace & string)[];
+
+/** App lifecycle notifications sent to the renderer. */
+export type AppLifecycleEvents = { 'app.quitRequested': boolean };
+
+/** The app namespace's bridged lifecycle events. */
+export const APP_EVENT_NAMES = [
+  'app.quitRequested',
+] as const satisfies readonly (keyof AppLifecycleEvents)[];

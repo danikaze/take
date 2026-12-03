@@ -14,7 +14,7 @@ import {
   workspaceWindowMinHeight,
 } from '@shared/constants';
 
-import { stubOpenDialog } from './dialogs';
+import { closeAppDiscardingEdits, stubOpenDialog } from './dialogs';
 import {
   assetPath,
   createFileDataTransfer,
@@ -881,6 +881,45 @@ test('persists settings across restarts and applies the default workspace layout
  *   the file straight away, opened by path like a drop
  * - Close file → confirm → the empty workspace
  */
+test('confirms quitting with staged changes in Take', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    await window.getByRole('button', { name: DEMO_BUTTON_LABEL }).click();
+    await stubOpenDialog(app, ADD_SUBTITLE_FIXTURE);
+    await window.getByRole('button', { name: 'Add' }).click();
+    const staged = window.getByText('staged', { exact: true });
+    await expect(staged).toBeVisible();
+
+    const dialog = window.getByRole('dialog', {
+      name: 'Quit with unapplied changes?',
+    });
+    if (process.platform !== 'darwin') {
+      await app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows()[0]?.close();
+      });
+      await dialog.getByRole('button', { name: 'Keep editing' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(staged).toBeVisible();
+    }
+
+    await app.evaluate(({ app }) => app.quit());
+    await dialog.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(staged).toBeVisible();
+
+    await app.evaluate(({ app }) => app.quit());
+    await Promise.all([
+      app.waitForEvent('close'),
+      dialog.getByRole('button', { name: 'Discard and quit' }).click(),
+    ]);
+  } finally {
+    if (app.windows().length > 0) await closeAppDiscardingEdits(app);
+  }
+});
+
 test('confirms before discarding unsaved changes on open, drop, and close', async () => {
   const app = await electron.launch({
     args: launchArgs(await createUserDataDir()),

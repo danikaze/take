@@ -1713,8 +1713,14 @@ streamIndex)` → `MediaAudioProxyResult` (`{ ok, url }` or the
      `@shared/media`/`@shared/jobs`, never redeclares them; anything crossing
      IPC lives in `src/shared` — the renderer can't import main. Verified: the
      e2e suite stayed green on the built app (nothing user-visible changed).
-   - 5.8 **Quit = cancel, drained.** `before-quit` with running runs:
-     `preventDefault`, hide the window (responsiveness), write `q` to every
+   - 5.8 **Quit confirmation and cleanup.** Take uses its in-app dialog to
+     confirm discarding unapplied stream and subtitle edits before shutdown.
+     Keep Editing leaves the window and jobs running. Closing the last window
+     on Windows or Linux uses the same warning. macOS window close keeps the
+     app running, so the warning appears on Quit. If the window is already
+     closed, Take reopens it to show the confirmation.
+     With jobs running, `before-quit` calls `preventDefault`, hides the
+     window, and writes `q` to every
      child, `SIGKILL` fallback after a short timeout, delete partial outputs,
      then quit again behind a flag. "Await the children" means await their
      CANCELLATION (milliseconds), never their completion — consistent with the

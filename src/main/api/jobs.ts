@@ -1,6 +1,7 @@
 import { isAbsolute } from 'node:path';
 
 import { app, BrowserWindow } from 'electron';
+import type { Event } from 'electron';
 
 import { createJobManager } from '@main/jobs';
 import type { JobManager, RunBinaries } from '@main/jobs';
@@ -12,6 +13,7 @@ import {
   ACTIVE_JOB_STATUSES,
   isJobSpec,
   isJobType,
+  isStructuralJob,
   isSubtitleSnapshot,
 } from '@shared/jobs';
 import type { JobInputs, JobSpecs, JobType } from '@shared/jobs';
@@ -29,6 +31,15 @@ import { getBinaryResolver } from './ffmpeg';
  * 5.12, commit 3) — a run on their demo path would only fail.
  */
 let manager: JobManager | undefined;
+
+/** Whether quitting would discard an unapplied stream or subtitle edit. */
+export function hasUnappliedJobs(): boolean {
+  return (
+    manager
+      ?.list()
+      .some((job) => isStructuralJob(job) && job.status !== 'done') ?? false
+  );
+}
 
 /** The active FFmpeg executable for a new run, once both tools are ready. */
 async function resolveRunBinaries(): Promise<RunBinaries | undefined> {
@@ -100,12 +111,13 @@ function assertJobPaths<T extends JobType>(type: T, spec: JobSpecs[T]): void {
  * behind a flag. Every `before-quit` while the drain runs is held too: the
  * audio proxies hold quit for their own cleanup (`registerAudioProxies`),
  * and whichever finishes first re-issues the quit under the other.
- * Registered once, at app ready, next to the API.
+ *
+ * @returns The job drain handler to call after quit is confirmed.
  */
-export function registerJobsQuitDrain(): void {
+export function createJobsQuitDrain(): (event: Event) => void {
   let draining = false;
   let drained = false;
-  app.on('before-quit', (event) => {
+  return (event) => {
     const active = manager;
     if (drained) return;
     if (draining) {
@@ -123,7 +135,7 @@ export function registerJobsQuitDrain(): void {
       drained = true;
       app.quit();
     });
-  });
+  };
 }
 
 /**

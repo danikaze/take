@@ -8,6 +8,7 @@ import { WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from '@shared/constants';
 
 import icon from '../../resources/icon.png?asset';
 import {
+  canQuit,
   growWindowToMinimum,
   registerAppApi,
   registerLogging,
@@ -82,6 +83,12 @@ function createWindow(): void {
   mainWindow.on('ready-to-show', () => {
     mainWindow.show();
     startFfmpegUpdateChecks();
+  });
+  mainWindow.on('close', (event) => {
+    // On macOS closing the window leaves the app and its jobs running.
+    if (process.platform !== 'darwin' && !canQuit()) {
+      event.preventDefault();
+    }
   });
   const fitRestoredWindow = () => growWindowToMinimum(mainWindow);
   mainWindow.on('restore', fitRestoredWindow);
@@ -169,7 +176,13 @@ void app.whenReady().then(async () => {
     app.dock?.setIcon(icon);
   }
 
-  registerAppApi();
+  registerAppApi(() => {
+    if (canQuit()) return true;
+    const window = BrowserWindow.getAllWindows()[0];
+    if (window) window.show();
+    else createWindow();
+    return false;
+  });
   createWindow();
 
   app.on('activate', () => {

@@ -1,5 +1,29 @@
 import type { ElectronApplication, Page } from '@playwright/test';
 
+import type { AppBridge } from '@shared/api';
+
+/** Accepts any quit warning triggered by test teardown. */
+export async function acceptQuitOnTeardown(
+  app: ElectronApplication
+): Promise<void> {
+  const [page] = app.windows();
+  if (!page) return;
+  await page.evaluate(() => {
+    const { appApi } = globalThis as unknown as { appApi: AppBridge };
+    appApi.events.on('app.quitRequested', (requested) => {
+      if (requested) void appApi.app.resolveQuitRequest(true);
+    });
+  });
+}
+
+/** Closes Take during teardown, accepting the quit warning if shown. */
+export async function closeAppDiscardingEdits(
+  app: ElectronApplication
+): Promise<void> {
+  await acceptQuitOnTeardown(app);
+  await app.close();
+}
+
 /**
  * Replaces main's `dialog.showOpenDialog` with a stub resolving to `picked`
  * — or to a cancel, for `undefined`. Playwright can't drive a native OS

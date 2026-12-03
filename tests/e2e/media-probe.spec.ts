@@ -8,6 +8,7 @@ import { mediaFileKey } from '@main/media-cache';
 import { isFfmpegReady } from '@shared/api';
 import type { AppApi, FfmpegStatus } from '@shared/api';
 
+import { acceptQuitOnTeardown } from './dialogs';
 import { assetPath, dropAsset } from './drop';
 import { createUserDataDir, launchArgs } from './launch';
 
@@ -175,6 +176,7 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
     args: launchArgs(await createUserDataDir()),
   });
   const window = await app.firstWindow();
+  await acceptQuitOnTeardown(app);
   await window.setViewportSize({ width: 1280, height: 800 });
   test.skip(
     !isFfmpegReady(await readFfmpegStatus(window)),

@@ -15,6 +15,20 @@ import {
 } from '@shared/constants';
 import { isOneOf } from '@shared/utils/one-of';
 
+import { emitApiEvent } from './events';
+import { hasUnappliedJobs } from './jobs';
+
+let quitRequested = false;
+let quitApproved = false;
+
+/** Requests a renderer confirmation before quitting with unapplied edits. */
+export function canQuit(): boolean {
+  if (quitApproved || !hasUnappliedJobs()) return true;
+  quitRequested = true;
+  emitApiEvent('app.quitRequested', true);
+  return false;
+}
+
 /**
  * Implementations of the `app` API namespace: app-level information and
  * diagnostics. Typing the object as `AppApi['app']` keeps it in sync with
@@ -22,6 +36,20 @@ import { isOneOf } from '@shared/utils/one-of';
  * compile error.
  */
 export const appHandlers: Omit<AppApi['app'], 'setWorkspacePanels'> = {
+  async isQuitRequested() {
+    return quitRequested;
+  },
+
+  async resolveQuitRequest(discard) {
+    if (typeof discard !== 'boolean') throw new Error('Invalid quit decision');
+    if (!quitRequested) return;
+    quitRequested = false;
+    emitApiEvent('app.quitRequested', false);
+    if (!discard) return;
+    quitApproved = true;
+    app.quit();
+  },
+
   async ping(message) {
     return { echoed: message, receivedAt: new Date().toISOString() };
   },

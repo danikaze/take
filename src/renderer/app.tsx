@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
 import { AppNavBar } from '@renderer/components/shared/app-nav-bar';
@@ -9,6 +9,7 @@ import { DiscardChangesDialog } from '@renderer/components/shared/discard-change
 import { FfmpegInstallDialog } from '@renderer/components/shared/ffmpeg-install-dialog';
 import { OpenMediaErrorDialog } from '@renderer/components/shared/open-media-error-dialog';
 import { Button } from '@renderer/components/ui/button';
+import { Dialog } from '@renderer/components/ui/dialog';
 import { ScreenErrorBoundary } from '@renderer/screen-error-boundary';
 import { AboutScreen } from '@renderer/screens/about-screen';
 import { JobsScreen } from '@renderer/screens/jobs-screen';
@@ -194,7 +195,51 @@ const App: FC = () => {
           onClose={openFailure.dismiss}
         />
       )}
+      <QuitConfirmation />
     </div>
+  );
+};
+
+/** Displays the pending native quit request in Take's dialog. */
+const QuitConfirmation: FC = () => {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let useSnapshot = true;
+    const unsubscribe = window.appApi.events.on(
+      'app.quitRequested',
+      (value) => {
+        useSnapshot = false;
+        setOpen(value);
+      }
+    );
+    void window.appApi.app.isQuitRequested().then((value) => {
+      if (useSnapshot) setOpen(value);
+    });
+    return () => {
+      useSnapshot = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const keepEditing = () => void window.appApi.app.resolveQuitRequest(false);
+  return (
+    <Dialog
+      open={open}
+      onClose={keepEditing}
+      title="Quit with unapplied changes?"
+      actions={[
+        { label: 'Keep editing', onClick: keepEditing },
+        {
+          label: 'Discard and quit',
+          type: 'danger',
+          onClick: () => void window.appApi.app.resolveQuitRequest(true),
+        },
+      ]}
+    >
+      <p className="text-sm">
+        Quitting will discard your unapplied stream and subtitle edits.
+      </p>
+    </Dialog>
   );
 };
 

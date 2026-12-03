@@ -19,8 +19,8 @@
  */
 import { isOneOf } from '@shared/utils/one-of';
 
-import { APP_METHOD_NAMES } from './app';
-import type { AppApiNamespace } from './app';
+import { APP_EVENT_NAMES, APP_METHOD_NAMES } from './app';
+import type { AppApiNamespace, AppLifecycleEvents } from './app';
 import { DIALOGS_METHOD_NAMES } from './dialogs';
 import type { DialogsApiNamespace } from './dialogs';
 import { FFMPEG_EVENT_NAMES, FFMPEG_METHOD_NAMES } from './ffmpeg';
@@ -110,7 +110,8 @@ export const ALL_API_METHODS_LISTED: AssertAllMethodsListed = true;
  * from each namespace's `<Namespace>ApiEvents`. Payloads are FULL snapshots,
  * never deltas (see roadmap 5.2 in AGENTS.md).
  */
-export type AppApiEvents = JobsApiEvents &
+export type AppApiEvents = AppLifecycleEvents &
+  JobsApiEvents &
   MediaApiEvents &
   FfmpegApiEvents &
   LogsApiEvents;
@@ -123,6 +124,7 @@ export type ApiEventName = keyof AppApiEvents;
  * events' channels and nothing else. Each namespace module owns its slice.
  */
 export const API_EVENT_NAMES = [
+  ...APP_EVENT_NAMES,
   ...JOBS_EVENT_NAMES,
   ...MEDIA_EVENT_NAMES,
   ...FFMPEG_EVENT_NAMES,

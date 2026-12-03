@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { app, ipcMain } from 'electron';
 
 import { API_METHOD_NAMES, apiChannel } from '@shared/api';
 import type { ApiNamespaceName, AppApi } from '@shared/api';
@@ -6,7 +6,7 @@ import type { ApiNamespaceName, AppApi } from '@shared/api';
 import { appHandlers, setWorkspacePanels } from './app';
 import { dialogsHandlers } from './dialogs';
 import { ffmpegHandlers, getBinaryResolver } from './ffmpeg';
-import { jobsHandlers, registerJobsQuitDrain } from './jobs';
+import { createJobsQuitDrain, jobsHandlers } from './jobs';
 import { logsHandlers } from './logs';
 import {
   mediaHandlers,
@@ -16,7 +16,7 @@ import {
 } from './media';
 import { settingsHandlers } from './settings';
 
-export { growWindowToMinimum } from './app';
+export { canQuit, growWindowToMinimum } from './app';
 export { startFfmpegUpdateChecks } from './ffmpeg';
 
 export { registerLogging } from './logs';
@@ -49,8 +49,10 @@ const handlers: Omit<AppApi, 'app'> & { app: typeof appHandlers } = {
  * leftovers), starts the binary resolution, so the ffmpeg/ffprobe snapshot
  * is on its way before the renderer asks for it, and installs the jobs'
  * quit drain (roadmap 5.8).
+ *
+ * @param confirmQuit - Whether to start shutdown and its cleanup.
  */
-export function registerAppApi(): void {
+export function registerAppApi(confirmQuit: () => boolean): void {
   for (const namespace of Object.keys(API_METHOD_NAMES) as ApiNamespaceName[]) {
     const namespaceHandlers = handlers[namespace] as Record<
       string,
@@ -70,8 +72,16 @@ export function registerAppApi(): void {
     }
   }
   registerMediaProtocol();
-  registerAudioProxies();
+  const disposeAudioProxies = registerAudioProxies();
   registerStreamSizes();
   getBinaryResolver();
-  registerJobsQuitDrain();
+  const drainJobs = createJobsQuitDrain();
+  app.on('before-quit', (event) => {
+    if (!confirmQuit()) {
+      event.preventDefault();
+      return;
+    }
+    disposeAudioProxies(event);
+    drainJobs(event);
+  });
 }

@@ -9,7 +9,7 @@ import type { ElectronApplication, Page } from '@playwright/test';
 import { isFfmpegReady } from '@shared/api';
 import type { AppApi, AppSettings, FfmpegStatus } from '@shared/api';
 
-import { stubOpenDialog } from './dialogs';
+import { closeAppDiscardingEdits, stubOpenDialog } from './dialogs';
 import { dropAsset } from './drop';
 import { createUserDataDir, launchArgs } from './launch';
 import { createTempDir } from './temp-dir';
@@ -74,7 +74,7 @@ test('shows and plays staged audio before remuxing', async () => {
   await expect(audioSelect).toHaveText(/#1 aac/);
   await expect(audio).toHaveCount(0);
   await expect.poll(() => mediaProperty(window, 'video', 'muted')).toBe(false);
-  await app.close();
+  await closeAppDiscardingEdits(app);
 });
 
 /** The empty state's drop zone (see `video-playback.spec.ts`). */
