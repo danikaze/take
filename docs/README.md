@@ -1,0 +1,130 @@
+# Repository index
+
+Use this index to locate documentation, source, tests, and tooling by responsibility. The root [README](../README.md) introduces Take, and [AGENTS.md](../AGENTS.md) defines repository-wide instructions.
+
+## Documentation
+
+Start with the [development guide](dev.md) for local setup, tests, and packaging. The specs cover intended product behavior. The technical docs cover implementation and design decisions.
+
+### Product specifications
+
+[Product specification](specs/product.md) covers current behavior. Jump to the relevant section:
+
+- [Opening, replacing, and resuming media](specs/product.md#open-replace-close-and-resume)
+- [Shell and workspace layout](specs/product.md#shell-and-layout)
+- [Settings, About, and logs](specs/product.md#settings-shortcuts-about-and-logs) and [keyboard shortcuts](specs/product.md#shortcuts)
+- [Streams](specs/product.md#streams), including information, selection, metadata, additions, and Organize
+- [Playback and subtitles](specs/product.md#playback-and-subtitles), including Preview, the cue editor, Timeline, and merging
+- [Jobs and output](specs/product.md#jobs-and-output), including staging, extraction, edited copies, and run controls
+- [FFmpeg setup and updates](specs/product.md#ffmpeg-availability-and-setup)
+
+[Future plans](specs/TODO.md) tracks deferred features and remaining work.
+
+The approved interactive wireframe v4 was recorded at `docs/ui-wireframe.html`. That path is absent in this working tree. The product specification includes subsequent owner-approved behavior.
+
+### Technical documentation
+
+| Document                                         | Consult for                                                                        |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| [Architecture](tech/architecture.md)             | Process boundaries, IPC, settings, application identity, and logging               |
+| [Media and job services](tech/media-pipeline.md) | FFmpeg resolution, protocol, probes, cache, process execution, and job compilation |
+| [Renderer](tech/renderer.md)                     | Component boundaries, Jotai, playback clock, and UI performance                    |
+| [Coding conventions](tech/coding-conventions.md) | Module layout, lint boundaries, aliases, design tokens, and TSDoc                  |
+| [Development workflow](tech/development.md)      | Stack, dependency updates, commands, hooks, fixtures, and testing                  |
+| [Architecture decision records](tech/adr.md)     | Decision context, superseded approaches, and trade-offs                            |
+
+For intended user-visible behavior, see the [specification index](#product-specifications).
+
+## Source code
+
+The app runs in Electron main, preload, and renderer processes. Cross-process contracts and pure logic live under shared. See the [technical index](#technical-documentation) for architecture and engineering rules.
+
+### Main process
+
+| Folder                                                                    | Responsibility                                                                       |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| [main](../src/main/)                                                      | App and window lifecycle, media cache and stream-size scan coordination              |
+| [main/api](../src/main/api/)                                              | IPC handlers, native pickers, media streaming, and event dispatch                    |
+| [main/binaries](../src/main/binaries/)                                    | FFmpeg and ffprobe detection, installation, resolution, and updates                  |
+| [main/ffmpeg](../src/main/ffmpeg/)                                        | Subprocess execution, command arguments, probe and progress parsing, and media reads |
+| [main/jobs](../src/main/jobs/)                                            | Compile plans and manage the serial run queue and output paths                       |
+| [main/audio-proxies](../src/main/audio-proxies/)                          | Preview audio conversion and proxy lifecycle                                         |
+| [main/settings](../src/main/settings/) and [main/logs](../src/main/logs/) | Settings storage and application log transports                                      |
+
+### Preload
+
+[preload](../src/preload/) exposes allowlisted IPC, static build information, and synchronous native file lookup through the isolated bridge.
+
+### Renderer
+
+| Folder                                       | Responsibility                                                                                 |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [renderer](../src/renderer/)                 | React bootstrap and shell, shortcut dispatch, and screen recovery                              |
+| [renderer/screens](../src/renderer/screens/) | Welcome, Workspace, Jobs, Settings, Logs, and About screen composition                         |
+| [renderer/components](#renderer-components)  | App components and design-system blocks                                                        |
+| [renderer/state](../src/renderer/state/)     | Jotai state domains for workspace, playback, subtitles, jobs, preferences, and other app state |
+| [renderer/api](../src/renderer/api/)         | Typed bridge wrappers called by state modules                                                  |
+| [renderer/shared](../src/renderer/shared/)   | Renderer-wide utilities such as the playback clock and cue identity                            |
+| [renderer/assets](../src/renderer/assets/)   | Semantic CSS tokens and the master app icon                                                    |
+
+### Shared contracts
+
+| Folder                                                                      | Responsibility                                                             |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| [shared/api](../src/shared/api/)                                            | Typed IPC and preload contracts, settings, and shortcut definitions        |
+| [shared/media](../src/shared/media/) and [shared/jobs](../src/shared/jobs/) | Media, stream, cue, job, and run models and rules                          |
+| [shared/logs](../src/shared/logs/) and [shared/types](../src/shared/types/) | Log data and shared unit types                                             |
+| [shared/utils](../src/shared/utils/)                                        | Environment-independent path, formatting, byte-range, and subtitle helpers |
+
+### Renderer components
+
+Use [shared](../src/renderer/components/shared/) for app-specific components such as the workspace panels, cue table, and job rows. Use [ui](../src/renderer/components/ui/) for domain-independent design-system building blocks such as buttons, inputs, dialogs, and icons. Shared components compose UI primitives, and screens connect components to state.
+
+See [renderer architecture](tech/renderer.md) for dependency rules and component anatomy.
+
+## Tests and fixtures
+
+Start with [development workflow](tech/development.md) for commands, prerequisites, and fixture regeneration.
+
+### Unit tests
+
+[unit](../tests/unit/) holds Vitest coverage for contracts, parsers, settings, cache, logging, binary resolution, and queue behavior. Shared helpers provide isolated temporary directories and fake subprocesses.
+
+### End-to-end tests
+
+[e2e](../tests/e2e/) holds Playwright coverage for built Electron, including opening media, playback, job runs, shortcuts, and recovery. Its harness isolates user data, stubs native dialogs, and simulates file drops.
+
+### Media assets
+
+[assets](../tests/assets/) holds playback inputs covering common codecs, multiple streams and subtitles, mixed audio codecs, and short or corrupt media.
+
+### Captured tool output
+
+[fixtures](../tests/fixtures/) holds [ffprobe JSON](../tests/fixtures/ffprobe/), [SRT cues](../tests/fixtures/srt/), and [FFmpeg progress output](../tests/fixtures/progress/) used by parser and execution tests.
+
+## scripts
+
+Repository scripts for artwork, media assets, and captured tool output.
+
+- [capture-fixtures.mjs](../scripts/capture-fixtures.mjs) — Capture ffprobe JSON and extracted subtitle fixtures.
+- [generate-mixed-audio-asset.sh](../scripts/generate-mixed-audio-asset.sh) — Generate mixed AC-3 and AAC playback input.
+- [generate-multitrack-asset.sh](../scripts/generate-multitrack-asset.sh) — Generate the multi-audio and subtitle fixture with cover art.
+- [render-app-icon.mjs](../scripts/render-app-icon.mjs) — Render the master artwork to the packaging PNG inside Electron.
+
+## resources
+
+Packaging artwork rendered from the master SVG.
+
+- [icon.png](../resources/icon.png) — Rendered packaging icon. Regenerate with npm run icon:render.
+
+## Root configuration
+
+- [Package manifest](../package.json), [lockfile](../package-lock.json), and [Node pin](../.nvmrc) define npm commands, dependencies, and the host runtime.
+- [Electron Vite](../electron.vite.config.ts) bundles the three processes. [Electron Builder](../electron-builder.yml) packages native distributables.
+- [TypeScript](../tsconfig.json) references the [Node](../tsconfig.node.json) and [web](../tsconfig.web.json) projects.
+- [ESLint](../eslint.config.mjs), [Prettier](../.prettierrc.mts), [format exclusions](../.prettierignore), and [EditorConfig](../.editorconfig) define checks and formatting.
+- [lint-staged](../lint-staged.config.mjs) drives the [Git hooks](../.husky/). [Git ignores](../.gitignore) list output and local files excluded from version control.
+- [Vitest](../vitest.config.ts), [Playwright](../playwright.config.ts), and [Storybook](../.storybook/) configure unit, e2e, and component tooling.
+- [VS Code](../.vscode/) and the [Claude launcher](../.claude/) provide local tool settings.
+- [Coding standards](../CODING_STANDARDS.md) cover detailed code style. [Claude](../CLAUDE.md) and [Gemini](../GEMINI.md) point to the shared agent guide.
+- [License](../LICENSE) and [third-party notices](../THIRD-PARTY-NOTICES.txt) provide terms and attributions.

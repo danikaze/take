@@ -1,0 +1,176 @@
+# Take product specification
+
+Take inspects media streams, stages stream and subtitle edits, and extracts streams. Actions declare accepted inputs and can be added without reworking the shell. Stream work defaults to lossless remuxing. See [Jobs and output](#jobs-and-output) for exceptions and output safety.
+
+Take refers to a film take and to 竹, the segmented bamboo stalk. The app icon is a clapperboard with a bamboo clapstick. The accent is bamboo green.
+
+## Open, replace, close, and resume
+
+- Welcome shows the icon and product name, the native video picker and drop area, and a demo entry in unpackaged builds. Open media also works from the top bar. The loaded Workspace accepts file drops across its grid and shows an overlay below the toolbar while a file is dragged. The overlay mentions audio and subtitle additions. Only the first dropped file is used. Unhandled drops elsewhere cannot navigate the window.
+- Check the extension before asking to discard work. Unsupported drops name the file and explain the accepted routes. A file without a disk path, a missing file, a non-file, or an unreadable file gets an open error and leaves the current workspace intact. The picker opens before the discard question. Cancelling it or requesting another open while a dialog is up leaves the workspace alone.
+- When closing, replacing, or deliberately reopening the same file, confirm if staged changes or unapplied cues on any stream would be lost. Confirming discards the relevant pending or queued work. Running and finished jobs survive as history. Cancel, Escape, backdrop, and close leave the workspace intact. The confirmation names the affected files where applicable.
+- The file chip and playback can appear while Streams displays “Analyzing streams…”. Report probe failures in the panel. A playback error is detected after replacement and can close the newly opened file. The preceding workspace has already been unloaded, with any staged changes handled by its confirmation.
+- Welcome lists successfully opened paths newest first and moves reopened items to the top. Check availability when Welcome opens and on window focus. Missing items are dimmed, struck through, and disabled. Entries are numbered from 1 in a separate column, with paths under filenames. The list scrolls below its fixed heading and open area.
+- Settings → Files & output → Recent files defaults to 10. Accept whole numbers from zero and save on Enter or blur. Lowering the limit prunes history. Zero disables it. On startup defaults to Resume open file and also offers Welcome screen. Closing clears the resume path, quitting with a file preserves it, and history is independent. A missing saved file is logged and cleared without a dialog. Welcome mode clears the resume path. See [FFmpeg setup](#ffmpeg-availability-and-setup) for startup exceptions.
+
+## Shell and layout
+
+- The top bar centers the file chip contents and offers a close button. The fixed-height status bar stays on one line and shows the active run percentage once reported. The Jobs rail entry has a badge. Show Run jobs in the Workspace toolbar only while planned runs exist. It starts Run all and leaves Workspace open.
+- File paths in the shell, Jobs, FFmpeg settings, and cache settings stay on one line and prioritize the suffix with an ellipsis. Absolute paths preserve the root and relative paths split at the first separator. Shell bars show the filename and reveal the full path on hover. Square bordered controls copy the absolute path or open its folder. FFmpeg paths appear below the binary name and version.
+- All and Video + Subs put Timeline across the lower row. Default layout starts at Video + Streams and can also use All, Video + Subs, or Restore the last layout. Apply the choice at each file open. The remembered layout follows the last visible arrangement, including subtitle selection's automatic switch.
+- Presets reset visibility and proportions. Preview, Streams, Subtitles, and Timeline toggles preserve saved shares. Resize gaps by mouse or keyboard. Visible columns share available width proportionally and the last takes the remainder. One row fills the height. Panels outside the preset start with All's proportions and affected-axis resizes are temporary. Restore-last mode saves completed resizes of enabled panels.
+- Keep header actions visible. Preview uses two transport rows below 610px. Respect panel content width and minimum row heights of 200px above and 120px for Timeline. Scroll horizontally when needed. The native window starts at the Video + Streams width floor and a height three quarters of that width. It raises the floor to fit visible columns or Timeline up to the display work area. A smaller normal window grows, and reducing the floor leaves its actual size alone.
+- A screen crash or uncaught renderer error shows a recovery view with shell bars still mounted. Recover screen remounts active content.
+
+## Settings, shortcuts, About, and logs
+
+- Settings uses a fixed title and a narrow card with a scrolling section index and text filter. Index links scroll the settings column. The active link has an accent left border and its section title has a text-width accent underline. Hide the active highlight when everything fits. Each section uses a separate panel card without an internal heading divider.
+- Match filter text against section or row labels and topic synonyms. Show all rows for a section match and only matching rows for a row match. Unmatched sections leave the body and index. Theme changes are live and system mode follows the OS. Shortcut hints in settings sit behind tooltip icons.
+- About shows app identity, version, commit, and build information, with links to the repository, issues, releases, MIT license, and third-party notices. License files open in the OS viewer. The live FFmpeg versions are in [FFmpeg settings](#ffmpeg-availability-and-setup).
+- Logs sits above About in the rail, with Show logs folder, a case-insensitive message filter, and per-level checkboxes showing counts for the text match. Filters survive screen switches. Entries are oldest first, with tinted errors and warnings. Follow new entries while at the bottom and hold position when scrolled up. Distinguish “Nothing logged yet” from “No log entries match”. Run output stays on the run card.
+
+## Shortcuts
+
+Settings → Shortcuts groups global operations, screens, Workspace panels, playback, track selection, Timeline, and subtitle editing. Both filters match group labels and commands. Missing overrides use defaults, a disabled binding clears the command, and a saved binding wins over a conflicting default. Focused editable content owns its keystrokes.
+
+- Global defaults are 1 / 2 / 3 / 9 / 0 for Workspace / Jobs / Settings / Logs / About. CommandOrControl+Enter runs all jobs. CommandOrControl+O and +W open the media picker and close media through the standard discard flow.
+- Workspace shortcuts require loaded media and the active Workspace. Q / W / E / R toggle Preview / Streams / Subtitles / Timeline. A and Shift+A cycle audio, and S and Shift+S cycle subtitles including None.
+- Z and Shift+Z cycle Timeline move modes forward and backward through one cue, all cues, this and later cues, and this and earlier cues. C resumes follow. Shift+Left/Right select and seek to the previous or next displayed cue and resume follow. CommandOrControl+Left/Right use the long jump span, which defaults to 30 seconds.
+- N adds a cue at the playhead, CommandOrControl+F focuses cue search, and minus/equal zoom out/in.
+
+CommandOrControl means Command on macOS and Ctrl elsewhere. See the [shortcut definitions](../../src/shared/api/shortcuts.ts) for other default bindings.
+
+## Streams
+
+### List and Info
+
+- The compact type filter shows All or the active type icon when closed and full labels when open. Attachments appear under All. Header controls keep equal heights and rows reserve at least 48px for both text lines and action buttons. Info opens without modifying selection and shows the type icon.
+- Info shows video length, video data rate and container total bitrate when available, and the full codec name for audio and subtitles. Expand the original probe metadata on embedded streams. For staged streams show the available metadata and source size.
+- Settings → Streams → Show stream size can hide sizes, offer Calculate size on click (default), start measuring on Info open, or measure as soon as a file opens (Always). A single scan measures all embedded streams. Show running packet byte totals excluding shared container overhead. Attachments use payload size.
+- Settings → Advanced exposes the cache folder and limits. The default displays as `<userData>/.cache`, the user-data folder as `<userData>`, and descendants use that prefix. The picker opens at the resolved location and the folder button opens it in the system file manager. Default limits are 7 days unused, 2048 MB and 10 sources, evicting least recently used sources. Any zero limit disables caching.
+
+### Selection, metadata, and ordering
+
+- Plain-click selects one row and Ctrl-click toggles selectable rows including staged additions in click order. Clearing the first selection promotes the second. See [Playback and subtitles](#playback-and-subtitles) and [Jobs and output](#jobs-and-output) for contextual header actions.
+- Audio and subtitle tracks support staging language and title edits. Use the searchable flag picker, with Clear language tag, removable recent languages in most-recent-first order, then Multiple languages before alphabetical options. Selecting a language updates recents immediately and across sessions. Use three-letter tags. Recognized dot-separated language tokens include a whole filename stem such as `ja.srt`. A manual language overrides inference, and a manual title overrides Organize's title. Edits follow their original stream or staged addition when reordered.
+- Show a light-outlined rectangular flag for recognized explicit regions and configured language defaults such as Russian → RU. Bare Arabic, English, Spanish, Portuguese, French, German, Dutch, and Chinese use diagonal pairs SA/EG, US/GB, ES/MX, PT/BR, FR/CA, DE/AT, NL/BE and CN/TW. Other unknown or ambiguous tags use text. For `mul`, recognized language names in a plus-separated title show their flags in title order. Share this display across Streams, the Subtitles header, Preview track selectors, and Timeline waveform options.
+- Hover a sortable row to reveal a six-dot grip in place of the stream number. Drag vertically to preview order or use Up/Down on the focused grip. Move only within a type, preserving existing type positions, including in mixed files. Dragging a selected track moves its same-type selected peers together. Embedded video, audio, subtitle tracks, and pending additions can move. Attachments, removals, and admitted additions stay put. One pending reorder per source applies to both the list and the edited output.
+
+### Add and organize
+
+- Drop supported audio or text subtitle files (SRT, ASS, SSA, VTT) onto loaded media or use Streams → + Add for the same filtered native picker. Unsupported files are rejected before changing anything. The picker is available for loaded media with a probe that has not failed. Cancelled or stale picks do nothing. Wait for the current probe before staging, skip on failure, and ignore duplicate adds for the same file. File drops without a loaded video follow the unsupported-file flow.
+- The preferred language list starts empty. Its picker offers the 178 ISO 639-1 base languages with configured flags and built-in English names, excluding existing selections. Old unflagged preferences are dropped in place. Rows support keyboard reordering and removal. Searching Settings for Organize finds these controls.
+- Organize is disabled without preferred languages and explains how to enable it. It orders audio and subtitles in their existing type positions: preferred languages, merged tracks, then unlisted languages. Within one language, canonical titles come first, then unnamed tracks, then custom titles. Other ties keep their order. Reconcile saved order with live rows and append tracks without a live placement.
+- Name streams defaults to Don't change. Add name when missing fills blank titles with the canonical language name and corrects casing. Remove name when canonical clears matching titles, ignoring case. Remove streams matches case-insensitive single-line title substrings of up to 256 characters against existing titles before edits, even for preferred languages.
+- Purge Audio streams and Subtitle streams both default off. Their tooltip describes removing tracks outside preferred languages and retaining unknown languages. Purging keeps merged and unknown-language streams, skips embedded streams already marked for removal, and discards a matching pending addition. Ctrl-click Organize starts the structural group.
+
+## Playback and subtitles
+
+### Preview and waveform
+
+- Use a black video canvas in both themes. Shorten closed track labels as space runs out. The Preview and Timeline share audio selection, and Timeline uses a label for a single audio track. Playback duration controls the seek bar, Timeline extent, and end-of-media behavior. Descriptive duration can come from the container. Paused seeks and frame steps apply exactly. Go to beginning and Go to end bracket the transport. The speaker mutes native and proxy audio while preserving slider level. A muted slider appears hollow and using it unmutes. Jumps disable at their playback boundary. Frame steps pause playback and disable at a paused boundary.
+- Staged audio appears in both selectors. Selecting its row reveals Timeline, waveform reads the external file, and removing the staged selection restores the last embedded track. Track selection survives changes in the displayed staged track number.
+- Convert unsupported audio defaults on in Settings → Playback. Preview mutes embedded audio when playing a converted copy of the selected track. Show queued, converting with percentage, failed with reason, or off with a Settings link. A cache hit avoids showing conversion. Turning the setting off cancels conversion in flight and leaves a ready copy playing. Deselecting a queued track skips it and an active conversion can finish into cache.
+- Timeline reads only the selected waveform. Stereo when available is default and Mono is optional. Mono mirrors around the center and stereo draws left up and right down. While reading, show a pulsing lane and note without a spinner. On failure, show a flat lane and no-waveform note with the reason.
+- Staged subtitles are available by title in Preview and show current edits. Removing a selected addition turns its overlay off. ASS alignment overrides position cues in nine positions, stacking overlapping cues at one position in cue order. Default is bottom center. Table, Timeline, and Preview render supported bold, italic, underline, strikeout, and primary color markup. Preview also honors face and size tags. Edit raw text and search without markup.
+
+### Cue editor
+
+- Text subtitles load asynchronously. Read the selected unread tracks first in selection order, then remaining tracks by stream number. A selected text track opens while reading with “Reading cues…” or a failure message. Bitmap and unknown codecs are non-editable. Disabled bitmap Extract explains the limitation. With no text selection, an open Subtitles panel explains the unsupported selection in place of editing controls.
+- The first two selected editable subtitle tracks populate Timeline. Subtitles starts on the first and follows Timeline selection without reordering tracks. Selecting a block reveals its row with minimal scrolling and clears a search that hides it. Table sorting by start preserves cue identity, and filtering preserves chronological numbering.
+- Edit text, start and end timecodes, and duration in seconds. Changing duration moves the end. Offset all cues in default 100ms steps, 10s with CommandOrControl, 1s with Shift, and 10ms with Alt. Tooltips reflect current modifiers. Skip a step that would cross zero or the known media duration, and disable a direction if even the 10ms step cannot fit. The icon-only Export action follows the text subtitle extraction rule. Hover or focus a row for Add cue after and Remove cue. A new cue starts at the preceding cue's end and is selected. The header adds at the playhead even in an empty staged SRT.
+- Edits stage automatically with one job per source track or update the original pending addition. Keep current cues visible everywhere including during staging failures. The stream shows “edited” and a square Revert button asks for confirmation. Manually restoring original cues also removes the edit job or leaves the underlying add. Removal supersedes replacement. Queuing freezes the revision, cancellation reopens pending edits, and standalone export gets its own snapshot.
+
+### Timeline
+
+- Wheel or trackpad pans the visible window without seeking and detaches follow. Center restores playhead follow. Command/Ctrl+wheel or pinch zooms continuously around the playhead when following, otherwise around the window center. Buttons halve or double the window. Cap it at playback duration and disable each button at its bound.
+- Previous and next cue seek to the nearest strictly earlier or later start across visible tracks, select its row, and resume follow. Disable when no cue start exists in that direction. Clicking the background clears the cue selection while keeping the track open.
+- Move mode buttons follow cue navigation after a divider. They choose one, all, or cues at or before/after the grabbed cue, including equal starts. Body drag shares one delta within that track and preserves duration. Edge drag changes one bound of one cue. Snap in 10ms steps and respect the 200ms minimum. Dragging selects the cue and updates the table and details live. Clip offscreen parts including handles while retaining full block duration.
+- Ruler sits above a full-height strip. Timeline layout offers a 50/50 split by default, taller cue area above compact waveform, or cues over full-height waveform. Unselected blocks are translucent in overlay mode. Text wraps and preserves line breaks with consistent padding. The playhead spans the strip and permits pointer interactions through it.
+- Two tracks have equal-height lanes with a 4px gap. The second is blue in Timeline, Streams, and the selected subtitle row. Within a track, overlapping groups form equal rows with 4px gaps, isolated cues fill their lane, and selected cues stack above overlaps.
+
+### Duplicate and merged subtitles
+
+- Compare text-track timings and cue text for embedded and staged tracks. Keep the first match in container then staging order unmarked. Later duplicates use a light red row and red Info icon whose tooltip identifies the first. Empty and unreadable cue lists never match.
+- Show Merge when at least two selected rows are all subtitles and enable it when all have finished loading and are readable. Stage a new track using the current cues, preserving independent times and sorting by start with selection order for ties. Tag it `mul` and join the names of the latest source languages with plus signs in selection order. The staged track supports standalone export. Ctrl-click starts merge or export.
+- Timeline infers a multilingual cue's language from exact text matches in other loaded tagged tracks, trying prior matches first, preserving source stream order for lanes, and using a bottom unmatched lane when matches exist. Labels are for display. Overlap warnings offer Never, Only within the same language (default), and Always. Same-language comparison checks the previous cue in that language, uses normal order in untagged single-language tracks, and skips unmatched multilingual cues. Migrate old checkboxes to Never or Always. See [Jobs and output](#jobs-and-output) for container-specific handling of overlaps.
+
+## Jobs and output
+
+A job is one staged action. A run groups jobs that execute together with a source, command, status, progress, elapsed time, and collapsible execution log. The Jobs screen previews the command used for execution. Runs and completed jobs retain the source label after it is closed.
+
+- Jobs stage pending by default. Run now admits a planned group, and Run all admits all planned groups oldest first to the serial queue. Queued work is already admitted. Show Run only this when the group has outputs beyond the selected job's output. Splitting keeps jobs with the same output together. Cancel returns the group's jobs to pending and allows regrouping. Failed runs can retry or be dismissed. Clear finished sweeps successful runs and leaves failures. Discard removes staged work.
+- Ctrl-click on either Streams Extract control starts the jobs from that click through the same queue. Other pending jobs stay pending. Bulk extract is offered for two or more selected embedded streams when all support it. Default output names gain a number if an active job reserves the path.
+- Compatible jobs with the same source normally share a run. Structural jobs including cues, metadata, reorder, additions, and removals share one edited copy. Independent extraction output can go in the same pass, including extracting a track being removed. Different sources are separate runs. Outputs requiring expensive re-encoding are intended to be isolatable when introduced. All outputs in a run complete or fail together. Cancel and failure clean up partial outputs.
+- Never target a source or other input. Default extraction is a sibling `<stem>.<lang>.<ext>` or `<stem>.<type><index>.<ext>`. Edited copy defaults to `<stem>.edited.<ext>`. Existing outputs without consent fail safely. See [Future plans](TODO.md) for a save picker, conflict resolution, and codec-specific export.
+- Settings → Files & output → Output format can choose MKV or MP4 instead of the source format. This updates planned edited copies and preserves extraction names and admitted runs. Copy audio and video codecs even across containers, so an incompatible track can fail when run. Convert subtitles when applicable, including MOV text to SRT in MKV. MP4 with retained bitmap subtitles is blocked with guidance to drop them or choose MKV.
+- New text tracks use MOV text in MP4, M4V, and MOV, and WebVTT in WebM. MKV preserves compatible subtitle codecs and independent cue overlaps. For MOV text output, split overlaps into non-overlapping segments containing the simultaneously active lines. Editors and SRT exports retain independent timings.
+- On Quit, confirm unapplied edits. Keep Editing leaves the workspace and jobs running. Closing the last window on Windows and Linux follows this flow. Closing a macOS window leaves the app running and Quit can reopen the window for confirmation. Shutdown cancels active runs and cleans up partial output before exit.
+
+## FFmpeg availability and setup
+
+Take requires a complete FFmpeg and ffprobe pair. Settings → FFmpeg lists detected system, manual, and managed versions separately. Detect again refreshes discovery. Use existing tools validates both native file picks together. Use detected system tools clears the override when a complete pair is available.
+
+Take waits for FFmpeg resolution before
+attempting to resume media. A system pair that changed since last
+use is logged at info level and brings up Welcome with the new
+versions, preserving the file to resume and remembering the newly
+detected pair for the next launch. When a previously working manual
+system pair is missing and a detected pair exists, Take uses the
+detected system pair and follows the same startup flow. An
+unavailable selected pair opens Welcome and the setup dialog.
+Media work requires a complete selected pair. Setup offers available
+pairs independently of the live download catalog. Welcome and the
+status-bar warning can reopen setup, and Streams links to
+Settings → FFmpeg if tools become unavailable with a file open.
+
+### Managed installer
+
+The four-step modal stays the same size and scrolls content above fixed actions.
+
+1. **Fetching data.** Show “Retrieving latest versions” with a spinner.
+   Query Gyan and BtbN on Windows, BtbN and Martin Riedl on Linux, and
+   Martin Riedl on macOS. Match the running app's OS and architecture.
+2. **Version selection.** Show the provider, build flavor, and version
+   for each compatible result, and indicate provider lookup failures.
+   Gyan's stable redirect resolves the current tag, independent of
+   nightly releases in the same GitHub repository. BtbN supplies stable
+   release branch builds (ZIP on Windows, tar.xz on Linux). Martin Riedl
+   supplies separate ZIPs for the matching release versions.
+   Preselect the newest stable release by numeric version, preferring
+   Gyan on a tie. Make the source URL and expected SHA-256 available
+   before the user confirms **Download and install**. A newer build
+   can be installed as soon as it is available from the provider. If
+   Take supplies a list of tested builds, label only exact matches
+   **Verified by Take** and keep those builds selectable for recovery.
+   With a working managed pair, show the installed build banner above
+   the catalog and group downloads into newer, same, and older releases.
+   Compare the numeric release and ignore provider suffixes. Preselect
+   a newer release when available. Reinstalling or choosing an older
+   release requires selecting it explicitly.
+3. **Download.** Report combined bytes downloaded against the total when
+   all archive sizes are known, and show indeterminate progress otherwise.
+   Keep verification, extraction, and installation in this step.
+   Verify each archive against the expected SHA-256 from the provider's
+   release metadata, or Take's recorded hash for a Take-verified build,
+   before extraction. Validate both executables from the same build before saving. **Install and use** in setup selects the
+   managed pair after successful validation. **Install…** or **Check
+   for updates…** in Settings preserves the source choice. Cancellation
+   and installation errors preserve the prior configuration.
+4. **Result.** Keep the dialog open on success until the user clicks
+   **Done**. On failure, show the error and offer **Retry** for the same
+   build or **Back** to version selection.
+   If a failure suggests an incompatibility with the managed build, offer
+   a Take-verified build when available, or an earlier stable release
+   listed by the provider. The user chooses whether to switch.
+
+### Updates
+
+**Automatically check for FFmpeg updates** offers Never, On startup,
+Every 7 days (default), and Monthly. Take checks in the background
+for an installed managed pair. Weekly checks use elapsed time, and
+monthly checks use the local calendar. Successful manual and automatic
+lookups store the timestamp and newest known compatible release. A failed lookup leaves that record intact.
+An available update is shown in Settings and in the status bar while
+the managed pair is active. Both controls open the installer for
+review and confirmation.
