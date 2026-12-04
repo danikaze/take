@@ -247,7 +247,7 @@ export type SettingKey = keyof AppSettings;
 
 /** Default value of every setting — what a fresh install starts with. */
 export const SETTING_DEFAULTS: AppSettings = {
-  theme: 'light',
+  theme: 'system',
   startupMode: 'resume',
   editedOutputFormat: 'source',
   resumeFilePath: '',
@@ -258,13 +258,13 @@ export const SETTING_DEFAULTS: AppSettings = {
   longJumpSpan: 30,
   convertPreviewAudio: true,
   warnOverlappingCues: 'same-language',
-  timelineLayout: 'split',
+  timelineLayout: 'overlay',
   waveformChannels: 'stereo',
   preferredLanguageOrder: [],
   recentStreamLanguages: [],
   streamSizeMode: 'on-click',
   cacheFolder: '',
-  cacheMaxSizeMb: 2048,
+  cacheMaxSizeMb: 1024,
   cacheMaxAgeDays: 7,
   cacheMaxFiles: 10,
   organizeNameStreams: 'unchanged',
@@ -272,7 +272,7 @@ export const SETTING_DEFAULTS: AppSettings = {
   organizeRemoveUnmatchedSubtitles: false,
   organizeRemoveTitleMatches: [],
   maxParallelJobs: 2,
-  defaultLayout: 'streams',
+  defaultLayout: 'last',
   layout: WORKSPACE_LAYOUT_PRESETS.streams,
   fileLogLevel: 'warn',
   ffmpegPath: '',

@@ -1210,6 +1210,7 @@ for (const [sourceExtension, extension] of [
         { start: 500, end: 2000, text: '<i>Who am I?</i>' },
         { start: 750, end: 2500, text: '私は誰だ' },
       ];
+      await expect(streamRow(window, 1)).toBeVisible();
       for (const [index, cue] of stagedTracks.entries()) {
         const input = path.join(path.dirname(source), `track-${index}.srt`);
         const timing =

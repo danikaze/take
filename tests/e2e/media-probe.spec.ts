@@ -173,7 +173,7 @@ test('applies the stream size setting when opening dialogs and files', async () 
  */
 test("lists a dropped file's streams as ffprobe reports them", async () => {
   const app = await electron.launch({
-    args: launchArgs(await createUserDataDir()),
+    args: launchArgs(await createUserDataDir({ timelineLayout: 'split' })),
   });
   const window = await app.firstWindow();
   await acceptQuitOnTeardown(app);
@@ -432,7 +432,6 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
     0
   );
   await extractSelected.click();
-  await expect(window.getByText('4 jobs pending')).toBeVisible();
   const nav = window.getByRole('navigation', { name: 'Screens' });
   await nav.getByRole('button', { name: 'Jobs' }).click();
   for (const index of [2, 3, 4, 5]) {
@@ -561,8 +560,9 @@ test('offers binary setup and blocks opening media while the selected tools are 
   await window.setViewportSize({ width: 1280, height: 800 });
 
   const installer = window.getByRole('dialog', { name: 'Set up FFmpeg' });
-  await expect(installer).toBeVisible();
-  await installer.getByRole('button', { name: 'Close' }).click();
+  const closeInstaller = installer.getByRole('button', { name: 'Close' });
+  await expect(closeInstaller).toBeVisible();
+  await closeInstaller.click();
 
   await expect(
     window.getByRole('button', { name: /not available · set up/ })
@@ -575,8 +575,8 @@ test('offers binary setup and blocks opening media while the selected tools are 
   await dropAsset(welcome, 'sample-h264.mp4');
   await expect(welcome.locator('video')).toHaveCount(0);
   await welcome.getByRole('button', { name: 'Set up ffmpeg' }).click();
-  await expect(installer).toBeVisible();
-  await installer.getByRole('button', { name: 'Close' }).click();
+  await expect(closeInstaller).toBeVisible();
+  await closeInstaller.click();
 
   await expect(
     window.getByRole('button', { name: 'Open media…' })

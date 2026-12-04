@@ -742,18 +742,17 @@ test('persists settings across restarts and applies the default workspace layout
   const subtitlesHeading = (window: Page) =>
     window.getByRole('heading', { name: 'Subtitles' });
 
-  // First run: Dark theme, and "All" as the default layout (the select's
-  // closed button shows the current value — the default video + streams).
+  // First run: verify the fresh preferences, then choose Dark and All.
   let app = await electron.launch({ args: launchArgs(userDataDir) });
   let window = await app.firstWindow();
   await window.setViewportSize({ width: 1280, height: 800 });
-  await expect(window.locator('html')).not.toHaveClass(/dark/);
   let navRail = window.getByRole('navigation', { name: 'Screens' });
   await navRail.getByRole('button', { name: 'Settings' }).click();
+  await expect(window.getByRole('radio', { name: 'System' })).toBeChecked();
   await window.getByRole('radio', { name: 'Dark' }).click();
   await expect(window.locator('html')).toHaveClass(/dark/);
   await window
-    .getByRole('button', { name: LAYOUT_PRESET_LABELS.streams, exact: true })
+    .getByRole('button', { name: 'Restore the last layout', exact: true })
     .click();
   await window
     .getByRole('option', { name: LAYOUT_PRESET_LABELS.all, exact: true })
