@@ -13,11 +13,7 @@ import type { FileDescriptor } from '@shared/media';
 
 /** Props for {@link AppTopBar}. */
 export type AppTopBarProps = {
-  /**
-   * The app title next to the logo. Arrives asynchronously (from
-   * `appApi.app.getInfo()` — see AGENTS.md "App identity & build info"), so
-   * it may be briefly `undefined` on first paint; only the logo renders then.
-   */
+  /** The app title displayed next to the logo. */
   title?: string;
   /** The loaded file; omitted when no file is open (chip is hidden). */
   file?: FileDescriptor;

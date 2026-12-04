@@ -24,6 +24,8 @@ Take refers to a film take and to 竹, the segmented bamboo stalk. The app icon 
 
 ## Settings, shortcuts, About, and logs
 
+- The window title shows the app name and version, for example `Take v0.1.0`. The top bar shows the app name. Portable launches append ` (portable)` to the window title and record `Portable mode enabled` at info level in the startup log.
+- Packaged Windows and unpacked Linux builds support self-contained mode. Place an empty `.portable` file beside the executable before launching it from a writable folder. Take keeps settings, logs, its default media cache, managed FFmpeg downloads, Chromium data, and temporary files in the adjacent `data/` folder. A custom cache folder and job output paths still use the locations the user chooses.
 - Settings uses a fixed title and a narrow card with a scrolling section index and text filter. Index links scroll the settings column. The active link has an accent left border and its section title has a text-width accent underline. Hide the active highlight when everything fits. Each section uses a separate panel card without an internal heading divider.
 - Match filter text against section or row labels and topic synonyms. Show all rows for a section match and only matching rows for a row match. Unmatched sections leave the body and index. Theme changes are live and system mode follows the OS. Shortcut hints in settings sit behind tooltip icons.
 - About shows app identity, version, commit, and build information, with links to the repository, issues, releases, MIT license, and third-party notices. License files open in the OS viewer. The live FFmpeg versions are in [FFmpeg settings](#ffmpeg-availability-and-setup).

@@ -2,6 +2,8 @@
 
 [Main](../README.md#main-process) owns the window, settings, media and execution. Thin API adapters inject dependencies into Electron-free services. Preload bridges allowlisted IPC, static constants, and synchronous file lookup. The [renderer](renderer.md) has browser privileges. [Shared contracts](../README.md#shared-contracts) hold cross-process data. See [media and jobs](media-pipeline.md) for service boundaries.
 
+Before Electron is ready, packaged Windows and unpacked Linux builds check for `.portable` beside the executable. In this mode, `userData`, `sessionData`, `crashDumps`, and `temp` point inside `data/`. Electron and Take use the same log directory under `userData`. The main process also sets the temp environment variables so Node's `tmpdir()` and spawned tools use the portable temp directory.
+
 ## Settings
 
 Main owns atomic writes to userData's settings.json through electron-store. Validate keys and values, heal invalid stored entries to defaults, drop unknown keys, and clear unparseable JSON. Renderer awaits hydration to prevent a theme flash and keeps a write-through cache, retaining the session value when persistence fails. There is no migration from dev-only localStorage. Old layout preferences migrate into a single layout object.
@@ -124,9 +126,13 @@ itself once the extension's service worker registers.
   context, injected constants rather than state — so Storybook's decorator
   (platform toolbar: ⌘ vs Ctrl labels) and component tests can supply their
   own values, with deterministic macOS-flavored placeholders where no provider
-  or preload runs. `index.html` ships an empty `<title>`; `app.tsx` fills
-  `document.title` and the top bar from `useAppConstants()` on first render,
-  and the About screen renders the same object — nothing else; it is a
+  or preload runs. `index.html` ships an empty `<title>`. `app.tsx` builds
+  the window title from the name and version in `useAppConstants()` and the
+  portable mode flag from the cached `AppInfo` response. The top bar uses
+  the product name. Main reports
+  the flag set by storage initialization and logs portable startup at info
+  level after attaching the log transports. The About screen renders the
+  build constants and is a
   purely static screen since its ffmpeg row went (below). The one
   unavoidable duplicate is the e2e spec's literal assertion — update it when
   renaming the app.

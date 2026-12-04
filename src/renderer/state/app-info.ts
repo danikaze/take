@@ -7,7 +7,7 @@ import type { AppInfo } from '@shared/api';
 const store = getDefaultStore();
 
 /**
- * The app's runtime information (`AppInfo` — today just `isPackaged`),
+ * The app's runtime information (`AppInfo`),
  * fetched from the main process on the first read and cached (jotai never
  * re-runs an async read atom — fine for facts fixed for the app's lifetime;
  * anything that changes while the app runs lives in a pushed domain like

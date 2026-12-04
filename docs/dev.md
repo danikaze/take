@@ -94,6 +94,11 @@ runnable app for whichever platform/arch you're on — e.g.
 Useful for a quick local sanity check without waiting on notarization or installer
 packaging.
 
+For a self-contained Windows ZIP, run `build:win`, then add an empty `.portable`
+file beside `Take.exe` in `dist/win-unpacked` and zip the whole folder. Include
+the dotfile in the archive. For a local check, extract to a writable folder and
+verify that Take creates `data/` beside the executable on launch.
+
 The OS icon is `resources/icon.png`, rendered from the master artwork
 `src/renderer/assets/app-icon.svg` by `npm run icon:render` (runs inside Electron, so
 `ELECTRON_RUN_AS_NODE` must be unset) — re-run it after editing the SVG and commit the PNG.

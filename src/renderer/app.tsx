@@ -19,6 +19,7 @@ import { WelcomeScreen } from '@renderer/screens/welcome-screen';
 import { WorkspaceScreen } from '@renderer/screens/workspace-screen';
 import { useAppConstants } from '@renderer/shared/app-constants';
 import { ShortcutManager } from '@renderer/shortcut-manager';
+import { useAppInfo } from '@renderer/state/app-info';
 import {
   useActiveFfmpegUpdate,
   useFfmpegAvailability,
@@ -86,19 +87,17 @@ const App: FC = () => {
   const ffmpegAvailability = useFfmpegAvailability();
   const ffmpegStatus = useFfmpegStatus();
   const ffmpegUpdate = useActiveFfmpegUpdate();
-  const { productName } = useAppConstants();
+  const { productName, appVersion } = useAppConstants();
+  const appInfo = useAppInfo();
   const ffmpegWarning =
     ffmpegAvailability === 'missing' && ffmpegStatus
       ? formatFfmpegWarning(ffmpegStatus)
       : undefined;
 
-  // The title's single source of truth is electron-builder.yml's productName
-  // (see AGENTS.md "App identity & build info"), reaching the renderer as a
-  // preload-baked constant: index.html ships an empty <title>, and this
-  // effect fills it on the first render.
   useEffect(() => {
-    document.title = productName;
-  }, [productName]);
+    const title = `${productName} v${appVersion}${appInfo?.isPortable ? ' (portable)' : ''}`;
+    document.title = title;
+  }, [productName, appVersion, appInfo?.isPortable]);
 
   // Chromium's default for a file dropped where nothing handles it is to
   // NAVIGATE the window to that file. The Workspace handles its own drops

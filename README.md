@@ -16,3 +16,11 @@ Take is built for macOS, Windows, and Linux. It uses FFmpeg and ffprobe. On firs
 Open or drop a video to begin. Use **Streams** to inspect or organize tracks, **Subtitles** and **Timeline** to edit cues, and **Jobs** to review and run your changes.
 
 Developers can find setup, testing, and packaging instructions in the [development guide](docs/dev.md).
+
+## Portable mode
+
+Use portable mode to keep Take's settings, logs, and default caches in a `data/` folder beside the app.
+
+1. Extract Take to a folder you can write to.
+2. Create an empty file named exactly `.portable` beside `Take.exe` on Windows or `take` on Linux. If Windows hides file extensions, check that the file is named `.portable` and has no `.txt` extension.
+3. Launch Take. The window title ends in `(portable)` when the mode is active.

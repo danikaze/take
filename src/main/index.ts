@@ -1,4 +1,5 @@
-import { join } from 'node:path';
+import { mkdirSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 import { app, nativeImage, shell, BrowserWindow } from 'electron';
 import type { BrowserWindowConstructorOptions } from 'electron';
@@ -15,6 +16,37 @@ import {
   registerMediaScheme,
   startFfmpegUpdateChecks,
 } from './api';
+
+/** Redirect Electron and Take storage before Chromium initializes its profile. */
+function configurePortableStorage(): boolean {
+  if (!app.isPackaged || process.platform === 'darwin') return false;
+
+  const appDir = dirname(process.execPath);
+  const marker = statSync(join(appDir, '.portable'), { throwIfNoEntry: false });
+  if (!marker?.isFile()) return false;
+
+  const root = join(appDir, 'data');
+  const paths = {
+    userData: join(root, 'user'),
+    sessionData: join(root, 'chromium'),
+    crashDumps: join(root, 'crash-dumps'),
+    temp: join(root, 'temp'),
+  } as const;
+
+  for (const [name, dir] of Object.entries(paths)) {
+    mkdirSync(dir, { recursive: true });
+    app.setPath(name, dir);
+  }
+  const logs = join(paths.userData, 'logs');
+  mkdirSync(logs, { recursive: true });
+  app.setAppLogsPath(logs);
+
+  // Node's tmpdir() and spawned tools use environment variables for temp files.
+  process.env['TEMP'] = paths.temp;
+  process.env['TMP'] = paths.temp;
+  process.env['TMPDIR'] = paths.temp;
+  return true;
+}
 
 /** Dev-only IPC inspector (adds a "Devtron" tab to DevTools). Never loaded in packaged builds. */
 async function installDevtron(): Promise<void> {
@@ -154,6 +186,8 @@ function createWindow(): void {
   }
 }
 
+const isPortable = configurePortableStorage();
+
 // Privileged schemes must be declared before the app is ready: the
 // `take-media://` scheme the Preview streams the open file through (see
 // `api/media.ts`; the handler itself registers with the API once ready).
@@ -162,6 +196,7 @@ registerMediaScheme();
 void app.whenReady().then(async () => {
   // First: everything after this is captured by the log's transports.
   registerLogging();
+  if (isPortable) log.info('Portable mode enabled');
 
   // Must install before any window/session is created, or early IPC events are missed.
   if (!app.isPackaged) {
@@ -176,7 +211,7 @@ void app.whenReady().then(async () => {
     app.dock?.setIcon(icon);
   }
 
-  registerAppApi(() => {
+  registerAppApi(isPortable, () => {
     if (canQuit()) return true;
     const window = BrowserWindow.getAllWindows()[0];
     if (window) window.show();

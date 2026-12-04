@@ -30,8 +30,7 @@ export { registerMediaScheme } from './media';
  * guarantees the implementations stay in sync with the contract in
  * `src/shared/api` — a missing or mistyped handler is a compile error.
  */
-const handlers: Omit<AppApi, 'app'> & { app: typeof appHandlers } = {
-  app: appHandlers,
+const handlers: Omit<AppApi, 'app'> = {
   settings: settingsHandlers,
   jobs: jobsHandlers,
   media: mediaHandlers,
@@ -50,11 +49,26 @@ const handlers: Omit<AppApi, 'app'> & { app: typeof appHandlers } = {
  * is on its way before the renderer asks for it, and installs the jobs'
  * quit drain (roadmap 5.8).
  *
+ * @param isPortable - Whether startup enabled portable storage.
  * @param confirmQuit - Whether to start shutdown and its cleanup.
  */
-export function registerAppApi(confirmQuit: () => boolean): void {
+export function registerAppApi(
+  isPortable: boolean,
+  confirmQuit: () => boolean
+): void {
+  const runtimeHandlers: Omit<AppApi, 'app'> & {
+    app: Omit<AppApi['app'], 'setWorkspacePanels'>;
+  } = {
+    ...handlers,
+    app: {
+      ...appHandlers,
+      async getInfo() {
+        return { isPackaged: app.isPackaged, isPortable };
+      },
+    },
+  };
   for (const namespace of Object.keys(API_METHOD_NAMES) as ApiNamespaceName[]) {
-    const namespaceHandlers = handlers[namespace] as Record<
+    const namespaceHandlers = runtimeHandlers[namespace] as Record<
       string,
       (...args: unknown[]) => Promise<unknown>
     >;

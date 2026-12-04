@@ -31,6 +31,8 @@ export type AppInfo = {
    * this).
    */
   isPackaged: boolean;
+  /** Whether startup redirected storage to the portable data directory. */
+  isPortable: boolean;
 };
 
 /** Result of `app.ping` (see {@link AppApiNamespace}). */

@@ -1,5 +1,9 @@
 # Architecture decision records
 
+## Self-contained packaged builds
+
+**Current.** Use a `.portable` marker beside the executable so the same Windows build can ship through an installer and as an unpacked ZIP. Resolve the marker relative to the executable so launching from a shortcut or a different working directory selects the same profile. Redirect storage before Electron initializes Chromium. See [packaging](../dev.md#packaging).
+
 ## Runtime FFmpeg pairing
 
 **Current.** Resolve one FFmpeg and ffprobe pair from system tools or a managed download. An earlier design put them in installer extraResources. Runtime resolution avoids distributing FFmpeg and preserves user choice. Full-codec GPL builds run in separate processes. Structured probing needed ffprobe as soon as the real media API landed, which made an FFmpeg-only first stage unnecessary. Binary versions belong in Settings because they can change at runtime. See [FFmpeg resolution](media-pipeline.md#boundaries-and-binary-resolution).

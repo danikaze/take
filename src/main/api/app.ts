@@ -35,7 +35,10 @@ export function canQuit(): boolean {
  * the contract in `src/shared/api` — a missing or mistyped handler is a
  * compile error.
  */
-export const appHandlers: Omit<AppApi['app'], 'setWorkspacePanels'> = {
+export const appHandlers: Omit<
+  AppApi['app'],
+  'getInfo' | 'setWorkspacePanels'
+> = {
   async isQuitRequested() {
     return quitRequested;
   },
@@ -52,13 +55,6 @@ export const appHandlers: Omit<AppApi['app'], 'setWorkspacePanels'> = {
 
   async ping(message) {
     return { echoed: message, receivedAt: new Date().toISOString() };
-  },
-
-  async getInfo() {
-    // Main-only facts. Static identity/environment facts are NOT served
-    // here — the preload bakes them into `window.appConstants` — and the
-    // resolved binaries have their own pushed namespace (`./ffmpeg`).
-    return { isPackaged: app.isPackaged };
   },
 
   async showPathFolder(path) {
