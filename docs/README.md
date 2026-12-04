@@ -4,7 +4,7 @@ Use this index to locate documentation, source, tests, and tooling by responsibi
 
 ## Documentation
 
-Start with the [development guide](dev.md) for local setup, tests, and packaging. The specs cover intended product behavior. The technical docs cover implementation and design decisions.
+Start with the [development guide](dev.md) for local setup, tests, and packaging. See [versioning and releases](versioning.md) for app version bumps and publishing. The specs cover intended product behavior. The technical docs cover implementation and design decisions.
 
 ### Product specifications
 
@@ -120,7 +120,7 @@ Packaging artwork rendered from the master SVG.
 
 ## Root configuration
 
-- [GitHub Actions](../.github/workflows/) runs the Windows and Linux checks and publishes tagged releases. See [GitHub Actions setup and release instructions](dev.md#github-actions).
+- [GitHub Actions](../.github/workflows/) runs the [Windows and Linux checks](dev.md#github-actions) and publishes [tagged releases](versioning.md#github-actions-release-workflow).
 - [Package manifest](../package.json), [lockfile](../package-lock.json), and [Node pin](../.nvmrc) define npm commands, dependencies, and the host runtime.
 - [Electron Vite](../electron.vite.config.ts) bundles the three processes. [Electron Builder](../electron-builder.yml) packages native distributables.
 - [TypeScript](../tsconfig.json) references the [Node](../tsconfig.node.json) and [web](../tsconfig.web.json) projects.

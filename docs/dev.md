@@ -116,27 +116,4 @@ unit tests on Windows and Linux using `.nvmrc` and the npm lockfile. It runs on
 branch pushes, pull requests, and merge queue checks. Use **Required CI checks**
 as the branch protection check.
 
-Push a stable tag such as `v0.1.0` matching the version in `package.json` to
-start the [Release workflow](../.github/workflows/release.yml). It builds the app
-bundle once, then runs electron-builder on Windows, Linux, and macOS in
-parallel. The Windows and Linux jobs add `.portable` beside the executable
-before zipping the unpacked app. These ZIPs extract directly into the destination
-folder, which must be writable for portable storage.
-
-After all packaging jobs succeed, the workflow publishes the Windows x64 NSIS
-installer, the Linux x64 AppImage, Debian and RPM packages, a portable ZIP for each of
-those platforms, and macOS DMG and ZIP downloads for Apple Silicon and Intel.
-The macOS jobs use ad hoc signing and normal macOS app storage. Gatekeeper may
-block the first launch of these unnotarized builds. The release notes link to
-[Apple’s instructions](https://support.apple.com/en-us/102445) and list each
-distributable’s SHA-256 digest alongside `SHA256SUMS.txt`.
-
-The Windows NSIS and Linux AppImage packaging jobs also generate the update
-metadata. The publish job verifies `latest.yml` and `latest-linux.yml` against
-the version, size, and SHA-512 of the packaged binaries, then attaches them and
-the NSIS blockmap to a draft release before making it public. Keep the generated
-asset names intact. The first release with the updater requires a manual install.
-Installed clients fetch these assets anonymously, so the release feed must be public.
-To smoke-test updates, use two packaged versions and a test GitHub Release feed.
-Check discovery, download, and restart on each supported platform, including
-restart with active jobs or unapplied edits.
+See [Take versioning and releases](versioning.md) for version bumps and tagged releases.

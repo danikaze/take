@@ -17,7 +17,7 @@ GitHub feed baked into eligible packages. Other builds query GitHub's latest
 release and select a matching asset or the tagged release page. The renderer receives update status
 snapshots and can request a check, download, or restart. The normal quit flow
 confirms unapplied edits and finishes cleanup before the installer starts. The
-[release workflow](../dev.md#github-actions) keeps binaries and feeds together.
+[release workflow](../versioning.md#github-actions-release-workflow) keeps binaries and feeds together.
 
 ## IPC / application API pattern (IMPORTANT)
 
