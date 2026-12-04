@@ -15,6 +15,7 @@ Take refers to a film take and to 竹, the segmented bamboo stalk. The app icon 
 
 ## Shell and layout
 
+- Take has no application menu on any platform.
 - The top bar centers the file chip contents and offers a close button. The fixed-height status bar stays on one line and shows the active run percentage once reported. The Jobs rail entry has a badge. Show Run jobs in the Workspace toolbar only while planned runs exist. It starts Run all and leaves Workspace open.
 - File paths in the shell, Jobs, FFmpeg settings, and cache settings stay on one line and prioritize the suffix with an ellipsis. Absolute paths preserve the root and relative paths split at the first separator. Shell bars show the filename and reveal the full path on hover. Square bordered controls copy the absolute path or open its folder. FFmpeg paths appear below the binary name and version.
 - All and Video + Subs put Timeline across the lower row. Default layout starts at Video + Streams and can also use All, Video + Subs, or Restore the last layout. Apply the choice at each file open. The remembered layout follows the last visible arrangement, including subtitle selection's automatic switch.

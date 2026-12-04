@@ -1,7 +1,7 @@
 import { mkdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { app, nativeImage, shell, BrowserWindow } from 'electron';
+import { app, nativeImage, shell, BrowserWindow, Menu } from 'electron';
 import type { BrowserWindowConstructorOptions } from 'electron';
 
 import { log } from '@main/logs';
@@ -81,7 +81,6 @@ function createWindow(): void {
     minWidth: WINDOW_MIN_WIDTH,
     minHeight: WINDOW_MIN_HEIGHT,
     show: false,
-    autoHideMenuBar: true,
     ...windowIconOption(),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -98,20 +97,22 @@ function createWindow(): void {
     },
   });
 
-  // Let the renderer handle CommandOrCtrl+W without invoking the native
-  // window-close accelerator, including while editing or capturing a shortcut.
-  mainWindow.webContents.on('before-input-event', (_event, input) => {
-    const commandOrCtrl =
-      process.platform === 'darwin'
-        ? input.meta && !input.control
-        : input.control && !input.meta;
-    mainWindow.webContents.setIgnoreMenuShortcuts(
-      commandOrCtrl &&
+  // Preserve the macOS Quit shortcut after removing Electron's default menu.
+  if (process.platform === 'darwin') {
+    mainWindow.webContents.on('before-input-event', (event, input) => {
+      if (
+        input.type === 'keyDown' &&
+        input.meta &&
+        !input.control &&
         !input.alt &&
         !input.shift &&
-        input.key.toLowerCase() === 'w'
-    );
-  });
+        input.key.toLowerCase() === 'q'
+      ) {
+        event.preventDefault();
+        if (!input.isAutoRepeat) app.quit();
+      }
+    });
+  }
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show();
@@ -212,6 +213,8 @@ void app.whenReady().then(async () => {
   if (!app.isPackaged && process.platform === 'darwin') {
     app.dock?.setIcon(icon);
   }
+
+  Menu.setApplicationMenu(null);
 
   registerAppApi(isPortable, () => {
     if (canQuit()) return true;

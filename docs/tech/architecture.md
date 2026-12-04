@@ -4,6 +4,8 @@
 
 Before Electron is ready, packaged Windows and unpacked Linux builds check for `.portable` beside the executable. In this mode, `userData`, `sessionData`, `crashDumps`, and `temp` point inside `data/`. Electron and Take use the same log directory under `userData`. The main process also sets the temp environment variables so Node's `tmpdir()` and spawned tools use the portable temp directory.
 
+Main clears Electron's default application menu before creating the first window. On macOS, a focused Take window routes Command+Q through the normal app quit flow.
+
 ## Settings
 
 Main owns atomic writes to userData's settings.json through electron-store. Validate keys and values, heal invalid stored entries to defaults, drop unknown keys, and clear unparseable JSON. Renderer awaits hydration to prevent a theme flash and keeps a write-through cache, retaining the session value when persistence fails. There is no migration from dev-only localStorage. Old layout preferences migrate into a single layout object.
