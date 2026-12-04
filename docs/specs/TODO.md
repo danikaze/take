@@ -78,7 +78,6 @@
   waveform's rule — a per-query cancel would need its own `media` method); (d) start
   playback before the conversion ends (a growing file, or on-demand segments from the
   playhead). Completed proxies are already cached and reused when reopening unchanged media.
-- CI workflow (lint + typecheck + test on push) — once a remote exists.
 - Broader runtime validation of IPC payloads remains open. Manual guards already validate settings keys and values, job specs and cue snapshots, media paths and query arguments, and FFmpeg source and binary path selections. A shared schema validator such as Zod remains a possible approach.
 - Revisit React DevTools only when the compatibility conditions in the [ADR](../tech/adr.md#react-devtools) change.
 - **Generic `ui/Table<T>` (owner-preferred design, deliberately deferred).** Today the

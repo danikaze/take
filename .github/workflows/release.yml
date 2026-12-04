@@ -1,0 +1,160 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+env:
+  HUSKY: '0'
+
+jobs:
+  build:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Verify the release version
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Release tag $GITHUB_REF_NAME does not match package version $version." >&2
+            exit 1
+          fi
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Build the app
+        run: npm run build
+      - name: Archive the app bundle
+        run: tar -czf app-build.tar.gz out
+      - uses: actions/upload-artifact@v6
+        with:
+          name: app-build
+          path: app-build.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  package:
+    name: Package ${{ matrix.platform }} ${{ matrix.arch }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: win
+            os: windows-latest
+            arch: x64
+          - platform: linux
+            os: ubuntu-latest
+            arch: x64
+          - platform: mac
+            os: macos-15
+            arch: arm64
+          - platform: mac
+            os: macos-15-intel
+            arch: x64
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install platform dependencies
+        run: npm ci
+      - uses: actions/download-artifact@v7
+        with:
+          name: app-build
+      - name: Restore the app bundle
+        shell: bash
+        run: tar -xzf app-build.tar.gz
+      - name: Install RPM build tools
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes rpm xz-utils
+      - name: Package native distributables
+        if: matrix.platform != 'mac'
+        run: npx --no-install electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --publish never
+      - name: Package macOS distributables with ad hoc signing
+        if: matrix.platform == 'mac'
+        run: npx --no-install electron-builder --mac dmg zip --${{ matrix.arch }} --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false
+      - name: Collect macOS DMG and ZIP
+        if: matrix.platform == 'mac'
+        shell: bash
+        env:
+          MAC_ARCH: ${{ matrix.arch }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          mkdir release-assets
+          cp dist/*.dmg "release-assets/take-$version-mac-$MAC_ARCH.dmg"
+          cp dist/*.zip "release-assets/take-$version-mac-$MAC_ARCH.zip"
+      - name: Collect Windows installer and create portable ZIP
+        if: matrix.platform == 'win'
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          New-Item -ItemType Directory release-assets
+          Copy-Item -LiteralPath "dist/take-$version-setup.exe" -Destination release-assets
+          New-Item -ItemType File dist/win-unpacked/.portable
+          & "$env:WINDIR/System32/tar.exe" -a -cf "release-assets/take-$version-win-x64-portable.zip" -C dist/win-unpacked .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Collect Linux packages and create portable ZIP
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          mkdir release-assets
+          cp "dist/take-$version.AppImage" dist/*.deb dist/*.rpm release-assets/
+          touch dist/linux-unpacked/.portable
+          cd dist/linux-unpacked
+          zip -qry "../../release-assets/take-$version-linux-x64-portable.zip" .
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-${{ matrix.platform }}-${{ matrix.arch }}
+          path: release-assets/
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish GitHub release with SHA-256 checksums
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release-assets
+          sha256sum -- * > SHA256SUMS.txt
+          {
+            printf '### macOS downloads\n\n'
+            printf 'The DMG and ZIP builds are ad hoc signed and unnotarized. Gatekeeper may block the first launch. See [Apple’s guidance for opening unnotarized apps](https://support.apple.com/en-us/102445).\n\n'
+            printf '### SHA-256 checksums\n\n```text\n'
+            cat SHA256SUMS.txt
+            printf '```\n'
+          } > ../release-notes.md
+          gh release create "$GITHUB_REF_NAME" ./* \
+            --verify-tag --generate-notes --notes-file ../release-notes.md

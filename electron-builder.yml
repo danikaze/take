@@ -49,7 +49,9 @@ linux:
   target:
     - AppImage
     - deb
+    - rpm
   category: AudioVideo
+  maintainer: danikaze <danikaze@gmail.com>
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false

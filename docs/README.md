@@ -119,6 +119,7 @@ Packaging artwork rendered from the master SVG.
 
 ## Root configuration
 
+- [GitHub Actions](../.github/workflows/) runs the Windows and Linux checks and publishes tagged releases. See [GitHub Actions setup and release instructions](dev.md#github-actions).
 - [Package manifest](../package.json), [lockfile](../package-lock.json), and [Node pin](../.nvmrc) define npm commands, dependencies, and the host runtime.
 - [Electron Vite](../electron.vite.config.ts) bundles the three processes. [Electron Builder](../electron-builder.yml) packages native distributables.
 - [TypeScript](../tsconfig.json) references the [Node](../tsconfig.node.json) and [web](../tsconfig.web.json) projects.

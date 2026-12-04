@@ -85,10 +85,10 @@ npm run test:e2e
 npm run build:unpacked # unpacked app for the current platform, no installer
 npm run build:mac      # dmg + zip (arm64, x64)
 npm run build:win      # nsis installer (x64)
-npm run build:linux    # AppImage + deb
+npm run build:linux    # AppImage + deb + rpm
 ```
 
-`build:unpacked` skips installer creation (no dmg/zip/nsis/AppImage/deb) and just emits a
+`build:unpacked` skips distributable creation and emits a
 runnable app for whichever platform/arch you're on — e.g.
 `dist/mac-arm64/Take.app`, `dist/win-unpacked/Take.exe`, or `dist/linux-unpacked/take`.
 Useful for a quick local sanity check without waiting on notarization or installer
@@ -105,3 +105,28 @@ The OS icon is `resources/icon.png`, rendered from the master artwork
 
 Run `build:mac`/`build:win`/`build:linux` each on its native platform (or CI) —
 distributables land in `dist/`.
+
+Linux packaging requires `rpmbuild` and `xz` for the RPM target. On Debian or
+Ubuntu, install the `rpm` and `xz-utils` packages before running `build:linux`.
+
+## GitHub Actions
+
+The [Tests workflow](../.github/workflows/tests.yml) runs lint, type checks, and
+unit tests on Windows and Linux using `.nvmrc` and the npm lockfile. It runs on
+branch pushes, pull requests, and merge queue checks. Use **Required CI checks**
+as the branch protection check.
+
+Push a stable tag such as `v0.1.0` matching the version in `package.json` to
+start the [Release workflow](../.github/workflows/release.yml). It builds the app
+bundle once, then runs electron-builder on Windows, Linux, and macOS in
+parallel. The Windows and Linux jobs add `.portable` beside the executable
+before zipping the unpacked app. These ZIPs extract directly into the destination
+folder, which must be writable for portable storage.
+
+After all packaging jobs succeed, the workflow publishes the Windows x64 NSIS
+installer, the Linux x64 AppImage, Debian and RPM packages, a portable ZIP for each of
+those platforms, and macOS DMG and ZIP downloads for Apple Silicon and Intel.
+The macOS jobs use ad hoc signing and normal macOS app storage. Gatekeeper may
+block the first launch of these unnotarized builds. The release notes link to
+[Apple’s instructions](https://support.apple.com/en-us/102445) and list each
+distributable’s SHA-256 digest alongside `SHA256SUMS.txt`.
