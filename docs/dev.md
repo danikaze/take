@@ -130,3 +130,13 @@ The macOS jobs use ad hoc signing and normal macOS app storage. Gatekeeper may
 block the first launch of these unnotarized builds. The release notes link to
 [Apple’s instructions](https://support.apple.com/en-us/102445) and list each
 distributable’s SHA-256 digest alongside `SHA256SUMS.txt`.
+
+The Windows NSIS and Linux AppImage packaging jobs also generate the update
+metadata. The publish job verifies `latest.yml` and `latest-linux.yml` against
+the version, size, and SHA-512 of the packaged binaries, then attaches them and
+the NSIS blockmap to a draft release before making it public. Keep the generated
+asset names intact. The first release with the updater requires a manual install.
+Installed clients fetch these assets anonymously, so the release feed must be public.
+To smoke-test updates, use two packaged versions and a test GitHub Release feed.
+Check discovery, download, and restart on each supported platform, including
+restart with active jobs or unapplied edits.

@@ -20,6 +20,7 @@ import { WorkspaceScreen } from '@renderer/screens/workspace-screen';
 import { useAppConstants } from '@renderer/shared/app-constants';
 import { ShortcutManager } from '@renderer/shortcut-manager';
 import { useAppInfo } from '@renderer/state/app-info';
+import { useAppUpdateStatus } from '@renderer/state/app-updates';
 import {
   useActiveFfmpegUpdate,
   useFfmpegAvailability,
@@ -84,6 +85,7 @@ const App: FC = () => {
   const pendingRequest = usePendingMediaRequest();
   const openFailure = useMediaOpenFailure();
   const badgeCount = useJobsBadgeCount();
+  const updateStatus = useAppUpdateStatus();
   const ffmpegAvailability = useFfmpegAvailability();
   const ffmpegStatus = useFfmpegStatus();
   const ffmpegUpdate = useActiveFfmpegUpdate();
@@ -139,6 +141,7 @@ const App: FC = () => {
           activeScreen={activeScreen.screen}
           onNavigate={(screen) => navigate({ screen })}
           jobsCount={badgeCount}
+          updateAvailable={'version' in updateStatus}
         />
         <main className="min-w-0 grow overflow-y-auto">
           <ScreenErrorBoundary navigation={activeScreen}>

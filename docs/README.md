@@ -44,7 +44,7 @@ The app runs in Electron main, preload, and renderer processes. Cross-process co
 | Folder                                                                    | Responsibility                                                                       |
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | [main](../src/main/)                                                      | App and window lifecycle, media cache and stream-size scan coordination              |
-| [main/api](../src/main/api/)                                              | IPC handlers, native pickers, media streaming, and event dispatch                    |
+| [main/api](../src/main/api/)                                              | IPC, native pickers, media streaming, and application updates                        |
 | [main/binaries](../src/main/binaries/)                                    | FFmpeg and ffprobe detection, installation, resolution, and updates                  |
 | [main/ffmpeg](../src/main/ffmpeg/)                                        | Subprocess execution, command arguments, probe and progress parsing, and media reads |
 | [main/jobs](../src/main/jobs/)                                            | Compile plans and manage the serial run queue and output paths                       |
@@ -104,12 +104,13 @@ Start with [development workflow](tech/development.md) for commands, prerequisit
 
 ## scripts
 
-Repository scripts for artwork, media assets, and captured tool output.
+Repository scripts for artwork, media assets, captured tool output, and release checks.
 
 - [capture-fixtures.mjs](../scripts/capture-fixtures.mjs) — Capture ffprobe JSON and extracted subtitle fixtures.
 - [generate-mixed-audio-asset.sh](../scripts/generate-mixed-audio-asset.sh) — Generate mixed AC-3 and AAC playback input.
 - [generate-multitrack-asset.sh](../scripts/generate-multitrack-asset.sh) — Generate the multi-audio and subtitle fixture with cover art.
 - [render-app-icon.mjs](../scripts/render-app-icon.mjs) — Render the master artwork to the packaging PNG inside Electron.
+- [verify-update-assets.mjs](../scripts/verify-update-assets.mjs) — Verify updater manifests against release binaries.
 
 ## resources
 

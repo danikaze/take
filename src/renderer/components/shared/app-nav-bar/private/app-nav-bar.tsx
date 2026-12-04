@@ -31,6 +31,8 @@ export type AppNavBarProps = {
    * Zero or omitted hides the badge.
    */
   jobsCount?: number;
+  /** Whether a newer Take release is available. */
+  updateAvailable?: boolean;
 };
 
 /** One nav rail entry: the screen it opens, its label, and its icon. */
@@ -69,15 +71,18 @@ export const AppNavBar: FC<AppNavBarProps> = ({
   activeScreen,
   onNavigate,
   jobsCount = 0,
+  updateAvailable = false,
 }) => {
   /** Renders one rail entry as its button. */
   const renderEntry = ({ screen, label, Icon }: RailEntry): ReactNode => {
     const isActive = screen === activeScreen;
+    const showUpdate = screen === 'about' && updateAvailable;
     return (
       <button
         key={screen}
         type="button"
         aria-current={isActive ? 'page' : undefined}
+        aria-description={showUpdate ? 'Update available' : undefined}
         onClick={() => onNavigate(screen)}
         className={clsx(
           'relative flex flex-col items-center gap-1 border-l-3 px-1 py-2.5 text-[11px]',
@@ -90,6 +95,14 @@ export const AppNavBar: FC<AppNavBarProps> = ({
         {label}
         {screen === 'jobs' && (
           <Badge count={jobsCount} className="absolute top-1 right-3.5" />
+        )}
+        {showUpdate && (
+          <span
+            aria-hidden="true"
+            className="absolute top-1 right-3.5 flex size-4 items-center justify-center rounded-full bg-accent text-xs leading-none font-bold text-white"
+          >
+            ↑
+          </span>
         )}
       </button>
     );

@@ -17,9 +17,15 @@ import { isOneOf } from '@shared/utils/one-of';
 
 import { emitApiEvent } from './events';
 import { hasUnappliedJobs } from './jobs';
+import { cancelUpdateRestart, canApproveUpdateRestart } from './updates';
 
 let quitRequested = false;
 let quitApproved = false;
+
+/** Restores the quit prompt when an update install fails before Take exits. */
+export function resetQuitApproval(): void {
+  quitApproved = false;
+}
 
 /** Requests a renderer confirmation before quitting with unapplied edits. */
 export function canQuit(): boolean {
@@ -48,7 +54,11 @@ export const appHandlers: Omit<
     if (!quitRequested) return;
     quitRequested = false;
     emitApiEvent('app.quitRequested', false);
-    if (!discard) return;
+    if (!discard) {
+      cancelUpdateRestart();
+      return;
+    }
+    if (!canApproveUpdateRestart()) return;
     quitApproved = true;
     app.quit();
   },

@@ -32,6 +32,11 @@ import { getBinaryResolver } from './ffmpeg';
  */
 let manager: JobManager | undefined;
 
+/** Whether a run is executing or queued for execution. */
+export function hasActiveRuns(): boolean {
+  return manager?.hasActiveRuns() ?? false;
+}
+
 /** Whether quitting would discard an unapplied stream or subtitle edit. */
 export function hasUnappliedJobs(): boolean {
   return (

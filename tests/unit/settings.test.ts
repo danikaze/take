@@ -30,6 +30,7 @@ describe('isMainOwnedSettingKey', () => {
       'ffprobePath',
       'ffmpegConfiguration',
       'ffmpegUpdateCheck',
+      'takeUpdateCheckedAt',
       'recentFilePaths',
       'resumeFilePath',
     ]);

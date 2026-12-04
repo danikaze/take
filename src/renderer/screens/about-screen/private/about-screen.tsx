@@ -10,6 +10,8 @@ import { openLicense } from '@renderer/state/app-info';
 import { ABOUT_LINKS } from '@shared/constants';
 import { formatIsoDate } from '@shared/utils/format';
 
+import { AppUpdateControls } from './app-update-controls';
+
 /**
  * The build-info block's rows, in display order: the runtimes THIS build
  * ships. The resolved `ffmpeg`/`ffprobe` are deliberately NOT listed — they
@@ -109,6 +111,8 @@ export const AboutScreen: FC = () => {
               {licenseError}
             </p>
           )}
+
+          <AppUpdateControls />
 
           <dl
             className={clsx(

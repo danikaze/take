@@ -6,7 +6,6 @@ import {
   createBinaryResolver,
   fetchFfmpegBuilds,
   installFfmpegBuild,
-  isFfmpegUpdateDue,
 } from '@main/binaries';
 import type { BinaryResolver, InstallableBuild } from '@main/binaries';
 import { log } from '@main/logs';
@@ -19,6 +18,7 @@ import {
 } from '@shared/api';
 import type { AppApi, FfmpegStatus } from '@shared/api';
 import { compareFfmpegReleaseVersions } from '@shared/utils/ffmpeg-version';
+import { isUpdateDue } from '@shared/utils/update-schedule';
 
 import { pickFile } from './dialogs';
 import { emitApiEvent } from './events';
@@ -166,7 +166,7 @@ async function checkScheduledUpdates(startup: boolean): Promise<void> {
     const lastCheck = readSetting('ffmpegUpdateCheck');
     const now = Date.now();
     return (
-      isFfmpegUpdateDue(schedule, lastCheck?.checkedAt, now, startup) &&
+      isUpdateDue(schedule, lastCheck?.checkedAt, now, startup) &&
       (lastAutomaticAttempt === undefined ||
         lastAutomaticAttempt > now ||
         now - lastAutomaticAttempt >= AUTOMATIC_RETRY_INTERVAL_MS)

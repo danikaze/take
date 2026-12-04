@@ -19,6 +19,7 @@ import type { SettingsSectionDef } from './settings-section';
 import { SHORTCUTS_SECTION, shortcutsSection } from './settings-shortcuts';
 import { STREAMS_SECTION } from './settings-streams';
 import { SUBTITLES_SECTION } from './settings-subtitles';
+import { UPDATES_SECTION } from './settings-updates';
 import { useScrollSpy } from './use-scroll-spy';
 
 /**
@@ -36,6 +37,7 @@ const SECTIONS = [
   STREAMS_SECTION,
   SHORTCUTS_SECTION,
   FFMPEG_SECTION,
+  UPDATES_SECTION,
   ADVANCED_SECTION,
 ] as const satisfies readonly SettingsSectionDef[];
 

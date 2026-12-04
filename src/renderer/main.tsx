@@ -3,6 +3,7 @@ import { DndProvider } from 'react-dnd';
 import { HTML5Backend } from 'react-dnd-html5-backend';
 import { createRoot } from 'react-dom/client';
 
+import { loadAppUpdates } from '@renderer/state/app-updates';
 import { loadFfmpegStatus } from '@renderer/state/ffmpeg';
 import { loadJobs } from '@renderer/state/jobs';
 import { loadLogs, log, logUncaughtErrors } from '@renderer/state/logs';
@@ -42,6 +43,9 @@ void loadLogs().catch((error: unknown) => {
 // and the status bar simply shows no warning until it lands.
 void loadFfmpegStatus().catch((error: unknown) => {
   log.error('Failed to load the ffmpeg status', error);
+});
+void loadAppUpdates().catch((error: unknown) => {
+  log.error('Failed to load Take update status', error);
 });
 await Promise.all([
   loadSettings().catch((error: unknown) => {

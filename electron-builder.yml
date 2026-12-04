@@ -24,6 +24,7 @@ extraResources:
 # (src/renderer/assets/app-icon.svg) by `npm run icon:render` — electron-builder
 # derives the .icns/.ico from it. See AGENTS.md "App identity & build info".
 mac:
+  publish: null
   icon: resources/icon.png
   target:
     - target: dmg
@@ -35,6 +36,10 @@ mac:
 dmg:
   artifactName: ${name}-${version}-${arch}.${ext}
 win:
+  publish: &takeReleases
+    provider: github
+    owner: danikaze
+    repo: take
   icon: resources/icon.png
   target:
     - target: nsis
@@ -45,6 +50,7 @@ nsis:
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
 linux:
+  publish: *takeReleases
   icon: resources/icon.png
   target:
     - AppImage
@@ -54,4 +60,8 @@ linux:
   maintainer: danikaze <danikaze@gmail.com>
 appImage:
   artifactName: ${name}-${version}.${ext}
+deb:
+  publish: null
+rpm:
+  publish: null
 npmRebuild: false

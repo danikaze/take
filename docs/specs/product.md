@@ -29,6 +29,8 @@ Take refers to a film take and to 竹, the segmented bamboo stalk. The app icon 
 - Settings uses a fixed title and a narrow card with a scrolling section index and text filter. Index links scroll the settings column. The active link has an accent left border and its section title has a text-width accent underline. Hide the active highlight when everything fits. Each section uses a separate panel card without an internal heading divider.
 - Match filter text against section or row labels and topic synonyms. Show all rows for a section match and only matching rows for a row match. Unmatched sections leave the body and index. Theme changes are live and system mode follows the OS. Shortcut hints in settings sit behind tooltip icons.
 - About shows app identity, version, commit, and build information, with links to the repository, issues, releases, MIT license, and third-party notices. License files open in the OS viewer. The live FFmpeg versions are in [FFmpeg settings](#ffmpeg-availability-and-setup).
+- About displays the Take update check status, with a manual check icon if no check has run this session. A round accent badge with an upward arrow marks its navigation icon when a newer version is available. Windows NSIS installs and Linux AppImages can download an update in Take and restart to install it. Active jobs block restart, and unapplied edits trigger the usual quit confirmation. Other builds link to the matching release download when available or to the release page.
+- Settings → Updates has independent schedules for Take and FFmpeg. Both offer Never, On startup, Every 7 days, and Monthly. Take defaults to On startup and FFmpeg defaults to Every 7 days. Successful manual checks count toward the periodic schedules.
 - Logs sits above About in the rail, with Show logs folder, a case-insensitive message filter, and per-level checkboxes showing counts for the text match. Filters survive screen switches. Entries are oldest first, with tinted errors and warnings. Follow new entries while at the bottom and hold position when scrolled up. Distinguish “Nothing logged yet” from “No log entries match”. Run output stays on the run card.
 
 ## Shortcuts
@@ -168,8 +170,7 @@ The four-step modal stays the same size and scrolls content above fixed actions.
 
 ### Updates
 
-**Automatically check for FFmpeg updates** offers Never, On startup,
-Every 7 days (default), and Monthly. Take checks in the background
+The **FFmpeg updates** schedule in Settings → Updates controls background checks
 for an installed managed pair. Weekly checks use elapsed time, and
 monthly checks use the local calendar. Successful manual and automatic
 lookups store the timestamp and newest known compatible release. A failed lookup leaves that record intact.

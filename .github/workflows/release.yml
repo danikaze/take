@@ -108,6 +108,7 @@ jobs:
           $version = $env:GITHUB_REF_NAME.Substring(1)
           New-Item -ItemType Directory release-assets
           Copy-Item -LiteralPath "dist/take-$version-setup.exe" -Destination release-assets
+          Copy-Item -LiteralPath "dist/take-$version-setup.exe.blockmap", 'dist/latest.yml' -Destination release-assets
           New-Item -ItemType File dist/win-unpacked/.portable
           & "$env:WINDIR/System32/tar.exe" -a -cf "release-assets/take-$version-win-x64-portable.zip" -C dist/win-unpacked .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -117,7 +118,7 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#v}
           mkdir release-assets
-          cp "dist/take-$version.AppImage" dist/*.deb dist/*.rpm release-assets/
+          cp "dist/take-$version.AppImage" dist/latest-linux.yml dist/*.deb dist/*.rpm release-assets/
           touch dist/linux-unpacked/.portable
           cd dist/linux-unpacked
           zip -qry "../../release-assets/take-$version-linux-x64-portable.zip" .
@@ -142,6 +143,14 @@ jobs:
           pattern: release-*
           path: release-assets
           merge-multiple: true
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Verify update manifests against release assets
+        run: |
+          npm ci --ignore-scripts
+          node scripts/verify-update-assets.mjs release-assets
       - name: Publish GitHub release with SHA-256 checksums
         shell: bash
         env:
@@ -157,4 +166,5 @@ jobs:
             printf '```\n'
           } > ../release-notes.md
           gh release create "$GITHUB_REF_NAME" ./* \
-            --verify-tag --generate-notes --notes-file ../release-notes.md
+            --draft --verify-tag --generate-notes --notes-file ../release-notes.md
+          gh release edit "$GITHUB_REF_NAME" --draft=false

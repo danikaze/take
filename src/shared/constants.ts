@@ -20,6 +20,9 @@ export type AboutLink = {
   url: string;
 };
 
+export const TAKE_GITHUB_REPOSITORY = 'danikaze/take';
+const repositoryUrl = `https://github.com/${TAKE_GITHUB_REPOSITORY}`;
+
 /**
  * The links shown on the About screen. Rendered as `target="_blank"` anchors
  * so the main process' window-open handler deflects them to
@@ -27,9 +30,9 @@ export type AboutLink = {
  * window.
  */
 export const ABOUT_LINKS: readonly AboutLink[] = [
-  { text: 'GitHub', url: 'https://github.com/danikaze/take' },
-  { text: 'Report an issue', url: 'https://github.com/danikaze/take/issues' },
-  { text: 'Release notes', url: 'https://github.com/danikaze/take/releases' },
+  { text: 'GitHub', url: repositoryUrl },
+  { text: 'Report an issue', url: `${repositoryUrl}/issues` },
+  { text: 'Release notes', url: `${repositoryUrl}/releases` },
 ];
 
 /**

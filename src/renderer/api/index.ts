@@ -75,3 +75,9 @@ export {
   setSetting,
   showCacheFolder,
 } from './private/settings';
+export {
+  getAppUpdateStatus,
+  checkForAppUpdates,
+  downloadAppUpdate,
+  restartForAppUpdate,
+} from './private/updates';

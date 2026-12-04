@@ -33,6 +33,8 @@ import { MEDIA_EVENT_NAMES, MEDIA_METHOD_NAMES } from './media';
 import type { MediaApiEvents, MediaApiNamespace } from './media';
 import { SETTINGS_METHOD_NAMES } from './settings';
 import type { SettingsApiNamespace } from './settings';
+import { UPDATES_EVENT_NAMES, UPDATES_METHOD_NAMES } from './updates';
+import type { UpdatesApiEvents, UpdatesApiNamespace } from './updates';
 
 export * from './app';
 export * from './app-constants';
@@ -44,6 +46,7 @@ export * from './jobs';
 export * from './logs';
 export * from './media';
 export * from './settings';
+export * from './updates';
 
 /**
  * The full application API, one property per namespace. Each namespace's
@@ -64,6 +67,7 @@ export type AppApi = {
   ffmpeg: FfmpegApiNamespace;
   /** The application log (`src/main/logs`). */
   logs: LogsApiNamespace;
+  updates: UpdatesApiNamespace;
 };
 
 /** A namespace of the application API. */
@@ -81,6 +85,7 @@ export const API_METHOD_NAMES = {
   dialogs: DIALOGS_METHOD_NAMES,
   ffmpeg: FFMPEG_METHOD_NAMES,
   logs: LOGS_METHOD_NAMES,
+  updates: UPDATES_METHOD_NAMES,
 } as const satisfies {
   readonly [N in ApiNamespaceName]: readonly (keyof AppApi[N] & string)[];
 };
@@ -114,7 +119,8 @@ export type AppApiEvents = AppLifecycleEvents &
   JobsApiEvents &
   MediaApiEvents &
   FfmpegApiEvents &
-  LogsApiEvents;
+  LogsApiEvents &
+  UpdatesApiEvents;
 
 /** A push event's name (`<namespace>.<event>`). */
 export type ApiEventName = keyof AppApiEvents;
@@ -129,6 +135,7 @@ export const API_EVENT_NAMES = [
   ...MEDIA_EVENT_NAMES,
   ...FFMPEG_EVENT_NAMES,
   ...LOGS_EVENT_NAMES,
+  ...UPDATES_EVENT_NAMES,
 ] as const satisfies readonly ApiEventName[];
 
 /** Compile-time guard: every `AppApiEvents` key must be in `API_EVENT_NAMES`. */

@@ -8,6 +8,15 @@ Before Electron is ready, packaged Windows and unpacked Linux builds check for `
 
 Main owns atomic writes to userData's settings.json through electron-store. Validate keys and values, heal invalid stored entries to defaults, drop unknown keys, and clear unparseable JSON. Renderer awaits hydration to prevent a theme flash and keeps a write-through cache, retaining the session value when persistence fails. There is no migration from dev-only localStorage. Old layout preferences migrate into a single layout object.
 
+## Application updates
+
+The main process owns the `updates` API and uses `electron-updater` with the
+GitHub feed baked into eligible packages. Other builds query GitHub's latest
+release and select a matching asset or the tagged release page. The renderer receives update status
+snapshots and can request a check, download, or restart. The normal quit flow
+confirms unapplied edits and finishes cleanup before the installer starts. The
+[release workflow](../dev.md#github-actions) keeps binaries and feeds together.
+
 ## IPC / application API pattern (IMPORTANT)
 
 Security invariants — never weaken these in `BrowserWindow.webPreferences`:

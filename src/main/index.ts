@@ -16,6 +16,7 @@ import {
   registerMediaScheme,
   startFfmpegUpdateChecks,
 } from './api';
+import { startAppUpdateChecks } from './api/updates';
 
 /** Redirect Electron and Take storage before Chromium initializes its profile. */
 function configurePortableStorage(): boolean {
@@ -115,6 +116,7 @@ function createWindow(): void {
   mainWindow.on('ready-to-show', () => {
     mainWindow.show();
     startFfmpegUpdateChecks();
+    startAppUpdateChecks();
   });
   mainWindow.on('close', (event) => {
     // On macOS closing the window leaves the app and its jobs running.

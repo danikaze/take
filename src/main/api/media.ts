@@ -676,9 +676,12 @@ const DISPOSE_AUDIO_PROXIES_TIMEOUT: Milliseconds = 3000;
  * again. Every `before-quit` until then is held too, so another holder
  * finishing first can't quit under it.
  *
- * @returns The cleanup handler to call after quit is confirmed.
+ * @returns The quit cleanup handler and a reset for a failed update restart.
  */
-export function registerAudioProxies(): (event: Electron.Event) => void {
+export function registerAudioProxies(): {
+  disposeOnQuit: (event: Electron.Event) => void;
+  resetQuitCleanup: () => void;
+} {
   const proxies = getAudioProxies();
   onSettingChange('convertPreviewAudio', (on) => {
     log.info(`Converting the preview audio is now ${on ? 'on' : 'off'}`);
@@ -726,7 +729,13 @@ export function registerAudioProxies(): (event: Electron.Event) => void {
     .catch((error: unknown) => {
       log.warn('Could not delete the old audio proxy folders:', error);
     });
-  return disposeOnQuit;
+  return {
+    disposeOnQuit,
+    resetQuitCleanup() {
+      disposal = undefined;
+      disposed = false;
+    },
+  };
 }
 
 /** IPC arguments are untrusted: a waveform channel count is 1 or 2. */

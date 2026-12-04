@@ -19,4 +19,3 @@ export type { DetectSystemOptions } from './private/detect-system';
 export { fetchFfmpegBuilds } from './private/build-catalog';
 export type { InstallableBuild } from './private/build-catalog';
 export { installFfmpegBuild } from './private/install-build';
-export { isFfmpegUpdateDue } from './private/update-schedule';

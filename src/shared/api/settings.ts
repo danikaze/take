@@ -237,6 +237,8 @@ export type AppSettings = {
   /** Main-owned source preference, installation paths, and last used system pair. */
   ffmpegConfiguration: FfmpegConfiguration | null;
   ffmpegUpdateSchedule: FfmpegUpdateSchedule;
+  takeUpdateSchedule: FfmpegUpdateSchedule;
+  takeUpdateCheckedAt: number | null;
   ffmpegUpdateCheck: FfmpegUpdateCheck | null;
 };
 
@@ -277,6 +279,8 @@ export const SETTING_DEFAULTS: AppSettings = {
   ffprobePath: '',
   ffmpegConfiguration: null,
   ffmpegUpdateSchedule: 'weekly',
+  takeUpdateSchedule: 'startup',
+  takeUpdateCheckedAt: null,
   ffmpegUpdateCheck: null,
 };
 
@@ -294,6 +298,7 @@ export const MAIN_OWNED_SETTING_KEYS = [
   'ffprobePath',
   'ffmpegConfiguration',
   'ffmpegUpdateCheck',
+  'takeUpdateCheckedAt',
   'recentFilePaths',
   'resumeFilePath',
 ] as const satisfies readonly SettingKey[];
@@ -475,6 +480,9 @@ const SETTING_VALIDATORS: {
   ffmpegConfiguration: (value): value is AppSettings['ffmpegConfiguration'] =>
     value === null || isFfmpegConfiguration(value),
   ffmpegUpdateSchedule: isOneOf(FFMPEG_UPDATE_SCHEDULES),
+  takeUpdateSchedule: isOneOf(FFMPEG_UPDATE_SCHEDULES),
+  takeUpdateCheckedAt: (value): value is number | null =>
+    value === null || isPositiveInteger(value),
   ffmpegUpdateCheck: (value): value is AppSettings['ffmpegUpdateCheck'] => {
     if (value === null) return true;
     if (typeof value !== 'object') return false;

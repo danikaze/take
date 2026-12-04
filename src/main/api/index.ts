@@ -3,7 +3,7 @@ import { app, ipcMain } from 'electron';
 import { API_METHOD_NAMES, apiChannel } from '@shared/api';
 import type { ApiNamespaceName, AppApi } from '@shared/api';
 
-import { appHandlers, setWorkspacePanels } from './app';
+import { appHandlers, resetQuitApproval, setWorkspacePanels } from './app';
 import { dialogsHandlers } from './dialogs';
 import { ffmpegHandlers, getBinaryResolver } from './ffmpeg';
 import { createJobsQuitDrain, jobsHandlers } from './jobs';
@@ -15,6 +15,11 @@ import {
   registerMediaProtocol,
 } from './media';
 import { settingsHandlers } from './settings';
+import {
+  configureAppUpdates,
+  installUpdateOnQuit,
+  updatesHandlers,
+} from './updates';
 
 export { canQuit, growWindowToMinimum } from './app';
 export { startFfmpegUpdateChecks } from './ffmpeg';
@@ -37,6 +42,7 @@ const handlers: Omit<AppApi, 'app'> = {
   dialogs: dialogsHandlers,
   ffmpeg: ffmpegHandlers,
   logs: logsHandlers,
+  updates: updatesHandlers,
 };
 
 /**
@@ -86,16 +92,22 @@ export function registerAppApi(
     }
   }
   registerMediaProtocol();
-  const disposeAudioProxies = registerAudioProxies();
+  const audioProxies = registerAudioProxies();
   registerStreamSizes();
   getBinaryResolver();
-  const drainJobs = createJobsQuitDrain();
+  let drainJobs = createJobsQuitDrain();
+  configureAppUpdates(isPortable, () => {
+    resetQuitApproval();
+    audioProxies.resetQuitCleanup();
+    drainJobs = createJobsQuitDrain();
+  });
   app.on('before-quit', (event) => {
     if (!confirmQuit()) {
       event.preventDefault();
       return;
     }
-    disposeAudioProxies(event);
+    audioProxies.disposeOnQuit(event);
     drainJobs(event);
+    installUpdateOnQuit(event);
   });
 }

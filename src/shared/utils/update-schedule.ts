@@ -3,7 +3,7 @@ import type { FfmpegUpdateSchedule } from '@shared/api';
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Monthly checks follow the user's local calendar, including across years. */
-export function isFfmpegUpdateDue(
+export function isUpdateDue(
   schedule: FfmpegUpdateSchedule,
   lastCheckedAt: number | undefined,
   now: number,
