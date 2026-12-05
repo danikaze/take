@@ -42,6 +42,7 @@ import type {
   MediaProbeResult,
   MediaQueryError,
   MediaSubtitlesResult,
+  ProxyWaveformRequest,
 } from '@shared/api';
 import {
   ACTIVE_JOB_STATUSES,
@@ -179,6 +180,7 @@ export type WaveformState =
   | {
       /** Discriminant. */
       status: 'loading';
+      requestId: number;
       channels: WaveformChannels;
       waveform?: Waveform;
     }
@@ -1439,6 +1441,46 @@ function setWaveformState(key: AudioTrackKey, state: WaveformState): void {
   store.set(loadedMediaAtom, { ...media, waveforms });
 }
 
+/** Tracks progressive peaks for either a standalone read or a proxy conversion. */
+function subscribeWaveformBatches(
+  key: AudioTrackKey,
+  generation: number,
+  { requestId, channels }: ProxyWaveformRequest,
+  onUpdate?: () => void
+): () => void {
+  let peaks = new Uint8Array(0);
+  let length = 0;
+  return onApiEvent('media.waveformBatch', (batch) => {
+    if (batch.requestId !== requestId || generation !== loadGeneration) return;
+    const pending = store.get(loadedMediaAtom)?.waveforms.get(key);
+    if (pending?.status !== 'loading' || pending.requestId !== requestId)
+      return;
+    if (batch.firstBucket === 0 && length > 0) {
+      // A new encoder attempt must not overwrite the data in earlier views.
+      peaks = new Uint8Array(0);
+      length = 0;
+    }
+    if (batch.firstBucket * channels !== length) return;
+    const end = length + batch.peaks.length;
+    if (end > peaks.length) {
+      const grown = new Uint8Array(Math.max(end, peaks.length * 2));
+      grown.set(peaks);
+      peaks = grown;
+    }
+    peaks.set(batch.peaks, length);
+    length = end;
+    onUpdate?.();
+    setWaveformState(key, {
+      ...pending,
+      waveform: {
+        channels,
+        peaksPerSecond: batch.peaksPerSecond,
+        peaks: peaks.subarray(0, length),
+      },
+    });
+  });
+}
+
 /**
  * Makes sure the SELECTED audio track's waveform is read, with the channel
  * count the `waveformChannels` setting asks for. A disk cache hit bypasses
@@ -1476,11 +1518,16 @@ export function ensureWaveform(): void {
   ) {
     return;
   }
-  let pending: WaveformState = { status: 'loading', channels };
-  setWaveformState(key, pending);
-  const isCurrent = (): boolean =>
-    generation === loadGeneration &&
-    store.get(loadedMediaAtom)?.waveforms.get(key) === pending;
+  const requestId = ++waveformRequestId;
+  setWaveformState(key, { status: 'loading', requestId, channels });
+  const isCurrent = (): boolean => {
+    const pending = store.get(loadedMediaAtom)?.waveforms.get(key);
+    return (
+      generation === loadGeneration &&
+      pending?.status === 'loading' &&
+      pending.requestId === requestId
+    );
+  };
   const read = (cacheOnly: boolean, requestId?: number) =>
     staged
       ? readStagedWaveform(staged.jobId, channels, cacheOnly, requestId)
@@ -1501,36 +1548,18 @@ export function ensureWaveform(): void {
   let firstUpdateAt: number | undefined;
   const queuedAt = performance.now();
 
-  const publish = (peaks: Uint8Array, peaksPerSecond: number): void => {
-    firstUpdateAt ??= performance.now();
-    pending = {
-      status: 'loading',
-      channels,
-      waveform: { channels, peaksPerSecond, peaks },
-    };
-    setWaveformState(key, pending);
-  };
   enqueueMediaRead(async () => {
     await checkCache;
     if (!isCurrent()) return;
     const startedAt = performance.now();
-    const requestId = ++waveformRequestId;
-    let peaks = new Uint8Array(0);
-    let length = 0;
-    const stopBatches = onApiEvent('media.waveformBatch', (batch) => {
-      if (batch.requestId !== requestId || !isCurrent()) return;
-      if (batch.firstBucket * channels !== length) return;
-      const end = length + batch.peaks.length;
-      if (end > peaks.length) {
-        const grown = new Uint8Array(Math.max(end, peaks.length * 2));
-        grown.set(peaks);
-        peaks = grown;
+    const stopBatches = subscribeWaveformBatches(
+      key,
+      generation,
+      { requestId, channels },
+      () => {
+        firstUpdateAt ??= performance.now();
       }
-      // Earlier views keep their original length as new peaks are appended.
-      peaks.set(batch.peaks, length);
-      length = end;
-      publish(peaks.subarray(0, length), batch.peaksPerSecond);
-    });
+    );
     const result = await read(false, requestId).finally(stopBatches);
     if (!isCurrent()) return;
     if (result.ok) {
@@ -1611,10 +1640,10 @@ export function ensureAudioProxy(): void {
   const generation = loadGeneration;
   const path = staged?.path ?? media.file.path;
   const inputIndex = staged ? 0 : index;
-  const prepare = (cacheOnly: boolean) =>
+  const prepare = (cacheOnly: boolean, waveform?: ProxyWaveformRequest) =>
     staged
-      ? prepareStagedAudioProxy(staged.jobId, cacheOnly)
-      : prepareMediaAudioProxy(path, index, cacheOnly);
+      ? prepareStagedAudioProxy(staged.jobId, cacheOnly, waveform)
+      : prepareMediaAudioProxy(path, index, cacheOnly, waveform);
   const isSelected = (): boolean =>
     store.get(selectedAudioKeyAtom) === key &&
     readSetting('convertPreviewAudio');
@@ -1639,8 +1668,15 @@ export function ensureAudioProxy(): void {
         outTime: progress.outTime,
       });
     });
+    const pending = store.get(loadedMediaAtom)?.waveforms.get(key);
+    const waveform =
+      pending?.status === 'loading'
+        ? { requestId: pending.requestId, channels: pending.channels }
+        : undefined;
+    const stopBatches =
+      waveform && subscribeWaveformBatches(key, generation, waveform);
     try {
-      const result = await prepare(false);
+      const result = await prepare(false, waveform);
       if (generation !== loadGeneration) return;
       if (!result.ok) {
         setAudioProxyState(
@@ -1652,7 +1688,17 @@ export function ensureAudioProxy(): void {
         return;
       }
       setAudioProxyState(key, { status: 'ready', url: result.url });
+      const latest = store.get(loadedMediaAtom)?.waveforms.get(key);
+      if (
+        result.waveform &&
+        waveform &&
+        latest?.status === 'loading' &&
+        latest.requestId === waveform.requestId
+      ) {
+        setWaveformState(key, { status: 'ready', waveform: result.waveform });
+      }
     } finally {
+      stopBatches?.();
       stopProgress();
       if (generation === loadGeneration) {
         store.set(audioProxyProgressAtom, undefined);

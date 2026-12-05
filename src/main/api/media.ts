@@ -50,6 +50,7 @@ import type {
   MediaQueryError,
   MediaSubtitlesResult,
   MediaWaveformResult,
+  ProxyWaveformRequest,
 } from '@shared/api';
 import { TEMP_FOLDER_NAME } from '@shared/constants';
 import type { FileDescriptor, WaveformChannels } from '@shared/media';
@@ -567,18 +568,30 @@ export const mediaHandlers: AppApi['media'] = {
     );
   },
 
-  async prepareAudioProxy(path, streamIndex, cacheOnly) {
+  async prepareAudioProxy(path, streamIndex, cacheOnly, waveform) {
     assertMediaPath(path);
     assertStreamIndex(streamIndex);
     const query = openQuery(path);
     if (!query) return cancelledQuery(path);
-    return prepareProxy(path, streamIndex, query.signal, cacheOnly === true);
+    return prepareProxy(
+      path,
+      streamIndex,
+      query.signal,
+      cacheOnly === true,
+      waveform
+    );
   },
 
-  async prepareStagedAudioProxy(jobId, cacheOnly) {
+  async prepareStagedAudioProxy(jobId, cacheOnly, waveform) {
     const input = stagedAudioInput(jobId);
     if (!input) return missingStagedAudio();
-    return prepareProxy(input.path, 0, input.signal, cacheOnly === true);
+    return prepareProxy(
+      input.path,
+      0,
+      input.signal,
+      cacheOnly === true,
+      waveform
+    );
   },
 };
 
@@ -632,28 +645,11 @@ async function queryWaveform(
   if (cacheOnly || signal?.aborted) return cancelledQuery(path);
   const ffmpeg = await resolvedBinary('ffmpeg');
   if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
-  const pendingPeaks: Uint8Array[] = [];
-  let firstPendingBucket = 0;
-  let nextBatchAt = 0;
   try {
     const result = await readWaveform({ ffmpeg }, path, streamIndex, {
       channels,
       signal,
-      onPeaks: (peaks, firstBucket) => {
-        if (requestId === undefined || signal?.aborted) return;
-        if (pendingPeaks.length === 0) firstPendingBucket = firstBucket;
-        pendingPeaks.push(peaks);
-        const now = performance.now();
-        if (now < nextBatchAt) return;
-        emitApiEvent('media.waveformBatch', {
-          requestId,
-          peaksPerSecond: WAVEFORM_PEAKS_PER_SECOND,
-          firstBucket: firstPendingBucket,
-          peaks: Buffer.concat(pendingPeaks),
-        });
-        pendingPeaks.length = 0;
-        nextBatchAt = now + 100;
-      },
+      onPeaks: waveformBatchPublisher(requestId, signal),
     });
     if (result.ok) {
       if (
@@ -682,13 +678,51 @@ async function queryWaveform(
   }
 }
 
+/** Coalesces decoded buckets into request-scoped updates at most every 100 ms. */
+function waveformBatchPublisher(
+  requestId: number | undefined,
+  signal: AbortSignal | undefined
+): ((peaks: Uint8Array, firstBucket: number) => void) | undefined {
+  if (requestId === undefined) return undefined;
+  const pending: Uint8Array[] = [];
+  let firstPendingBucket = 0;
+  let nextBatchAt = 0;
+  return (peaks, firstBucket) => {
+    if (signal?.aborted) return;
+    // A proxy encoder retry restarts decoding at bucket zero.
+    if (firstBucket === 0) {
+      pending.length = 0;
+      nextBatchAt = 0;
+    }
+    if (pending.length === 0) firstPendingBucket = firstBucket;
+    pending.push(peaks);
+    const now = performance.now();
+    if (now < nextBatchAt) return;
+    emitApiEvent('media.waveformBatch', {
+      requestId,
+      peaksPerSecond: WAVEFORM_PEAKS_PER_SECOND,
+      firstBucket: firstPendingBucket,
+      peaks: Buffer.concat(pending),
+    });
+    pending.length = 0;
+    nextBatchAt = now + 100;
+  };
+}
+
 /** Prepares a playable copy of an embedded or external audio track. */
 async function prepareProxy(
   path: string,
   streamIndex: number,
   signal: AbortSignal | undefined,
-  cacheOnly: boolean
+  cacheOnly: boolean,
+  waveform?: ProxyWaveformRequest
 ): Promise<MediaAudioProxyResult> {
+  if (waveform !== undefined) {
+    if (!waveform || !Number.isSafeInteger(waveform.requestId)) {
+      throw new TypeError('Expected a waveform request ID');
+    }
+    assertWaveformChannels(waveform.channels);
+  }
   if (!readSetting('convertPreviewAudio')) {
     return {
       ok: false,
@@ -702,8 +736,49 @@ async function prepareProxy(
   if (!cacheOnly && ffmpeg === undefined) return binaryUnavailable('ffmpeg');
   if (signal?.aborted) return cancelledQuery(path);
   try {
-    const result = await getAudioProxies().prepare(ffmpeg, path, streamIndex);
-    if (result.ok) return { ok: true, url: audioProxyUrl(result.value.id) };
+    const version = waveform && ffmpeg ? await mediaFileKey(path) : undefined;
+    const cached =
+      version && waveform
+        ? await mediaCache.readWaveform(version, streamIndex, waveform.channels)
+        : undefined;
+    if (signal?.aborted) return cancelledQuery(path);
+    const result = await getAudioProxies().prepare(
+      ffmpeg,
+      path,
+      streamIndex,
+      waveform && ffmpeg && !cached
+        ? {
+            channels: waveform.channels,
+            onPeaks: waveformBatchPublisher(waveform.requestId, signal),
+          }
+        : undefined
+    );
+    if (signal?.aborted) return cancelledQuery(path);
+    if (result.ok) {
+      const peaks =
+        waveform && result.waveform?.channels === waveform.channels
+          ? result.waveform
+          : undefined;
+      if (
+        peaks &&
+        version &&
+        (await mediaFileKey(path)) === version &&
+        !signal?.aborted
+      ) {
+        await mediaCache.writeWaveform(
+          version,
+          streamIndex,
+          peaks.channels,
+          peaks.peaks
+        );
+      }
+      if (signal?.aborted) return cancelledQuery(path);
+      return {
+        ok: true,
+        url: audioProxyUrl(result.value.id),
+        ...(peaks && { waveform: peaks }),
+      };
+    }
     if (cacheOnly) return cancelledQuery(path);
     const error = await classifyQueryFailure(path, result.error);
     logQueryFailure('Converting the preview audio of', path, error);

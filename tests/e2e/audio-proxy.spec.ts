@@ -7,7 +7,7 @@ import { _electron as electron, expect, test } from '@playwright/test';
 import type { ElectronApplication, Page } from '@playwright/test';
 
 import { isFfmpegReady } from '@shared/api';
-import type { AppApi, AppSettings, FfmpegStatus } from '@shared/api';
+import type { AppApi, AppBridge, AppSettings, FfmpegStatus } from '@shared/api';
 
 import { closeAppDiscardingEdits, stubOpenDialog } from './dialogs';
 import { dropAsset } from './drop';
@@ -136,11 +136,30 @@ const mediaProperty = (
  */
 test('plays an AC-3 track through an audio proxy, an AAC one in the element', async () => {
   const { app, window } = await launch();
+  const conversion = await window.evaluateHandle(() => {
+    const { appApi } = globalThis as unknown as { appApi: AppBridge };
+    const completion = new Promise<number>((resolve) => {
+      let peakBytes = 0;
+      const stopWaveform = appApi.events.on('media.waveformBatch', (batch) => {
+        peakBytes += batch.peaks.byteLength;
+      });
+      const stopLog = appApi.events.on('logs.added', (entry) => {
+        if (!entry.message.startsWith('Converted audio stream #1 ')) return;
+        stopWaveform();
+        stopLog();
+        resolve(peakBytes);
+      });
+    });
+    return { completion };
+  });
   await dropAsset(dropZone(window), ASSET);
 
   // The default AC-3 track converts, then its proxy is what plays.
   const audio = window.locator('audio');
   await expect(audio).toHaveAttribute('src', /^take-media:\/\/proxy\//);
+  const peakBytes = await conversion.evaluate(({ completion }) => completion);
+  expect(peakBytes).toBeGreaterThan(0);
+  await conversion.dispose();
   await expect(
     previewPanel(window).getByText(/Converting the .* audio/)
   ).toHaveCount(0);

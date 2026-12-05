@@ -61,9 +61,10 @@ export const readStagedWaveform: AppApi['media']['readStagedWaveform'] = (
 export const prepareMediaAudioProxy: AppApi['media']['prepareAudioProxy'] = (
   path,
   streamIndex,
-  cacheOnly
-) => bridge().media.prepareAudioProxy(path, streamIndex, cacheOnly);
+  cacheOnly,
+  waveform
+) => bridge().media.prepareAudioProxy(path, streamIndex, cacheOnly, waveform);
 
 export const prepareStagedAudioProxy: AppApi['media']['prepareStagedAudioProxy'] =
-  (jobId, cacheOnly) =>
-    bridge().media.prepareStagedAudioProxy(jobId, cacheOnly);
+  (jobId, cacheOnly, waveform) =>
+    bridge().media.prepareStagedAudioProxy(jobId, cacheOnly, waveform);

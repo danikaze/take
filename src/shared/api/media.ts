@@ -150,6 +150,8 @@ export type MediaAudioProxyResult =
        * open; closing or replacing it deletes the proxy.
        */
       url: string;
+      /** Optional waveform decoded alongside a new proxy. */
+      waveform?: Waveform;
     }
   | {
       /** Discriminant. */
@@ -173,6 +175,14 @@ export type AudioProxyProgress = {
   streamIndex: number;
   /** Media time converted so far. */
   outTime: Milliseconds;
+};
+
+/** Identifies the waveform to collect during a new proxy conversion. */
+export type ProxyWaveformRequest = {
+  /** Request ID used to correlate incremental peaks. */
+  requestId: number;
+  /** Waveform channel mode. */
+  channels: WaveformChannels;
 };
 
 /** A contiguous batch of decoded waveform buckets. */
@@ -298,12 +308,14 @@ export type MediaApiNamespace = {
   prepareAudioProxy(
     path: string,
     streamIndex: number,
-    cacheOnly?: boolean
+    cacheOnly?: boolean,
+    waveform?: ProxyWaveformRequest
   ): Promise<MediaAudioProxyResult>;
   /** Prepares a proxy for an active add-stream job, with the same cache-only behavior. */
   prepareStagedAudioProxy(
     jobId: string,
-    cacheOnly?: boolean
+    cacheOnly?: boolean,
+    waveform?: ProxyWaveformRequest
   ): Promise<MediaAudioProxyResult>;
 };
 

@@ -2,12 +2,18 @@ import { rm } from 'node:fs/promises';
 
 import { log } from '@main/logs';
 import type { BinaryPaths } from '@shared/api';
+import type { Waveform, WaveformChannels } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 
 import { isFfmpegError } from './ffmpeg-error';
 import { createProgressParser } from './parse-progress';
 import { classifyQueryFailure } from './query-error';
 import type { QueryError } from './query-error';
+import {
+  createPeakFolder,
+  WAVEFORM_PEAKS_PER_SECOND,
+  WAVEFORM_SAMPLE_RATE,
+} from './read-waveform';
 import { spawnBinary } from './spawn-binary';
 
 /** One way to write an audio proxy: the encoder, its container, how it's served. */
@@ -68,6 +74,13 @@ export type TranscodeAudioProxyOptions = {
   signal?: AbortSignal;
   /** Called with the media time converted so far, about twice a second. */
   onProgress?: (outTime: Milliseconds) => void;
+  /** Optionally fold waveform peaks from this same decode. */
+  waveform?: {
+    /** Channels in the waveform, independent of the stereo proxy. */
+    channels: WaveformChannels;
+    /** Reports completed buckets using the same offsets as a standalone read. */
+    onPeaks?: (peaks: Uint8Array, firstBucket: number) => void;
+  };
 };
 
 /** A written audio proxy (see {@link transcodeAudioProxy}). */
@@ -76,6 +89,8 @@ export type AudioProxyFile = {
   path: string;
   /** The format it was written in. */
   format: AudioProxyFormat;
+  /** Peaks produced from the same source decode, when requested. */
+  waveform?: Waveform;
 };
 
 /** Result of {@link transcodeAudioProxy}. */
@@ -97,20 +112,22 @@ export type TranscodeAudioProxyResult =
  * The arguments of one proxy conversion: one audio stream, downmixed to
  * stereo and encoded in `format`, written to `output` — overwriting, since
  * the output is always a fresh name in the app's own temporary folder.
- * Progress goes to stdout (`-progress pipe:1`); errors only to stderr.
+ * A shared decode reserves stdout for PCM and sends progress to stderr.
  * Pure; exported for its unit tests.
  *
  * @param path - Absolute path of the media file.
  * @param streamIndex - The audio stream's container index.
  * @param format - How to encode it.
  * @param output - Absolute path of the proxy to write.
+ * @param waveformChannels - Channel count for the optional PCM output.
  * @returns ffmpeg's arguments.
  */
 export function audioProxyArgs(
   path: string,
   streamIndex: number,
   format: AudioProxyFormat,
-  output: string
+  output: string,
+  waveformChannels?: WaveformChannels
 ): string[] {
   return [
     '-hide_banner',
@@ -118,12 +135,15 @@ export function audioProxyArgs(
     '-v',
     'error',
     '-progress',
-    'pipe:1',
+    waveformChannels ? 'pipe:2' : 'pipe:1',
     '-y',
     '-i',
     path,
+    ...(waveformChannels
+      ? ['-filter_complex', `[0:${streamIndex}]asplit[proxy][peaks]`]
+      : []),
     '-map',
-    `0:${streamIndex}`,
+    waveformChannels ? '[proxy]' : `0:${streamIndex}`,
     '-ac',
     '2',
     '-c:a',
@@ -132,6 +152,19 @@ export function audioProxyArgs(
     '-f',
     format.muxer,
     output,
+    ...(waveformChannels
+      ? [
+          '-map',
+          '[peaks]',
+          '-ac',
+          String(waveformChannels),
+          '-ar',
+          String(WAVEFORM_SAMPLE_RATE),
+          '-f',
+          's16le',
+          'pipe:1',
+        ]
+      : []),
   ];
 }
 
@@ -161,27 +194,58 @@ export async function transcodeAudioProxy(
   path: string,
   streamIndex: number,
   outputStem: string,
-  { signal, onProgress }: TranscodeAudioProxyOptions = {}
+  { signal, onProgress, waveform }: TranscodeAudioProxyOptions = {}
 ): Promise<TranscodeAudioProxyResult> {
   const missing: string[] = [];
   for (const format of AUDIO_PROXY_FORMATS) {
     const output = `${outputStem}.${format.extension}`;
     const parser = createProgressParser();
+    const reportProgress = (line: string): void => {
+      const outTime = parser.push(line)?.outTime;
+      if (outTime !== undefined) onProgress?.(outTime);
+    };
+    const folder =
+      waveform &&
+      createPeakFolder(
+        waveform.channels,
+        WAVEFORM_SAMPLE_RATE / WAVEFORM_PEAKS_PER_SECOND
+      );
+    let firstBucket = 0;
     try {
       await spawnBinary(
         binaries.ffmpeg,
-        audioProxyArgs(path, streamIndex, format, output),
+        audioProxyArgs(path, streamIndex, format, output, waveform?.channels),
         {
           signal,
           timeout: TRANSCODE_AUDIO_PROXY_TIMEOUT,
-          onStdout: (line) => {
-            const outTime = parser.push(line)?.outTime;
-            if (outTime === undefined) return;
-            onProgress?.(outTime);
-          },
+          onStdout: waveform ? undefined : reportProgress,
+          onStderr: waveform ? reportProgress : undefined,
+          onStdoutData:
+            waveform && folder
+              ? (chunk) => {
+                  const peaks = folder.push(chunk);
+                  if (peaks.length === 0) return;
+                  waveform.onPeaks?.(peaks, firstBucket);
+                  firstBucket += peaks.length / waveform.channels;
+                }
+              : undefined,
         }
       );
-      return { ok: true, value: { path: output, format } };
+      return {
+        ok: true,
+        value: {
+          path: output,
+          format,
+          ...(waveform &&
+            folder && {
+              waveform: {
+                channels: waveform.channels,
+                peaksPerSecond: WAVEFORM_PEAKS_PER_SECOND,
+                peaks: folder.finish(),
+              },
+            }),
+        },
+      };
     } catch (error) {
       await rm(output, { force: true }).catch((rmError: unknown) => {
         log.warn(
@@ -192,7 +256,20 @@ export async function transcodeAudioProxy(
       if (!isFfmpegError(error) || error.kind === 'cancelled') {
         throw error;
       }
-      if (error.kind !== 'exit' || !MISSING_ENCODER.test(error.stderrTail)) {
+      if (error.kind !== 'exit') {
+        return { ok: false, error: classifyQueryFailure(error) };
+      }
+      if (!MISSING_ENCODER.test(error.stderrTail)) {
+        if (waveform) {
+          log.warn(
+            'Could not build the audio proxy and waveform together. Retrying the proxy:',
+            error
+          );
+          return transcodeAudioProxy(binaries, path, streamIndex, outputStem, {
+            signal,
+            onProgress,
+          });
+        }
         return { ok: false, error: classifyQueryFailure(error) };
       }
       missing.push(format.encoder);
