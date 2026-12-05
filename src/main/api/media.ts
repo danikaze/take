@@ -496,7 +496,7 @@ export const mediaHandlers: AppApi['media'] = {
     return querySubtitles(input.file.path, 0, query?.signal);
   },
 
-  async readWaveform(path, streamIndex, channels, cacheOnly) {
+  async readWaveform(path, streamIndex, channels, cacheOnly, requestId) {
     assertMediaPath(path);
     assertStreamIndex(streamIndex);
     assertWaveformChannels(channels);
@@ -507,11 +507,12 @@ export const mediaHandlers: AppApi['media'] = {
       streamIndex,
       channels,
       query.signal,
-      cacheOnly === true
+      cacheOnly === true,
+      requestId
     );
   },
 
-  async readStagedWaveform(jobId, channels, cacheOnly) {
+  async readStagedWaveform(jobId, channels, cacheOnly, requestId) {
     assertWaveformChannels(channels);
     const input = stagedAudioInput(jobId);
     if (!input) return missingStagedAudio();
@@ -520,7 +521,8 @@ export const mediaHandlers: AppApi['media'] = {
       0,
       channels,
       input.signal,
-      cacheOnly === true
+      cacheOnly === true,
+      requestId
     );
   },
 
@@ -564,8 +566,12 @@ async function queryWaveform(
   streamIndex: number,
   channels: WaveformChannels,
   signal: AbortSignal | undefined,
-  cacheOnly: boolean
+  cacheOnly: boolean,
+  requestId?: number
 ): Promise<MediaWaveformResult> {
+  if (requestId !== undefined && !Number.isSafeInteger(requestId)) {
+    throw new TypeError('Expected an integer waveform request ID');
+  }
   const version = await mediaFileKey(path);
   if (signal?.aborted) return cancelledQuery(path);
   if (version) {
@@ -585,11 +591,28 @@ async function queryWaveform(
   if (cacheOnly || signal?.aborted) return cancelledQuery(path);
   const ffmpeg = await resolvedBinary('ffmpeg');
   if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
-  const startedAt = Date.now();
+  const pendingPeaks: Uint8Array[] = [];
+  let firstPendingBucket = 0;
+  let nextBatchAt = 0;
   try {
     const result = await readWaveform({ ffmpeg }, path, streamIndex, {
       channels,
       signal,
+      onPeaks: (peaks, firstBucket) => {
+        if (requestId === undefined || signal?.aborted) return;
+        if (pendingPeaks.length === 0) firstPendingBucket = firstBucket;
+        pendingPeaks.push(peaks);
+        const now = performance.now();
+        if (now < nextBatchAt) return;
+        emitApiEvent('media.waveformBatch', {
+          requestId,
+          peaksPerSecond: WAVEFORM_PEAKS_PER_SECOND,
+          firstBucket: firstPendingBucket,
+          peaks: Buffer.concat(pendingPeaks),
+        });
+        pendingPeaks.length = 0;
+        nextBatchAt = now + 100;
+      },
     });
     if (result.ok) {
       if (
@@ -605,9 +628,6 @@ async function queryWaveform(
         );
       }
       if (signal?.aborted) return cancelledQuery(path);
-      log.debug(
-        `Read the ${channels}-channel waveform of stream #${streamIndex} of ${path} in ${Date.now() - startedAt} ms`
-      );
       return { ok: true, waveform: result.value };
     }
     const error = await classifyQueryFailure(path, result.error);

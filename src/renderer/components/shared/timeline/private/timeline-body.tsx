@@ -585,17 +585,16 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
           </span>
         ))}
       </div>
-      {/* waveform — a deterministic pseudo-waveform of the selected audio
-          stream (real peaks arrive with the ffmpeg backend, steps 4/5);
-          the flat strip while the file has no audio stream */}
       <div
         className={clsx(
           'relative bg-line-soft/40',
           LAYOUT_CLASSES[layout].waveform,
-          waveform?.status === 'loading' && 'animate-pulse'
+          waveform?.status === 'loading' &&
+            !waveform.waveform &&
+            'animate-pulse'
         )}
       >
-        {waveform?.status === 'ready' ? (
+        {waveform && waveform.status !== 'failed' && waveform.waveform ? (
           <TimelineWaveform
             windowStart={windowStart}
             windowDuration={windowDuration}

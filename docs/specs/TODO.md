@@ -2,7 +2,6 @@
 
 - Add a dedicated subtitle synchronization action. The subtitle editor already supports global offsets and individual cue timing edits.
 - Add native output selection for extract or export, explicit replacement consent, and a change-output action for structural runs. Add conflict checks at Run now, Run all, and Retry so the renderer can offer overwrite, another path, or cancel before admission. Today the runner rejects unconsented existing targets and output paths that match an input before spawning FFmpeg, and the queue reserves distinct extraction paths for active jobs.
-- Deliver waveform peaks progressively to the Timeline. The decoder can already emit batches internally. The media API currently returns the completed waveform.
 - Across-source parallelism, legacy SRT encoding detection, and About's Copy info and Check for updates are deferred.
 - An older plan mentioned an immediate-run preference and a grouping hint. Current runs stage pending by default.
 

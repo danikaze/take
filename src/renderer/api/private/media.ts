@@ -41,14 +41,23 @@ export const readMediaWaveform: AppApi['media']['readWaveform'] = (
   path,
   streamIndex,
   channels,
-  cacheOnly
-) => bridge().media.readWaveform(path, streamIndex, channels, cacheOnly);
+  cacheOnly,
+  requestId
+) =>
+  bridge().media.readWaveform(
+    path,
+    streamIndex,
+    channels,
+    cacheOnly,
+    requestId
+  );
 
 export const readStagedWaveform: AppApi['media']['readStagedWaveform'] = (
   jobId,
   channels,
-  cacheOnly
-) => bridge().media.readStagedWaveform(jobId, channels, cacheOnly);
+  cacheOnly,
+  requestId
+) => bridge().media.readStagedWaveform(jobId, channels, cacheOnly, requestId);
 export const prepareMediaAudioProxy: AppApi['media']['prepareAudioProxy'] = (
   path,
   streamIndex,

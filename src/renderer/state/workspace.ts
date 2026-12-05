@@ -180,6 +180,7 @@ export type WaveformState =
       /** Discriminant. */
       status: 'loading';
       channels: WaveformChannels;
+      waveform?: Waveform;
     }
   | {
       /** Discriminant. */
@@ -260,8 +261,8 @@ export type LoadedMedia = {
   /**
    * Per audio stream index, its waveform (see {@link WaveformState}) — the
    * cache behind the timeline: only the SELECTED track is ever read
-   * ({@link ensureWaveform}), after the subtitle reads, and a track read
-   * once stays until the file is replaced or closed, when this whole object
+   * ({@link ensureWaveform}) and a track read once stays until the file is
+   * replaced or closed, when this whole object
    * goes with it. The demo's entries are synthesized fixtures.
    */
   waveforms: ReadonlyMap<AudioTrackKey, WaveformState>;
@@ -1389,7 +1390,6 @@ async function loadOpenedMedia(file: FileDescriptor): Promise<void> {
   applyProbe(probed);
   if (!probed.ok) return;
   enqueueMediaRead(() => readSubtitleStreams(path, generation));
-  // The proxy before the waveform: a silent preview is the louder gap.
   ensureAudioProxy();
   ensureWaveform();
 }
@@ -1403,15 +1403,11 @@ export async function restoreWorkspaceOnStartup(): Promise<void> {
   });
 }
 
-/**
- * The queue every read of the loaded file goes through, one at a time:
- * the subtitle reads, then the selected track's audio proxy (when it needs
- * one) and its waveform, then those of any track selected later. Each read
- * makes ffmpeg walk the whole container, and serial passes let the OS page
- * cache serve the second one on; parallel passes over one big file would
- * thrash the disk. A task's own failure is logged and never blocks the next.
- */
+/** Serializes subtitle scans and audio proxy preparation. */
 let mediaReads: Promise<void> = Promise.resolve();
+
+/** Allows one waveform decode alongside subtitle or proxy work. */
+let waveformReads: Promise<void> = Promise.resolve();
 
 function runMediaRead(task: () => Promise<void>): Promise<void> {
   return task().catch((error: unknown) => {
@@ -1434,6 +1430,8 @@ function wantedWaveformChannels(
   return mono ? 1 : 2;
 }
 
+let waveformRequestId = 0;
+
 /** Records one track's waveform state on the loaded media. */
 function setWaveformState(key: AudioTrackKey, state: WaveformState): void {
   const media = store.get(loadedMediaAtom);
@@ -1446,7 +1444,7 @@ function setWaveformState(key: AudioTrackKey, state: WaveformState): void {
 /**
  * Makes sure the SELECTED audio track's waveform is read, with the channel
  * count the `waveformChannels` setting asks for. A disk cache hit bypasses
- * {@link mediaReads}. Decoding on a miss waits for its turn. Skip a
+ * {@link waveformReads}. Decoding on a miss waits for its turn. Skip a
  * matching waveform that's ready or being read, and skip demo tracks (their waveforms are
  * fixtures). Called after the probe, on every track selection, and when the
  * setting changes (`WorkspaceTimeline`). A track switch while a read runs
@@ -1480,32 +1478,79 @@ export function ensureWaveform(): void {
   ) {
     return;
   }
-  const pending: WaveformState = { status: 'loading', channels };
+  let pending: WaveformState = { status: 'loading', channels };
   setWaveformState(key, pending);
   const isCurrent = (): boolean =>
     generation === loadGeneration &&
     store.get(loadedMediaAtom)?.waveforms.get(key) === pending;
-  const read = (cacheOnly: boolean) =>
+  const read = (cacheOnly: boolean, requestId?: number) =>
     staged
-      ? readStagedWaveform(staged.jobId, channels, cacheOnly)
-      : readMediaWaveform(media.file.path, index, channels, cacheOnly);
+      ? readStagedWaveform(staged.jobId, channels, cacheOnly, requestId)
+      : readMediaWaveform(
+          media.file.path,
+          index,
+          channels,
+          cacheOnly,
+          requestId
+        );
   const checkCache = runMediaRead(async () => {
     const result = await read(true);
     if (isCurrent() && result.ok) {
       setWaveformState(key, { status: 'ready', waveform: result.waveform });
     }
   });
-  enqueueMediaRead(async () => {
+
+  let firstUpdateAt: number | undefined;
+  const queuedAt = performance.now();
+
+  const publish = (peaks: Uint8Array, peaksPerSecond: number): void => {
+    firstUpdateAt ??= performance.now();
+    pending = {
+      status: 'loading',
+      channels,
+      waveform: { channels, peaksPerSecond, peaks },
+    };
+    setWaveformState(key, pending);
+  };
+  const readWaveform = async (): Promise<void> => {
     await checkCache;
     if (!isCurrent()) return;
-    const result = await read(false);
+    const startedAt = performance.now();
+    const requestId = ++waveformRequestId;
+    let peaks = new Uint8Array(0);
+    let length = 0;
+    const stopBatches = onApiEvent('media.waveformBatch', (batch) => {
+      if (batch.requestId !== requestId || !isCurrent()) return;
+      if (batch.firstBucket * channels !== length) return;
+      const end = length + batch.peaks.length;
+      if (end > peaks.length) {
+        const grown = new Uint8Array(Math.max(end, peaks.length * 2));
+        grown.set(peaks);
+        peaks = grown;
+      }
+      // Earlier views keep their original length as new peaks are appended.
+      peaks.set(batch.peaks, length);
+      length = end;
+      publish(peaks.subarray(0, length), batch.peaksPerSecond);
+    });
+    const result = await read(false, requestId).finally(stopBatches);
     if (!isCurrent()) return;
     if (result.ok) {
+      const finishedAt = performance.now();
+      const queuedMs = Math.round(startedAt - queuedAt);
+      const firstUpdateMs = Math.round(
+        (firstUpdateAt ?? finishedAt) - startedAt
+      );
+      const totalMs = Math.round(finishedAt - startedAt);
       setWaveformState(key, { status: 'ready', waveform: result.waveform });
+      log.debug(
+        `Read the ${channels}-channel waveform for audio track #${index} in ${totalMs} ms (waited ${queuedMs} ms to start, first update after ${firstUpdateMs} ms)`
+      );
     } else if (result.error.kind !== 'cancelled') {
       setWaveformState(key, { status: 'failed', error: result.error });
     }
-  });
+  };
+  waveformReads = waveformReads.then(() => runMediaRead(readWaveform));
 }
 
 /**

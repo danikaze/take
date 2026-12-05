@@ -8,8 +8,8 @@ import type { ApiEventName, AppApiEvents } from '@shared/api';
  * of the API (see "Adding an API event" in AGENTS.md). Each event travels on
  * its own channel, `apiEventChannel(name)` (`take:jobs.changed`), the same
  * per-name rule as the methods; the preload's `events.on` is the matching
- * `ipcRenderer.on`. Payloads must be FULL snapshots (structured-cloneable
- * plain data), never deltas.
+ * `ipcRenderer.on`. Payloads must be structured-cloneable. State updates carry full
+ * snapshots. Waveform reads can also send request-scoped batches.
  *
  * @typeParam K - The event name.
  * @param name - The namespaced event name (`jobs.changed`).

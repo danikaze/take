@@ -21,7 +21,9 @@ const MEDIA_KEY = /^[a-f0-9]{64}$/u;
 const DAY_MS = 86_400_000;
 const AUDIO_PROXY_NAME = /^audio-proxy-v1-[0-9]+\.(?:webm|m4a)$/u;
 const MEDIA_INFO_NAME = 'media-info-v1.json';
-const WAVEFORM_NAME = /^waveform-v1-stream-[0-9]+-(?:mono|stereo)\.bin$/u;
+// Older range files are still eligible for cache pruning.
+const WAVEFORM_NAME =
+  /^waveform-v1-stream-[0-9]+-(?:mono|stereo)(?:-[0-9]+-[0-9]+)?\.bin$/u;
 
 function waveformFilename(
   streamIndex: number,
