@@ -262,9 +262,9 @@ export type MediaApiNamespace = {
    * decodes it to low-rate PCM (`-ac <channels> -ar 8000 -f s16le`), main
    * folds samples into max-abs peaks per 10 ms. Pass a request ID to
    * receive progressive batches while decoding. The final result carries
-   * the complete waveform, including cache hits. The
-   * renderer picks `channels` from the `waveformChannels` setting and the
-   * track's channel count. Same lifetime rules as the other queries; a
+   * the complete waveform, including cache hits. The renderer requests one
+   * channel for mono sources and two otherwise. Same lifetime rules as the
+   * other queries; a
    * non-absolute path, a non-integer index or a channel count other than
    * 1 or 2 throws. With `cacheOnly`, a miss returns `cancelled` without
    * starting FFmpeg.

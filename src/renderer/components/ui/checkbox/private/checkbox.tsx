@@ -4,6 +4,8 @@ import type { FC, ReactNode } from 'react';
 
 /** Props for {@link Checkbox}. */
 export type CheckboxProps = {
+  /** Accessible name when the visible label is supplied by a separate row. */
+  ariaLabel?: string;
   /** Whether the box is checked (controlled). */
   checked: boolean;
   /** Called with the next checked state when the user toggles the box. */
@@ -35,6 +37,7 @@ export type CheckboxProps = {
  * ```
  */
 export const Checkbox: FC<CheckboxProps> = ({
+  ariaLabel,
   checked,
   onChange,
   label,
@@ -43,6 +46,7 @@ export const Checkbox: FC<CheckboxProps> = ({
 }) => {
   const box = (
     <HeadlessCheckbox
+      aria-label={ariaLabel}
       checked={checked}
       onChange={onChange}
       disabled={disabled}

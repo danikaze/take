@@ -4,6 +4,7 @@ import {
   SettingsGroup,
   SettingsRow,
 } from '@renderer/components/shared/settings-group';
+import { Checkbox } from '@renderer/components/ui/checkbox';
 import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { TooltipIcon } from '@renderer/components/ui/tooltip-icon';
 import { useSetting } from '@renderer/state/settings';
@@ -26,6 +27,9 @@ const TIMELINE_LAYOUT_ROW =
 
 /** Displayed text of the waveform row. */
 const WAVEFORM_ROW = 'Waveform Stereo when available Mono';
+
+/** Displayed text of the waveform normalization row. */
+const NORMALIZE_WAVEFORM_ROW = 'Normalize waveform';
 
 /** The cue overlap warning's selectable modes. */
 const OVERLAP_OPTIONS: SelectOption<OverlapWarning>[] = [
@@ -60,6 +64,8 @@ export const SettingsSubtitles: FC<SettingsSectionProps> = ({ query }) => {
   const [timelineLayout, setTimelineLayout] = useSetting('timelineLayout');
   const [waveformChannels, setWaveformChannels] =
     useSetting('waveformChannels');
+  const [normalizeWaveform, setNormalizeWaveform] =
+    useSetting('normalizeWaveform');
 
   return (
     <SettingsGroup title="Subtitles">
@@ -124,6 +130,25 @@ export const SettingsSubtitles: FC<SettingsSectionProps> = ({ query }) => {
           />
         </SettingsRow>
       )}
+      {rowMatches(query, SUBTITLES_SECTION, NORMALIZE_WAVEFORM_ROW) && (
+        <SettingsRow
+          label={
+            <>
+              Normalize waveform{' '}
+              <TooltipIcon align="start">
+                Make the waveform easier to see by using the full height of the
+                Timeline, even when the audio is quiet.
+              </TooltipIcon>
+            </>
+          }
+        >
+          <Checkbox
+            ariaLabel="Normalize waveform"
+            checked={normalizeWaveform}
+            onChange={setNormalizeWaveform}
+          />
+        </SettingsRow>
+      )}
     </SettingsGroup>
   );
 };
@@ -132,7 +157,12 @@ export const SettingsSubtitles: FC<SettingsSectionProps> = ({ query }) => {
 export const SUBTITLES_SECTION = {
   id: 'subtitles',
   label: 'Subtitles',
-  rows: [WARN_OVERLAPS_ROW, TIMELINE_LAYOUT_ROW, WAVEFORM_ROW],
+  rows: [
+    WARN_OVERLAPS_ROW,
+    TIMELINE_LAYOUT_ROW,
+    WAVEFORM_ROW,
+    NORMALIZE_WAVEFORM_ROW,
+  ],
   alsoMatches: ['captions', 'audio', 'channels'],
   View: SettingsSubtitles,
 } as const;

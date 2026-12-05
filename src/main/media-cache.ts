@@ -23,13 +23,10 @@ const AUDIO_PROXY_NAME = /^audio-proxy-v1-[0-9]+\.(?:webm|m4a)$/u;
 const MEDIA_INFO_NAME = 'media-info-v1.json';
 // Older range files are still eligible for cache pruning.
 const WAVEFORM_NAME =
-  /^waveform-v1-stream-[0-9]+-(?:mono|stereo)(?:-[0-9]+-[0-9]+)?\.bin$/u;
+  /^waveform-(?:v2-stream-[0-9]+|v1-stream-[0-9]+-(?:mono|stereo)(?:-[0-9]+-[0-9]+)?)\.bin$/u;
 
-function waveformFilename(
-  streamIndex: number,
-  channels: WaveformChannels
-): string {
-  return `waveform-v1-stream-${streamIndex}-${channels === 1 ? 'mono' : 'stereo'}.bin`;
+function waveformFilename(streamIndex: number): string {
+  return `waveform-v2-stream-${streamIndex}.bin`;
 }
 
 export async function mediaFileKey(path: string): Promise<string | undefined> {
@@ -193,17 +190,15 @@ export function createMediaCache(
     },
     readWaveform(key: string, streamIndex: number, channels: WaveformChannels) {
       return enqueue((config) =>
-        readEntry(
-          config,
-          key,
-          waveformFilename(streamIndex, channels),
-          async (path) => {
-            const peaks = await readFile(path);
-            if (!peaks.length || peaks.length % channels !== 0)
-              return undefined;
-            return new Uint8Array(peaks);
-          }
-        )
+        readEntry(config, key, waveformFilename(streamIndex), async (path) => {
+          const bytes = await readFile(path);
+          const peaks = bytes.subarray(1);
+          return bytes[0] === channels &&
+            peaks.length &&
+            peaks.length % channels === 0
+            ? new Uint8Array(peaks)
+            : undefined;
+        })
       );
     },
     writeWaveform(
@@ -214,12 +209,15 @@ export function createMediaCache(
     ) {
       return enqueue(async (config) => {
         if (!peaks.length || peaks.length % channels !== 0) return;
+        const bytes = new Uint8Array(peaks.length + 1);
+        bytes[0] = channels;
+        bytes.set(peaks, 1);
         await writeEntry(
           config,
           key,
-          waveformFilename(streamIndex, channels),
-          peaks.byteLength,
-          (path) => writeFile(path, peaks, { flag: 'wx' })
+          waveformFilename(streamIndex),
+          bytes.byteLength,
+          (path) => writeFile(path, bytes, { flag: 'wx' })
         );
       });
     },

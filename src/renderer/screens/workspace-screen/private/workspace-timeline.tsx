@@ -1,4 +1,4 @@
-import { memo, useEffect } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 import type { FC } from 'react';
 
 import { Timeline } from '@renderer/components/shared/timeline';
@@ -33,15 +33,32 @@ export const WorkspaceTimeline: FC = memo(function WorkspaceTimeline() {
     usePlayback();
   const [timelineLayout] = useSetting('timelineLayout');
   const [waveformChannels] = useSetting('waveformChannels');
+  const [normalizeWaveform, setNormalizeWaveform] =
+    useSetting('normalizeWaveform');
 
-  // The "Waveform" setting decides how many channels the selected track is
-  // read with: a change re-reads it (a cached read with the other channel
-  // count doesn't count as read — see `ensureWaveform`).
   useEffect(() => {
     ensureWaveform();
-  }, [ensureWaveform, waveformChannels, selectedAudioIndex]);
+  }, [ensureWaveform, selectedAudioIndex]);
 
   const audioStreams = useWorkspaceAudioStreams();
+  const waveform = useMemo(() => {
+    const state = timeline.waveform;
+    if (waveformChannels !== 'mono' || !state || state.status === 'failed') {
+      return state;
+    }
+    const source = state.waveform;
+    if (source?.channels !== 2) return state;
+
+    // Each mono bucket preserves the stronger of the two channel peaks.
+    const peaks = new Uint8Array(source.peaks.length / 2);
+    for (let bucket = 0; bucket < peaks.length; bucket++) {
+      peaks[bucket] = Math.max(
+        source.peaks[2 * bucket]!,
+        source.peaks[2 * bucket + 1]!
+      );
+    }
+    return { ...state, waveform: { ...source, channels: 1 as const, peaks } };
+  }, [timeline.waveform, waveformChannels]);
 
   return (
     <Timeline
@@ -62,7 +79,9 @@ export const WorkspaceTimeline: FC = memo(function WorkspaceTimeline() {
       layout={timelineLayout}
       audioStreams={audioStreams}
       selectedAudioIndex={selectedAudioIndex}
-      waveform={timeline.waveform}
+      waveform={waveform}
+      normalizeWaveform={normalizeWaveform}
+      onNormalizeWaveformChange={setNormalizeWaveform}
       onSelectAudio={selectAudio}
       onSelectCue={timeline.selectCue}
       onClearCueSelection={timeline.clearCueSelection}

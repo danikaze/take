@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import type { FC } from 'react';
 
 import type { MediaQueryErrorKind } from '@shared/api';
@@ -41,6 +41,8 @@ export type TimelineWaveformProps = {
   windowDuration: Milliseconds;
   /** The peaks to draw across the window. */
   waveform: Waveform;
+  /** Scale both channels against the 99th percentile of the entire waveform. */
+  normalize: boolean;
 };
 
 /**
@@ -78,7 +80,7 @@ function barPeak(
       max = peak;
     }
   }
-  return max / 255;
+  return max;
 }
 
 /**
@@ -94,16 +96,39 @@ function barPeak(
  * @returns The rendered waveform.
  */
 export const TimelineWaveform: FC<TimelineWaveformProps> = memo(
-  function TimelineWaveform({ windowStart, windowDuration, waveform }) {
+  function TimelineWaveform({
+    windowStart,
+    windowDuration,
+    waveform,
+    normalize,
+  }) {
+    const fullScale = useMemo(() => {
+      if (!normalize) return 255;
+      // Peaks are bytes, so a histogram finds the percentile without sorting.
+      const counts = new Uint32Array(256);
+      for (const peak of waveform.peaks) {
+        counts[peak] = counts[peak]! + 1;
+      }
+      const rank = Math.ceil(waveform.peaks.length * 0.99);
+      let cumulative = 0;
+      for (const [peak, count] of counts.entries()) {
+        cumulative += count;
+        if (cumulative >= rank) return peak || 255;
+      }
+      return 255;
+    }, [normalize, waveform.peaks]);
+    const amplitudePerUnit = (HALF_HEIGHT - 1) / fullScale;
     const bars: string[] = [];
     const barDuration = windowDuration / BARS;
     for (let bar = 0; bar < BARS; bar++) {
       const from = windowStart + bar * barDuration;
       const to = from + barDuration;
-      const up = barPeak(waveform, 0, from, to) * (HALF_HEIGHT - 1);
+      const up =
+        Math.min(barPeak(waveform, 0, from, to), fullScale) * amplitudePerUnit;
       const down =
         waveform.channels === 2
-          ? barPeak(waveform, 1, from, to) * (HALF_HEIGHT - 1)
+          ? Math.min(barPeak(waveform, 1, from, to), fullScale) *
+            amplitudePerUnit
           : up;
       const top = HALF_HEIGHT - Math.max(0.5, up);
       const height = Math.max(0.5, up) + Math.max(0.5, down);
