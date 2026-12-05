@@ -530,9 +530,20 @@ const audioProxyProgressAtom = atom<
  * (`primarySubtitleIndexAtom`). State-layer internal (subtitle-editing
  * derives the overlay text); components use {@link usePlayback}.
  */
-export const overlaySubtitleKeyAtom = atom<number | string | undefined>(
+const requestedOverlaySubtitleKeyAtom = atom<number | string | undefined>(
   undefined
 );
+
+export const overlaySubtitleKeyAtom = atom((get) => {
+  const key = get(requestedOverlaySubtitleKeyAtom);
+  const index =
+    typeof key === 'string' ? getStagedSubtitle(get, key)?.stream.index : key;
+  return get(workspaceSubtitleStreamsAtom).some(
+    (stream) => stream.index === index
+  )
+    ? key
+    : undefined;
+});
 
 /**
  * URL backing the real `<video>` element: the `take-media://` URL of a
@@ -669,13 +680,6 @@ const stagedAdditionsAtom = atom<readonly StagedAddition[]>((get) => {
     }));
 });
 
-const workspaceAudioStreamsAtom = atom((get) =>
-  [
-    ...(get(embeddedStreamsAtom) ?? []),
-    ...get(stagedAdditionsAtom).map(({ stream }) => stream),
-  ].filter((stream): stream is AudioStreamDescriptor => stream.type === 'audio')
-);
-
 const selectedStagedAudioAtom = atom((get) => {
   const jobId = get(selectedStagedAudioJobAtom);
   if (!jobId) return undefined;
@@ -684,15 +688,26 @@ const selectedStagedAudioAtom = atom((get) => {
   );
 });
 
+const playableEmbeddedAudioIndexAtom = atom((get) => {
+  const selected = get(selectedEmbeddedAudioIndexAtom);
+  const embedded = get(embeddedAudioIndexesAtom);
+  const available = get(workspaceAudioStreamsAtom).filter(({ index }) =>
+    embedded.has(index)
+  );
+  return available.some(({ index }) => index === selected)
+    ? selected
+    : defaultAudioIndex(available);
+});
+
 const selectedAudioIndexAtom = atom(
   (get) =>
     get(selectedStagedAudioAtom)?.stream.index ??
-    get(selectedEmbeddedAudioIndexAtom)
+    get(playableEmbeddedAudioIndexAtom)
 );
 
 const selectedAudioKeyAtom = atom(
   (get) =>
-    get(selectedStagedAudioAtom)?.jobId ?? get(selectedEmbeddedAudioIndexAtom)
+    get(selectedStagedAudioAtom)?.jobId ?? get(playableEmbeddedAudioIndexAtom)
 );
 
 /** The waveform of the selected embedded or staged audio track. */
@@ -713,15 +728,6 @@ const stagedSubtitleReadsAtom = atom<
   ReadonlyMap<string, MediaSubtitlesResult | undefined>
 >(new Map());
 const selectedStagedSubtitleJobAtom = atom<string | undefined>(undefined);
-
-const workspaceSubtitleStreamsAtom = atom((get) =>
-  [
-    ...(get(embeddedStreamsAtom) ?? []),
-    ...get(stagedAdditionsAtom).map(({ stream }) => stream),
-  ].filter(
-    (stream): stream is SubtitleStreamDescriptor => stream.type === 'subtitle'
-  )
-);
 
 /** Embedded and staged subtitle tracks offered by the Preview. */
 export function useWorkspaceSubtitleStreams(): readonly SubtitleStreamDescriptor[] {
@@ -991,6 +997,34 @@ const workspaceStreamItemsAtom = atom<readonly WorkspaceStreamItem[]>((get) => {
   });
 });
 
+/** Playable selector options use the edited descriptors in Streams row order. */
+const workspaceTrackStreamsAtom = atom((get) =>
+  get(workspaceStreamItemsAtom)
+    .filter(({ staged }) => staged !== 'removed')
+    .map(({ stream }) => stream)
+);
+
+const workspaceAudioStreamsAtom = atom((get) =>
+  get(workspaceTrackStreamsAtom).filter(
+    (stream): stream is AudioStreamDescriptor => stream.type === 'audio'
+  )
+);
+
+const workspaceSubtitleStreamsAtom = atom((get) =>
+  get(workspaceTrackStreamsAtom).filter(
+    (stream): stream is SubtitleStreamDescriptor => stream.type === 'subtitle'
+  )
+);
+
+const embeddedAudioIndexesAtom = atom(
+  (get) =>
+    new Set(
+      get(embeddedStreamsAtom)
+        ?.filter(({ type }) => type === 'audio')
+        .map(({ index }) => index)
+    )
+);
+
 function withStreamMetadata(
   stream: StreamDescriptor,
   organizedTitle?: string,
@@ -1232,7 +1266,7 @@ function resetWorkspace(
     defaultAudioIndex(media?.streams ?? [])
   );
   store.set(audioProxyProgressAtom, undefined);
-  store.set(overlaySubtitleKeyAtom, undefined);
+  store.set(requestedOverlaySubtitleKeyAtom, undefined);
   store.set(stagedSubtitleReadsAtom, new Map());
   store.set(resetSubtitleEditingAtom);
 }
@@ -2036,7 +2070,7 @@ function setPrimarySubtitle(key?: number | string): void {
   }
   store.set(selectedStagedSubtitleJobAtom, undefined);
   store.set(primarySubtitleIndexAtom, key);
-  if (key !== undefined) store.set(overlaySubtitleKeyAtom, key);
+  if (key !== undefined) store.set(requestedOverlaySubtitleKeyAtom, key);
   if (key !== undefined && store.get(layoutPresetAtom) === 'streams') {
     setLayoutPreset('all');
   }
@@ -2873,7 +2907,7 @@ export function selectSubtitle(index: number | undefined): void {
   const staged = store
     .get(stagedAdditionsAtom)
     .find(({ stream }) => stream.index === index && stream.type === 'subtitle');
-  store.set(overlaySubtitleKeyAtom, staged?.jobId ?? index);
+  store.set(requestedOverlaySubtitleKeyAtom, staged?.jobId ?? index);
   if (staged) ensureStagedSubtitleRead(staged.jobId, true);
 }
 

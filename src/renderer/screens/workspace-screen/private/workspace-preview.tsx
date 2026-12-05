@@ -293,8 +293,17 @@ const WorkspacePreviewView: FC<WorkspacePreviewProps> = ({ media }) => {
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    video.muted = playback.muted || !playsInElement;
-  }, [playback.muted, playsInElement, videoUrl]);
+    video.muted =
+      playback.muted ||
+      !playsInElement ||
+      (selectedAudio === undefined && embeddedAudioStreams.length > 0);
+  }, [
+    playback.muted,
+    playsInElement,
+    selectedAudio,
+    embeddedAudioStreams,
+    videoUrl,
+  ]);
 
   // The selected audio stream is the one the element PLAYS, not just the
   // waveform's source: enable its entry of `audioTracks` and disable the
