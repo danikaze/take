@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 
 import { mediaFileKey } from '@main/media-cache';
 import { isFfmpegReady } from '@shared/api';
-import type { AppApi, FfmpegStatus } from '@shared/api';
+import type { AppApi, AppBridge, FfmpegStatus } from '@shared/api';
 
 import { acceptQuitOnTeardown } from './dialogs';
 import { assetPath, dropAsset } from './drop';
@@ -183,6 +183,16 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
     'no ffmpeg/ffprobe install detected on this machine'
   );
 
+  const firstWaveformBatch = await window.evaluateHandle(() => {
+    const { appApi } = globalThis as unknown as { appApi: AppBridge };
+    const firstBatch = { firstBucket: -1, bytes: 0 };
+    const stop = appApi.events.on('media.waveformBatch', (batch) => {
+      firstBatch.firstBucket = batch.firstBucket;
+      firstBatch.bytes = batch.peaks.byteLength;
+      stop();
+    });
+    return firstBatch;
+  });
   await dropAsset(dropZone(window), 'sample-multitrack.mkv');
   const panel = streamsPanel(window);
   await expect(panel).toBeVisible();
@@ -457,6 +467,10 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   // (`media.readWaveform`): the loading note is gone and the strip draws
   // bars from real peaks — the track is a 440 Hz beep 1 s on / 0.5 s off,
   // so the path holds both tall bars and minimum-height (silent) ones.
+  const batch = await firstWaveformBatch.jsonValue();
+  expect(batch.firstBucket).toBe(0);
+  expect(batch.bytes).toBeGreaterThan(0);
+  await firstWaveformBatch.dispose();
   await expect(timeline.getByText('reading waveform…')).toHaveCount(0);
   await expect(timeline.getByText('no waveform')).toHaveCount(0);
   const bars = await timeline.locator('svg path.fill-wave').getAttribute('d');

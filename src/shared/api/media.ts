@@ -109,6 +109,21 @@ export type MediaSubtitlesResult =
       error: MediaQueryError;
     };
 
+/** Result of reading embedded text subtitle tracks together. */
+export type MediaSubtitleTracksResult =
+  | {
+      /** Discriminant. */
+      ok: true;
+      /** Cues by container stream index. */
+      cuesByStream: ReadonlyMap<number, readonly SubtitleCue[]>;
+    }
+  | {
+      /** Discriminant. */
+      ok: false;
+      /** Why the batch could not be read. */
+      error: MediaQueryError;
+    };
+
 /** Result of `media.readWaveform` (see {@link MediaApiNamespace}). */
 export type MediaWaveformResult =
   | {
@@ -135,6 +150,8 @@ export type MediaAudioProxyResult =
        * open; closing or replacing it deletes the proxy.
        */
       url: string;
+      /** Optional waveform decoded alongside a new proxy. */
+      waveform?: Waveform;
     }
   | {
       /** Discriminant. */
@@ -158,6 +175,26 @@ export type AudioProxyProgress = {
   streamIndex: number;
   /** Media time converted so far. */
   outTime: Milliseconds;
+};
+
+/** Identifies the waveform to collect during a new proxy conversion. */
+export type ProxyWaveformRequest = {
+  /** Request ID used to correlate incremental peaks. */
+  requestId: number;
+  /** Waveform channel mode. */
+  channels: WaveformChannels;
+};
+
+/** A contiguous batch of decoded waveform buckets. */
+export type WaveformBatch = {
+  /** Identifies one waveform read. */
+  requestId: number;
+  /** Time buckets per second of audio. */
+  peaksPerSecond: number;
+  /** Zero-based position of the first bucket in the track. */
+  firstBucket: number;
+  /** Peak bytes interleaved by channel within each bucket. */
+  peaks: Uint8Array;
 };
 
 /** A remembered media file and the result of checking its path on disk. */
@@ -213,13 +250,19 @@ export type MediaApiNamespace = {
     path: string,
     streamIndex: number
   ): Promise<MediaSubtitlesResult>;
+  /** Reads the requested embedded text subtitle tracks in a single pass. */
+  readSubtitleTracks(
+    path: string,
+    streamIndexes: readonly number[]
+  ): Promise<MediaSubtitleTracksResult>;
   /** Reads cues from the external subtitle file of an active add-stream job. */
   readStagedSubtitles(jobId: string): Promise<MediaSubtitlesResult>;
   /**
    * Reads one audio stream of the OPEN file as waveform peaks: ffmpeg
    * decodes it to low-rate PCM (`-ac <channels> -ar 8000 -f s16le`), main
-   * folds the samples into max-abs peaks per 10 ms as they arrive, and ONE
-   * message carries the result — 720 KB per channel for two hours. The
+   * folds samples into max-abs peaks per 10 ms. Pass a request ID to
+   * receive progressive batches while decoding. The final result carries
+   * the complete waveform, including cache hits. The
    * renderer picks `channels` from the `waveformChannels` setting and the
    * track's channel count. Same lifetime rules as the other queries; a
    * non-absolute path, a non-integer index or a channel count other than
@@ -230,7 +273,8 @@ export type MediaApiNamespace = {
     path: string,
     streamIndex: number,
     channels: WaveformChannels,
-    cacheOnly?: boolean
+    cacheOnly?: boolean,
+    requestId?: number
   ): Promise<MediaWaveformResult>;
 
   /** Reads one stream's size. Pass false to reuse existing work only. */
@@ -243,7 +287,8 @@ export type MediaApiNamespace = {
   readStagedWaveform(
     jobId: string,
     channels: WaveformChannels,
-    cacheOnly?: boolean
+    cacheOnly?: boolean,
+    requestId?: number
   ): Promise<MediaWaveformResult>;
   /**
    * Converts one audio stream of the OPEN file into an AUDIO PROXY the
@@ -263,12 +308,14 @@ export type MediaApiNamespace = {
   prepareAudioProxy(
     path: string,
     streamIndex: number,
-    cacheOnly?: boolean
+    cacheOnly?: boolean,
+    waveform?: ProxyWaveformRequest
   ): Promise<MediaAudioProxyResult>;
   /** Prepares a proxy for an active add-stream job, with the same cache-only behavior. */
   prepareStagedAudioProxy(
     jobId: string,
-    cacheOnly?: boolean
+    cacheOnly?: boolean,
+    waveform?: ProxyWaveformRequest
   ): Promise<MediaAudioProxyResult>;
 };
 
@@ -285,6 +332,7 @@ export const MEDIA_METHOD_NAMES = [
   'showFolder',
   'probe',
   'readSubtitles',
+  'readSubtitleTracks',
   'readStagedSubtitles',
   'readStreamSize',
   'readWaveform',
@@ -300,6 +348,7 @@ export type MediaApiEvents = {
    * twice a second while ffmpeg runs.
    */
   'media.audioProxyProgress': AudioProxyProgress;
+  'media.waveformBatch': WaveformBatch;
   /** Current byte totals while the open file's size scan is in progress. */
   'media.streamSizeProgress': {
     path: string;
@@ -313,6 +362,7 @@ export type MediaApiEvents = {
  */
 export const MEDIA_EVENT_NAMES = [
   'media.audioProxyProgress',
+  'media.waveformBatch',
   'media.streamSizeProgress',
 ] as const satisfies readonly (keyof MediaApiEvents)[];
 

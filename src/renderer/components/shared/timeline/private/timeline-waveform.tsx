@@ -14,6 +14,8 @@ export type TimelineWaveformState =
   | {
       /** Discriminant: the track is being decoded. */
       status: 'loading';
+      /** Peaks decoded so far. */
+      waveform?: Waveform;
     }
   | {
       /** Discriminant. */

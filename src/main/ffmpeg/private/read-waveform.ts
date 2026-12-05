@@ -34,8 +34,8 @@ export type ReadWaveformOptions = {
   signal?: AbortSignal;
   /**
    * Called with every batch of COMPLETED bucket peaks as they are folded,
-   * with the index of the first bucket in the batch — the seam for
-   * progressive delivery later; unused today (one message at the end).
+   * with the index of the first bucket in the batch. The final result
+   * also includes any partial bucket left at the end of the track.
    */
   onPeaks?: (peaks: Uint8Array, firstBucket: number) => void;
 };
@@ -171,7 +171,7 @@ export function createPeakFolder(
  * @param binaries - The resolved ffmpeg path.
  * @param path - Absolute path of the media file.
  * @param streamIndex - The audio stream's container index.
- * @param options - Channel count, cancellation, the progressive seam.
+ * @param options - Channel count, cancellation, and peak batch callback.
  * @returns The waveform, or the classified failure.
  * @example
  * ```ts

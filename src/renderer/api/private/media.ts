@@ -29,10 +29,10 @@ export const readMediaStreamSize: AppApi['media']['readStreamSize'] = (
   streamIndex,
   startScan
 ) => bridge().media.readStreamSize(path, streamIndex, startScan);
-export const readMediaSubtitles: AppApi['media']['readSubtitles'] = (
+export const readMediaSubtitleTracks: AppApi['media']['readSubtitleTracks'] = (
   path,
-  streamIndex
-) => bridge().media.readSubtitles(path, streamIndex);
+  streamIndexes
+) => bridge().media.readSubtitleTracks(path, streamIndexes);
 
 export const readStagedSubtitles: AppApi['media']['readStagedSubtitles'] = (
   jobId
@@ -41,20 +41,30 @@ export const readMediaWaveform: AppApi['media']['readWaveform'] = (
   path,
   streamIndex,
   channels,
-  cacheOnly
-) => bridge().media.readWaveform(path, streamIndex, channels, cacheOnly);
+  cacheOnly,
+  requestId
+) =>
+  bridge().media.readWaveform(
+    path,
+    streamIndex,
+    channels,
+    cacheOnly,
+    requestId
+  );
 
 export const readStagedWaveform: AppApi['media']['readStagedWaveform'] = (
   jobId,
   channels,
-  cacheOnly
-) => bridge().media.readStagedWaveform(jobId, channels, cacheOnly);
+  cacheOnly,
+  requestId
+) => bridge().media.readStagedWaveform(jobId, channels, cacheOnly, requestId);
 export const prepareMediaAudioProxy: AppApi['media']['prepareAudioProxy'] = (
   path,
   streamIndex,
-  cacheOnly
-) => bridge().media.prepareAudioProxy(path, streamIndex, cacheOnly);
+  cacheOnly,
+  waveform
+) => bridge().media.prepareAudioProxy(path, streamIndex, cacheOnly, waveform);
 
 export const prepareStagedAudioProxy: AppApi['media']['prepareStagedAudioProxy'] =
-  (jobId, cacheOnly) =>
-    bridge().media.prepareStagedAudioProxy(jobId, cacheOnly);
+  (jobId, cacheOnly, waveform) =>
+    bridge().media.prepareStagedAudioProxy(jobId, cacheOnly, waveform);

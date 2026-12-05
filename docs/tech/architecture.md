@@ -86,7 +86,8 @@ method has `take:<namespace>.<method>` (`apiChannel`). See [the IPC decision](ad
    as the methods.
 2. **`src/main/…`** — emit through `emitApiEvent(name, payload)`
    (`src/main/api/events.ts`: `webContents.send` to every window). Payloads are
-   FULL snapshots, never deltas.
+   full snapshots for state updates. Waveform reads also send request-scoped
+   batches with explicit bucket offsets.
 3. **`src/renderer/api`** needs no per-event wrapper: the generic
    `onApiEvent(name, listener)` (`private/events.ts`) is typed by the composed
    `AppApiEvents`, so the new name is accepted the moment step 1 lands.

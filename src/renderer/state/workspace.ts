@@ -14,7 +14,7 @@ import {
   prepareStagedAudioProxy,
   probeMediaFile,
   readMediaStreamSize,
-  readMediaSubtitles,
+  readMediaSubtitleTracks,
   readMediaWaveform,
   readStagedWaveform,
   readStagedSubtitles,
@@ -42,6 +42,7 @@ import type {
   MediaProbeResult,
   MediaQueryError,
   MediaSubtitlesResult,
+  ProxyWaveformRequest,
 } from '@shared/api';
 import {
   ACTIVE_JOB_STATUSES,
@@ -179,7 +180,9 @@ export type WaveformState =
   | {
       /** Discriminant. */
       status: 'loading';
+      requestId: number;
       channels: WaveformChannels;
+      waveform?: Waveform;
     }
   | {
       /** Discriminant. */
@@ -260,8 +263,8 @@ export type LoadedMedia = {
   /**
    * Per audio stream index, its waveform (see {@link WaveformState}) — the
    * cache behind the timeline: only the SELECTED track is ever read
-   * ({@link ensureWaveform}), after the subtitle reads, and a track read
-   * once stays until the file is replaced or closed, when this whole object
+   * ({@link ensureWaveform}) and a track read once stays until the file is
+   * replaced or closed, when this whole object
    * goes with it. The demo's entries are synthesized fixtures.
    */
   waveforms: ReadonlyMap<AudioTrackKey, WaveformState>;
@@ -1388,8 +1391,8 @@ async function loadOpenedMedia(file: FileDescriptor): Promise<void> {
   if (generation !== loadGeneration) return;
   applyProbe(probed);
   if (!probed.ok) return;
+  // Make cues available first, then prepare playable audio before the waveform.
   enqueueMediaRead(() => readSubtitleStreams(path, generation));
-  // The proxy before the waveform: a silent preview is the louder gap.
   ensureAudioProxy();
   ensureWaveform();
 }
@@ -1403,17 +1406,10 @@ export async function restoreWorkspaceOnStartup(): Promise<void> {
   });
 }
 
-/**
- * The queue every read of the loaded file goes through, one at a time:
- * the subtitle reads, then the selected track's audio proxy (when it needs
- * one) and its waveform, then those of any track selected later. Each read
- * makes ffmpeg walk the whole container, and serial passes let the OS page
- * cache serve the second one on; parallel passes over one big file would
- * thrash the disk. A task's own failure is logged and never blocks the next.
- */
+/** Serializes embedded subtitle scans, waveform decodes and audio proxy work. */
 let mediaReads: Promise<void> = Promise.resolve();
 
-function runMediaRead(task: () => Promise<void>): Promise<void> {
+async function runMediaRead(task: () => Promise<void>): Promise<void> {
   return task().catch((error: unknown) => {
     log.error('A media read failed unexpectedly:', error);
   });
@@ -1434,6 +1430,8 @@ function wantedWaveformChannels(
   return mono ? 1 : 2;
 }
 
+let waveformRequestId = 0;
+
 /** Records one track's waveform state on the loaded media. */
 function setWaveformState(key: AudioTrackKey, state: WaveformState): void {
   const media = store.get(loadedMediaAtom);
@@ -1441,6 +1439,46 @@ function setWaveformState(key: AudioTrackKey, state: WaveformState): void {
   const waveforms = new Map(media.waveforms);
   waveforms.set(key, state);
   store.set(loadedMediaAtom, { ...media, waveforms });
+}
+
+/** Tracks progressive peaks for either a standalone read or a proxy conversion. */
+function subscribeWaveformBatches(
+  key: AudioTrackKey,
+  generation: number,
+  { requestId, channels }: ProxyWaveformRequest,
+  onUpdate?: () => void
+): () => void {
+  let peaks = new Uint8Array(0);
+  let length = 0;
+  return onApiEvent('media.waveformBatch', (batch) => {
+    if (batch.requestId !== requestId || generation !== loadGeneration) return;
+    const pending = store.get(loadedMediaAtom)?.waveforms.get(key);
+    if (pending?.status !== 'loading' || pending.requestId !== requestId)
+      return;
+    if (batch.firstBucket === 0 && length > 0) {
+      // A new encoder attempt must not overwrite the data in earlier views.
+      peaks = new Uint8Array(0);
+      length = 0;
+    }
+    if (batch.firstBucket * channels !== length) return;
+    const end = length + batch.peaks.length;
+    if (end > peaks.length) {
+      const grown = new Uint8Array(Math.max(end, peaks.length * 2));
+      grown.set(peaks);
+      peaks = grown;
+    }
+    peaks.set(batch.peaks, length);
+    length = end;
+    onUpdate?.();
+    setWaveformState(key, {
+      ...pending,
+      waveform: {
+        channels,
+        peaksPerSecond: batch.peaksPerSecond,
+        peaks: peaks.subarray(0, length),
+      },
+    });
+  });
 }
 
 /**
@@ -1480,28 +1518,61 @@ export function ensureWaveform(): void {
   ) {
     return;
   }
-  const pending: WaveformState = { status: 'loading', channels };
-  setWaveformState(key, pending);
-  const isCurrent = (): boolean =>
-    generation === loadGeneration &&
-    store.get(loadedMediaAtom)?.waveforms.get(key) === pending;
-  const read = (cacheOnly: boolean) =>
+  const requestId = ++waveformRequestId;
+  setWaveformState(key, { status: 'loading', requestId, channels });
+  const isCurrent = (): boolean => {
+    const pending = store.get(loadedMediaAtom)?.waveforms.get(key);
+    return (
+      generation === loadGeneration &&
+      pending?.status === 'loading' &&
+      pending.requestId === requestId
+    );
+  };
+  const read = (cacheOnly: boolean, requestId?: number) =>
     staged
-      ? readStagedWaveform(staged.jobId, channels, cacheOnly)
-      : readMediaWaveform(media.file.path, index, channels, cacheOnly);
+      ? readStagedWaveform(staged.jobId, channels, cacheOnly, requestId)
+      : readMediaWaveform(
+          media.file.path,
+          index,
+          channels,
+          cacheOnly,
+          requestId
+        );
   const checkCache = runMediaRead(async () => {
     const result = await read(true);
     if (isCurrent() && result.ok) {
       setWaveformState(key, { status: 'ready', waveform: result.waveform });
     }
   });
+
+  let firstUpdateAt: number | undefined;
+  const queuedAt = performance.now();
+
   enqueueMediaRead(async () => {
     await checkCache;
     if (!isCurrent()) return;
-    const result = await read(false);
+    const startedAt = performance.now();
+    const stopBatches = subscribeWaveformBatches(
+      key,
+      generation,
+      { requestId, channels },
+      () => {
+        firstUpdateAt ??= performance.now();
+      }
+    );
+    const result = await read(false, requestId).finally(stopBatches);
     if (!isCurrent()) return;
     if (result.ok) {
+      const finishedAt = performance.now();
+      const queuedMs = Math.round(startedAt - queuedAt);
+      const firstUpdateMs = Math.round(
+        (firstUpdateAt ?? finishedAt) - startedAt
+      );
+      const totalMs = Math.round(finishedAt - startedAt);
       setWaveformState(key, { status: 'ready', waveform: result.waveform });
+      log.debug(
+        `Read the ${channels}-channel waveform for audio track #${index} in ${totalMs} ms (waited ${queuedMs} ms to start, first update after ${firstUpdateMs} ms)`
+      );
     } else if (result.error.kind !== 'cancelled') {
       setWaveformState(key, { status: 'failed', error: result.error });
     }
@@ -1569,10 +1640,10 @@ export function ensureAudioProxy(): void {
   const generation = loadGeneration;
   const path = staged?.path ?? media.file.path;
   const inputIndex = staged ? 0 : index;
-  const prepare = (cacheOnly: boolean) =>
+  const prepare = (cacheOnly: boolean, waveform?: ProxyWaveformRequest) =>
     staged
-      ? prepareStagedAudioProxy(staged.jobId, cacheOnly)
-      : prepareMediaAudioProxy(path, index, cacheOnly);
+      ? prepareStagedAudioProxy(staged.jobId, cacheOnly, waveform)
+      : prepareMediaAudioProxy(path, index, cacheOnly, waveform);
   const isSelected = (): boolean =>
     store.get(selectedAudioKeyAtom) === key &&
     readSetting('convertPreviewAudio');
@@ -1597,8 +1668,15 @@ export function ensureAudioProxy(): void {
         outTime: progress.outTime,
       });
     });
+    const pending = store.get(loadedMediaAtom)?.waveforms.get(key);
+    const waveform =
+      pending?.status === 'loading'
+        ? { requestId: pending.requestId, channels: pending.channels }
+        : undefined;
+    const stopBatches =
+      waveform && subscribeWaveformBatches(key, generation, waveform);
     try {
-      const result = await prepare(false);
+      const result = await prepare(false, waveform);
       if (generation !== loadGeneration) return;
       if (!result.ok) {
         setAudioProxyState(
@@ -1610,7 +1688,17 @@ export function ensureAudioProxy(): void {
         return;
       }
       setAudioProxyState(key, { status: 'ready', url: result.url });
+      const latest = store.get(loadedMediaAtom)?.waveforms.get(key);
+      if (
+        result.waveform &&
+        waveform &&
+        latest?.status === 'loading' &&
+        latest.requestId === waveform.requestId
+      ) {
+        setWaveformState(key, { status: 'ready', waveform: result.waveform });
+      }
     } finally {
+      stopBatches?.();
       stopProgress();
       if (generation === loadGeneration) {
         store.set(audioProxyProgressAtom, undefined);
@@ -1675,19 +1763,7 @@ function applyProbe(result: MediaProbeResult): void {
   store.set(selectedEmbeddedAudioIndexAtom, defaultAudioIndex(streams));
 }
 
-/**
- * Reads every text subtitle stream's cues (`media.readSubtitles`, roadmap
- * 5.6) ONE AFTER ANOTHER — each read makes ffmpeg walk the whole container,
- * and serial passes let the OS page cache serve the second one on; five
- * parallel passes would thrash the disk — filling `cuesByStream`, the
- * stream's `cueCount` and its {@link SubtitleReadState} as each answers.
- * After each read, the selected streams get first choice in selection
- * order. Remaining streams are read by index. Superseded loads stop before
- * scheduling another read.
- *
- * @param path - The loaded file's path.
- * @param generation - The load's {@link loadGeneration}, to notice supersession.
- */
+/** Reads embedded text tracks together and publishes cues for the current load. */
 async function readSubtitleStreams(
   path: string,
   generation: number
@@ -1695,58 +1771,37 @@ async function readSubtitleStreams(
   if (generation !== loadGeneration) return;
   const reads = store.get(loadedMediaAtom)?.subtitleReads;
   if (!reads) return;
-  const pending = new Set(
-    [...reads]
-      .filter(([, read]) => read.status === 'loading')
-      .map(([index]) => index)
-      .sort((a, b) => a - b)
-  );
-  while (pending.size > 0) {
-    const fallback = pending.values().next().value;
-    if (fallback === undefined) return;
-    const selected = timelineSubtitleKeys(store.get(selectedStreamsAtom)).find(
-      (key): key is number => typeof key === 'number' && pending.has(key)
-    );
-    const index = selected ?? fallback;
-    // Keep an unselected fallback in the queue when a selected track jumps ahead.
-    pending.delete(index);
-    const result = await readMediaSubtitles(path, index);
-    if (generation !== loadGeneration) return;
-    applySubtitleRead(index, result);
-  }
-}
-
-/**
- * Records one stream's cue read: its cues, the row's cue count and the
- * `ready` state — or the failure for the Subtitles panel. `cancelled`
- * leaves no trace (the file is already gone from the workspace).
- *
- * @param streamIndex - The stream's container index.
- * @param result - The answer of `media.readSubtitles` for the LOADED file.
- */
-function applySubtitleRead(
-  streamIndex: number,
-  result: MediaSubtitlesResult
-): void {
+  const indexes = [...reads]
+    .filter(([, read]) => read.status === 'loading')
+    .map(([index]) => index);
+  if (indexes.length === 0) return;
+  const result = await readMediaSubtitleTracks(path, indexes);
+  if (generation !== loadGeneration) return;
   const media = store.get(loadedMediaAtom);
   if (!media) return;
   const subtitleReads = new Map(media.subtitleReads);
   if (!result.ok) {
     if (result.error.kind === 'cancelled') return;
-    subtitleReads.set(streamIndex, { status: 'failed', error: result.error });
+    for (const index of indexes) {
+      subtitleReads.set(index, { status: 'failed', error: result.error });
+    }
     store.set(loadedMediaAtom, { ...media, subtitleReads });
     return;
   }
-  subtitleReads.set(streamIndex, { status: 'ready' });
+
   const cuesByStream = new Map(media.cuesByStream);
-  cuesByStream.set(streamIndex, result.cues);
+  for (const [index, cues] of result.cuesByStream) {
+    subtitleReads.set(index, { status: 'ready' });
+    cuesByStream.set(index, cues);
+  }
   store.set(loadedMediaAtom, {
     ...media,
-    streams: media.streams.map((stream) =>
-      stream.index === streamIndex && stream.type === 'subtitle'
-        ? { ...stream, cueCount: result.cues.length }
-        : stream
-    ),
+    streams: media.streams.map((stream) => {
+      const cues = result.cuesByStream.get(stream.index);
+      return stream.type === 'subtitle' && cues
+        ? { ...stream, cueCount: cues.length }
+        : stream;
+    }),
     cuesByStream,
     subtitleReads,
   });
@@ -2894,8 +2949,8 @@ export function selectAudio(index: number): void {
   if (!staged) {
     store.set(selectedEmbeddedAudioIndexAtom, index);
   }
-  ensureWaveform();
   ensureAudioProxy();
+  ensureWaveform();
 }
 
 /**

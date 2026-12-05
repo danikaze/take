@@ -7,11 +7,12 @@ import {
   FfmpegError,
   transcodeAudioProxy,
 } from '@main/ffmpeg';
-import type { QueryError } from '@main/ffmpeg';
+import type { QueryError, TranscodeAudioProxyOptions } from '@main/ffmpeg';
 import { log } from '@main/logs';
 import { mediaFileKey } from '@main/media-cache';
 import type { createMediaCache } from '@main/media-cache';
 import type { AudioProxyProgress } from '@shared/api';
+import type { Waveform } from '@shared/media';
 import type { Bytes, Milliseconds } from '@shared/types';
 
 /** A converted audio proxy, ready to be served. */
@@ -35,6 +36,8 @@ export type PrepareAudioProxyResult =
       ok: true;
       /** The proxy, converted now or earlier. */
       value: AudioProxy;
+      /** Peaks collected during this conversion. */
+      waveform?: Waveform;
     }
   | {
       /** Discriminant. */
@@ -54,12 +57,14 @@ export type AudioProxies = {
    * @param ffmpeg - The resolved ffmpeg path, or undefined for cache-only reads.
    * @param path - Absolute path of the media file.
    * @param streamIndex - The audio stream's container index.
+   * @param waveform - Collect peaks if a new conversion is needed.
    * @returns The proxy, or the classified failure.
    */
   prepare(
     ffmpeg: string | undefined,
     path: string,
-    streamIndex: number
+    streamIndex: number,
+    waveform?: TranscodeAudioProxyOptions['waveform']
   ): Promise<PrepareAudioProxyResult>;
   /**
    * The ready proxy an id names — what the media protocol serves.
@@ -196,7 +201,8 @@ export function createAudioProxies({
     conversion: AbortController,
     ffmpeg: string | undefined,
     path: string,
-    streamIndex: number
+    streamIndex: number,
+    waveform?: TranscodeAudioProxyOptions['waveform']
   ): Promise<PrepareAudioProxyResult> => {
     const id = newId();
     const startedAt = now();
@@ -250,6 +256,7 @@ export function createAudioProxies({
       join(folder, id),
       {
         signal: conversion.signal,
+        waveform,
         onProgress: (outTime) => onProgress?.({ path, streamIndex, outTime }),
       }
     );
@@ -288,7 +295,7 @@ export function createAudioProxies({
     log.info(
       `Converted audio stream #${streamIndex} of ${path} into a preview proxy in ${proxy.elapsed} ms: ${proxy.path} (${proxy.mimeType}, ${proxy.size} bytes)`
     );
-    return { ok: true, value: proxy };
+    return { ok: true, value: proxy, waveform: result.value.waveform };
   };
 
   const cancel = (): void => {
@@ -297,7 +304,7 @@ export function createAudioProxies({
   };
 
   return {
-    prepare(ffmpeg, path, streamIndex) {
+    prepare(ffmpeg, path, streamIndex, waveform) {
       const key = keyOf(path, streamIndex);
       const cached = ready.get(key);
       if (cached) return Promise.resolve({ ok: true, value: cached });
@@ -309,7 +316,8 @@ export function createAudioProxies({
         controller,
         ffmpeg,
         path,
-        streamIndex
+        streamIndex,
+        waveform
       ).finally(() => {
         if (converting.get(key)?.controller !== controller) return;
         converting.delete(key);

@@ -2,7 +2,6 @@
 
 - Add a dedicated subtitle synchronization action. The subtitle editor already supports global offsets and individual cue timing edits.
 - Add native output selection for extract or export, explicit replacement consent, and a change-output action for structural runs. Add conflict checks at Run now, Run all, and Retry so the renderer can offer overwrite, another path, or cancel before admission. Today the runner rejects unconsented existing targets and output paths that match an input before spawning FFmpeg, and the queue reserves distinct extraction paths for active jobs.
-- Deliver waveform peaks progressively to the Timeline. The decoder can already emit batches internally. The media API currently returns the completed waveform.
 - Across-source parallelism, legacy SRT encoding detection, and About's Copy info and Check for updates are deferred.
 - An older plan mentioned an immediate-run preference and a grouping hint. Current runs stage pending by default.
 
@@ -69,13 +68,13 @@
   subtitles (tooltip: "Bitmap subtitles can't be extracted yet"), the
   `extractStream` action refuses them too, and the follow-up re-enables
   the button with the right extension.
-- **Audio proxy follow-ups (none decided).** Measured: ~15–25 s and ~110 MB for a two-hour 5.1 film
+- **Audio proxy follow-ups.** Measured: ~15–25 s and ~110 MB for a two-hour 5.1 film
   with libopus, about twice that on the AAC fallback; most of it is reading the file.
-  Candidates if it proves slow in use: (a) read the WAVEFORM of a proxied track from its
-  proxy (a ~100 MB file instead of the multi-GB container); (b) ONE ffmpeg pass writing
-  both the proxy and the waveform PCM (two outputs, one demux); (c) cancel a conversion
+  A new proxy and waveform already share one FFmpeg pass. Remaining candidates:
+  (a) read a missing waveform from a cached proxy (a ~100 MB file instead of the
+  multi-GB container); (b) cancel a conversion
   in flight when another track is selected (today it finishes into the cache, the
-  waveform's rule — a per-query cancel would need its own `media` method); (d) start
+  waveform's rule — a per-query cancel would need its own `media` method); (c) start
   playback before the conversion ends (a growing file, or on-demand segments from the
   playhead). Completed proxies are already cached and reused when reopening unchanged media.
 - Broader runtime validation of IPC payloads remains open. Manual guards already validate settings keys and values, job specs and cue snapshots, media paths and query arguments, and FFmpeg source and binary path selections. A shared schema validator such as Zod remains a possible approach.

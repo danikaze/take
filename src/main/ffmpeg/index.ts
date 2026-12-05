@@ -50,6 +50,7 @@ export type { QueryError, QueryErrorKind } from './private/query-error';
 export {
   READ_SUBTITLES_TIMEOUT,
   readSubtitleStream,
+  readSubtitleTracks,
 } from './private/read-subtitle-stream';
 export {
   createPeakFolder,
