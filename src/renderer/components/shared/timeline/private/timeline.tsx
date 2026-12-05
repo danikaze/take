@@ -67,6 +67,8 @@ export type TimelineProps = {
    * omitted = a flat strip.
    */
   waveform?: TimelineWaveformState;
+  /** Scale completed waveforms to their 99th-percentile peak. */
+  normalizeWaveform?: boolean;
   /** Called with the stream index of the chosen waveform source. */
   onSelectAudio?: (index: number) => void;
   registerCueNavigation?: RegisterCueNavigation;
@@ -157,6 +159,7 @@ export const Timeline: FC<TimelineProps> = ({
   audioStreams = [],
   selectedAudioIndex,
   waveform,
+  normalizeWaveform = true,
   onSelectAudio,
   registerCueNavigation,
   registerControls,
@@ -371,6 +374,7 @@ export const Timeline: FC<TimelineProps> = ({
         selectedIndex={selectedIndex}
         secondarySelectedIndex={secondarySelectedIndex}
         waveform={waveform}
+        normalizeWaveform={normalizeWaveform}
         layout={layout}
         onPan={pan}
         onZoomBy={onZoomBy}

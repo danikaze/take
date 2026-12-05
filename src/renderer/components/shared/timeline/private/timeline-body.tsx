@@ -95,6 +95,8 @@ export type TimelineBodyProps = {
    * = no audio track (a flat lane).
    */
   waveform?: TimelineWaveformState;
+  /** Scale completed waveforms to their 99th-percentile peak. */
+  normalizeWaveform: boolean;
   /** How the strip divides its height (see {@link TimelineLayout}). */
   layout: TimelineLayout;
   /** Called with the new window center while wheel/trackpad-panning. */
@@ -284,6 +286,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   selectedIndex,
   secondarySelectedIndex,
   waveform,
+  normalizeWaveform,
   layout,
   onPan,
   onZoomBy,
@@ -599,6 +602,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
             windowStart={windowStart}
             windowDuration={windowDuration}
             waveform={waveform.waveform}
+            normalize={normalizeWaveform && waveform.status === 'ready'}
           />
         ) : (
           <span className="absolute inset-x-0 top-1/2 border-t border-line-soft" />

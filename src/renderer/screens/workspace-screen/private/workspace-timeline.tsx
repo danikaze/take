@@ -33,6 +33,7 @@ export const WorkspaceTimeline: FC = memo(function WorkspaceTimeline() {
     usePlayback();
   const [timelineLayout] = useSetting('timelineLayout');
   const [waveformChannels] = useSetting('waveformChannels');
+  const [normalizeWaveform] = useSetting('normalizeWaveform');
 
   // The "Waveform" setting decides how many channels the selected track is
   // read with: a change re-reads it (a cached read with the other channel
@@ -63,6 +64,7 @@ export const WorkspaceTimeline: FC = memo(function WorkspaceTimeline() {
       audioStreams={audioStreams}
       selectedAudioIndex={selectedAudioIndex}
       waveform={timeline.waveform}
+      normalizeWaveform={normalizeWaveform}
       onSelectAudio={selectAudio}
       onSelectCue={timeline.selectCue}
       onClearCueSelection={timeline.clearCueSelection}

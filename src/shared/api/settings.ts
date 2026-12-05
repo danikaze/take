@@ -195,6 +195,8 @@ export type AppSettings = {
   timelineLayout: TimelineLayout;
   /** How the timeline's waveform is read (see {@link WaveformChannelMode}). */
   waveformChannels: WaveformChannelMode;
+  /** Scale the Timeline waveform to the selected track's 99th-percentile peak. */
+  normalizeWaveform: boolean;
   /** Preferred language codes in priority order for the Streams organizer. */
   preferredLanguageOrder: string[];
   /** Languages recently picked for stream metadata, most recent first. */
@@ -260,6 +262,7 @@ export const SETTING_DEFAULTS: AppSettings = {
   warnOverlappingCues: 'same-language',
   timelineLayout: 'overlay',
   waveformChannels: 'stereo',
+  normalizeWaveform: true,
   preferredLanguageOrder: [],
   recentStreamLanguages: [],
   streamSizeMode: 'on-click',
@@ -441,6 +444,7 @@ const SETTING_VALIDATORS: {
   warnOverlappingCues: isOneOf(OVERLAP_WARNINGS),
   timelineLayout: isOneOf(TIMELINE_LAYOUTS),
   waveformChannels: isOneOf(WAVEFORM_CHANNEL_MODES),
+  normalizeWaveform: isBoolean,
   preferredLanguageOrder: (value): value is string[] =>
     Array.isArray(value) &&
     Array.from(value).every(

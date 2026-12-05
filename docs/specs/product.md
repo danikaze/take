@@ -76,6 +76,8 @@ CommandOrControl means Command on macOS and Ctrl elsewhere. See the [shortcut de
 
 ### Preview and waveform
 
+- Settings → Subtitles → Normalize waveform is enabled by default. After the selected track's waveform finishes loading, scale its 99th-percentile peak to full display amplitude and cap higher peaks at that height. Use one scale for both channels and every zoom level. If the percentile is zero, keep the original scale. Audio levels in playback and exports are unaffected.
+
 - Use a black video canvas in both themes. Shorten closed track labels as space runs out. The Preview and Timeline share audio selection, and Timeline uses a label for a single audio track. Playback duration controls the seek bar, Timeline extent, and end-of-media behavior. Descriptive duration can come from the container. Paused seeks and frame steps apply exactly. Go to beginning and Go to end bracket the transport. The speaker mutes native and proxy audio while preserving slider level. A muted slider appears hollow and using it unmutes. Jumps disable at their playback boundary. Frame steps pause playback and disable at a paused boundary.
 - Staged audio appears in both selectors. Selecting its row reveals Timeline, waveform reads the external file, and removing the staged selection restores the last embedded track. Track selection survives changes in the displayed staged track number.
 - Preview track options follow Streams order and reflect staged titles, language tags, additions, and removals. Removing the active subtitle turns off its overlay while the removal is staged. If the active audio track is removed, Preview and Timeline fall back to the default remaining embedded audio track, or the first remaining embedded track when no default remains.
