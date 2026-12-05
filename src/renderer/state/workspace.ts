@@ -1389,6 +1389,7 @@ async function loadOpenedMedia(file: FileDescriptor): Promise<void> {
   if (generation !== loadGeneration) return;
   applyProbe(probed);
   if (!probed.ok) return;
+  // Make cues available first, then prepare playable audio before the waveform.
   enqueueMediaRead(() => readSubtitleStreams(path, generation));
   ensureAudioProxy();
   ensureWaveform();
@@ -1403,13 +1404,10 @@ export async function restoreWorkspaceOnStartup(): Promise<void> {
   });
 }
 
-/** Serializes subtitle scans and audio proxy preparation. */
+/** Serializes embedded subtitle scans, waveform decodes and audio proxy work. */
 let mediaReads: Promise<void> = Promise.resolve();
 
-/** Allows one waveform decode alongside subtitle or proxy work. */
-let waveformReads: Promise<void> = Promise.resolve();
-
-function runMediaRead(task: () => Promise<void>): Promise<void> {
+async function runMediaRead(task: () => Promise<void>): Promise<void> {
   return task().catch((error: unknown) => {
     log.error('A media read failed unexpectedly:', error);
   });
@@ -1444,7 +1442,7 @@ function setWaveformState(key: AudioTrackKey, state: WaveformState): void {
 /**
  * Makes sure the SELECTED audio track's waveform is read, with the channel
  * count the `waveformChannels` setting asks for. A disk cache hit bypasses
- * {@link waveformReads}. Decoding on a miss waits for its turn. Skip a
+ * {@link mediaReads}. Decoding on a miss waits for its turn. Skip a
  * matching waveform that's ready or being read, and skip demo tracks (their waveforms are
  * fixtures). Called after the probe, on every track selection, and when the
  * setting changes (`WorkspaceTimeline`). A track switch while a read runs
@@ -1512,7 +1510,7 @@ export function ensureWaveform(): void {
     };
     setWaveformState(key, pending);
   };
-  const readWaveform = async (): Promise<void> => {
+  enqueueMediaRead(async () => {
     await checkCache;
     if (!isCurrent()) return;
     const startedAt = performance.now();
@@ -1549,8 +1547,7 @@ export function ensureWaveform(): void {
     } else if (result.error.kind !== 'cancelled') {
       setWaveformState(key, { status: 'failed', error: result.error });
     }
-  };
-  waveformReads = waveformReads.then(() => runMediaRead(readWaveform));
+  });
 }
 
 /**
@@ -2906,8 +2903,8 @@ export function selectAudio(index: number): void {
   if (!staged) {
     store.set(selectedEmbeddedAudioIndexAtom, index);
   }
-  ensureWaveform();
   ensureAudioProxy();
+  ensureWaveform();
 }
 
 /**
