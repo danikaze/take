@@ -143,7 +143,7 @@ export const SettingsSubtitles: FC<SettingsSectionProps> = ({ query }) => {
           }
         >
           <Checkbox
-            aria-label="Normalize waveform"
+            ariaLabel="Normalize waveform"
             checked={normalizeWaveform}
             onChange={setNormalizeWaveform}
           />

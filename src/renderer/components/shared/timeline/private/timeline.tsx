@@ -3,7 +3,11 @@ import type { FC } from 'react';
 
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
-import { CueMoveIcon, LanguageFlag } from '@renderer/components/ui/icons';
+import {
+  CueMoveIcon,
+  LanguageFlag,
+  NormalizeWaveformIcon,
+} from '@renderer/components/ui/icons';
 import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { useAppConstants } from '@renderer/shared/app-constants';
@@ -69,6 +73,8 @@ export type TimelineProps = {
   waveform?: TimelineWaveformState;
   /** Scale completed waveforms to their 99th-percentile peak. */
   normalizeWaveform?: boolean;
+  /** Changes the waveform normalization setting. */
+  onNormalizeWaveformChange?: (enabled: boolean) => void;
   /** Called with the stream index of the chosen waveform source. */
   onSelectAudio?: (index: number) => void;
   registerCueNavigation?: RegisterCueNavigation;
@@ -160,6 +166,7 @@ export const Timeline: FC<TimelineProps> = ({
   selectedAudioIndex,
   waveform,
   normalizeWaveform = true,
+  onNormalizeWaveformChange,
   onSelectAudio,
   registerCueNavigation,
   registerControls,
@@ -292,6 +299,20 @@ export const Timeline: FC<TimelineProps> = ({
       flush
       actions={
         <>
+          {onNormalizeWaveformChange && (
+            <Tooltip content="Normalize waveform">
+              <Button
+                size="sm"
+                square
+                ariaLabel="Normalize waveform"
+                ariaPressed={normalizeWaveform}
+                variant={normalizeWaveform ? 'primary' : 'secondary'}
+                onClick={() => onNormalizeWaveformChange(!normalizeWaveform)}
+              >
+                <NormalizeWaveformIcon size={14} />
+              </Button>
+            </Tooltip>
+          )}
           <Tooltip
             content={
               panCenter === undefined

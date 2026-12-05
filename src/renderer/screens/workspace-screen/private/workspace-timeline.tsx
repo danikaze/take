@@ -33,7 +33,8 @@ export const WorkspaceTimeline: FC = memo(function WorkspaceTimeline() {
     usePlayback();
   const [timelineLayout] = useSetting('timelineLayout');
   const [waveformChannels] = useSetting('waveformChannels');
-  const [normalizeWaveform] = useSetting('normalizeWaveform');
+  const [normalizeWaveform, setNormalizeWaveform] =
+    useSetting('normalizeWaveform');
 
   useEffect(() => {
     ensureWaveform();
@@ -80,6 +81,7 @@ export const WorkspaceTimeline: FC = memo(function WorkspaceTimeline() {
       selectedAudioIndex={selectedAudioIndex}
       waveform={waveform}
       normalizeWaveform={normalizeWaveform}
+      onNormalizeWaveformChange={setNormalizeWaveform}
       onSelectAudio={selectAudio}
       onSelectCue={timeline.selectCue}
       onClearCueSelection={timeline.clearCueSelection}

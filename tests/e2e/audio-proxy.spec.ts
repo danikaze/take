@@ -17,6 +17,35 @@ import { createTempDir } from './temp-dir';
 /** The asset: track #1 is AC-3 (default, eng), track #2 AAC (jpn). */
 const ASSET = 'sample-mixed-audio.mkv';
 
+test('syncs the Timeline waveform normalization toggle with Settings', async () => {
+  const { app, window } = await launch({ defaultLayout: 'all' });
+  const nav = window.getByRole('navigation', { name: 'Screens' });
+  const toggle = window.getByRole('button', { name: 'Normalize waveform' });
+  const setting = window.getByRole('checkbox', { name: 'Normalize waveform' });
+  const wave = window.locator('svg path.fill-wave');
+
+  try {
+    await dropAsset(dropZone(window), ASSET);
+    await expect(wave).toBeVisible();
+    await expect(window.getByText('reading waveform…')).toHaveCount(0);
+    const normalized = await wave.getAttribute('d');
+    assert(normalized);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(wave).not.toHaveAttribute('d', normalized);
+
+    await nav.getByRole('button', { name: 'Settings' }).click();
+    await expect(setting).not.toBeChecked();
+    await setting.click();
+    await nav.getByRole('button', { name: 'Workspace' }).click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(wave).toHaveAttribute('d', normalized);
+  } finally {
+    await closeAppDiscardingEdits(app);
+  }
+});
+
 test('shows and plays staged audio before remuxing', async () => {
   const { app, window } = await launch({ defaultLayout: 'all' });
   const { ffmpeg } = await readFfmpegStatus(window);

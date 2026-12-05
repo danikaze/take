@@ -45,3 +45,4 @@ export { SearchIcon } from './private/search-icon';
 export { VolumeIcon } from './private/volume-icon';
 export { ChevronDownIcon } from './private/chevron-down-icon';
 export { CueMoveIcon } from './private/cue-move-icon';
+export { NormalizeWaveformIcon } from './private/normalize-waveform-icon';
