@@ -1,7 +1,7 @@
 import { clsx } from 'clsx';
 import type { FC, ReactNode } from 'react';
 
-import { InfoIcon } from '@renderer/components/ui/icons';
+import { HearingImpairedIcon, InfoIcon } from '@renderer/components/ui/icons';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import type { TooltipProps } from '@renderer/components/ui/tooltip';
 
@@ -11,6 +11,7 @@ import type { TooltipProps } from '@renderer/components/ui/tooltip';
  */
 const TOOLTIP_ICONS = {
   info: InfoIcon,
+  hearingImpaired: HearingImpairedIcon,
 };
 
 /** Kind of glyph a {@link TooltipIcon} shows. */

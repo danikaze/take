@@ -10,6 +10,7 @@ import { useSetting } from '@renderer/state/settings';
 
 import { ADVANCED_SECTION } from './settings-advanced';
 import { APPEARANCE_SECTION } from './settings-appearance';
+import { CONNECTIONS_SECTION } from './settings-connections';
 import { FFMPEG_SECTION } from './settings-ffmpeg';
 import { FILES_SECTION } from './settings-files';
 import { SettingsNav } from './settings-nav';
@@ -37,6 +38,7 @@ const SECTIONS = [
   STREAMS_SECTION,
   SHORTCUTS_SECTION,
   FFMPEG_SECTION,
+  CONNECTIONS_SECTION,
   UPDATES_SECTION,
   ADVANCED_SECTION,
 ] as const satisfies readonly SettingsSectionDef[];

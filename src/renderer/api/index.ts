@@ -81,3 +81,12 @@ export {
   downloadAppUpdate,
   restartForAppUpdate,
 } from './private/updates';
+export {
+  subtitleConnectionStatus,
+  saveSubtitleConnection,
+  searchSubtitles,
+  downloadSubtitles,
+  getSubtitleQuota,
+  testSubtitleConnection,
+  onSubtitleDownloadProgress,
+} from './private/subtitle-connections';

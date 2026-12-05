@@ -16,6 +16,10 @@ Queries are invoke calls with structured expected errors, independent of job car
 
 Use serial whole-container passes for text subtitle reads (10-minute timeout, mapped SRT stdout) and uncached waveform reads to avoid competing for disk. Parse BOM, CRLF, optional sequence numbers, position hints, and dot fractions. Skip blocks with no timing line. External subtitle reads share the cue reader. Waveform decoding uses 8kHz s16le, with chunk-safe max absolute peaks, 0–255, per 10ms and channel. Transfer the interleaved Uint8Array in one IPC message. Render 600 bars with the maximum bucket in each bar.
 
+## Subtitle downloads
+
+The main-process subtitle connections API uses OpenSubtitles REST. It stores the account in main-owned settings with Electron credential encryption when available and Base64 fallback. A batch retries temporary failures up to three times per file, reusing a successfully issued download URL, and stops requesting new URLs when the allowance is exhausted. Downloaded SRT files use unique paths under a per-launch cache directory so the existing external stream jobs can stage and compare them.
+
 ## Cache and audio proxies
 
 The take-media namespace lives under the configured cache folder. Key source directories by SHA-256 of device, inode, size, and modification time in nanoseconds. Same-volume renames can reuse an entry. No central index. Versioned records include media-info-v1.json, packet byte totals, waveform-v1-stream-<index>-<mono|stereo>.bin, and audio-proxy-v1-<index>.<extension>. Cache the probe listing without cues or counts and remap it to the current path. Stream sizes use one ffprobe packet scan, report running per-stream totals, and use attachment payload size. See [cache settings](../specs/product.md#list-and-info).

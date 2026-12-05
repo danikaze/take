@@ -27,3 +27,17 @@ it('only warns and rewrites when the stored setting content changes', () => {
   expect(warn).toHaveBeenCalledOnce();
   expect(store.store).toEqual(valid);
 });
+
+it('keeps the OpenSubtitles connection on disk while returning only public settings', () => {
+  warn.mockClear();
+  const openSubtitles = {
+    username: 'demo',
+    password: 'ZW5jb2RlZA==',
+    encrypted: false,
+  };
+  store.store = { ...SETTING_DEFAULTS, openSubtitles, unexpected: true };
+
+  expect(readSettings()).not.toHaveProperty('openSubtitles');
+  expect(store.store).toEqual({ ...SETTING_DEFAULTS, openSubtitles });
+  expect(warn).not.toHaveBeenCalled();
+});

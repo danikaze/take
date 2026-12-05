@@ -34,6 +34,8 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
       - name: Build the app
+        env:
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
         run: npm run build
       - name: Archive the app bundle
         run: tar -czf app-build.tar.gz out

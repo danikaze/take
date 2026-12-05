@@ -1,10 +1,13 @@
 export type { IconProps } from './private/icon-base';
 export { AppLogoIcon } from './private/app-logo-icon';
 export { AboutIcon } from './private/about-icon';
+export { HearingImpairedIcon } from './private/hearing-impaired-icon';
 export { InfoIcon } from './private/info-icon';
 export { WarningIcon } from './private/warning-icon';
 export { WorkspaceIcon } from './private/workspace-icon';
 export { JobsIcon } from './private/jobs-icon';
+export { SubtitleSearchIcon } from './private/subtitle-search-icon';
+export { FlagIcon } from './private/flag-icon';
 export { SettingsIcon } from './private/settings-icon';
 export { LogsIcon } from './private/logs-icon';
 export { LogErrorIcon } from './private/log-error-icon';

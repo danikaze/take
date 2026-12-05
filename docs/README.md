@@ -44,7 +44,7 @@ The app runs in Electron main, preload, and renderer processes. Cross-process co
 | Folder                                                                    | Responsibility                                                                       |
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | [main](../src/main/)                                                      | App and window lifecycle, media cache and stream-size scan coordination              |
-| [main/api](../src/main/api/)                                              | IPC, native pickers, media streaming, and application updates                        |
+| [main/api](../src/main/api/)                                              | IPC, native pickers, subtitle connections, media streaming, and application updates  |
 | [main/binaries](../src/main/binaries/)                                    | FFmpeg and ffprobe detection, installation, resolution, and updates                  |
 | [main/ffmpeg](../src/main/ffmpeg/)                                        | Subprocess execution, command arguments, probe and progress parsing, and media reads |
 | [main/jobs](../src/main/jobs/)                                            | Compile plans and manage the serial run queue and output paths                       |

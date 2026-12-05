@@ -51,6 +51,8 @@ export type RecentLanguages = {
 type LanguagePickerProps = {
   title: string;
   excluded?: readonly string[];
+  selectedCodes?: readonly string[];
+  preferredCodes?: readonly string[];
   allowClear?: boolean;
   allowMultiple?: boolean;
   recentLanguages?: RecentLanguages;
@@ -62,6 +64,8 @@ type LanguagePickerProps = {
 export const LanguagePicker: FC<LanguagePickerProps> = ({
   title,
   excluded = [],
+  selectedCodes,
+  preferredCodes = [],
   allowClear,
   allowMultiple,
   recentLanguages,
@@ -79,14 +83,34 @@ export const LanguagePicker: FC<LanguagePickerProps> = ({
         STREAM_LANGUAGE_TAGS[code]?.includes(query))
   );
   const recentCodes = recentLanguages?.codes ?? [];
-  const recentResults = recentCodes.flatMap((code) => {
+  const preferred = new Set(preferredCodes);
+  const pinnedCodes = new Set([
+    ...preferred,
+    ...(selectedCodes ?? []),
+    ...recentCodes,
+  ]);
+  const pinnedResults = [...pinnedCodes].flatMap((code) => {
     const option = results.find((result) => result.code === code);
     return option ? [option] : [];
   });
   const orderedResults = [
-    ...recentResults,
-    ...results.filter(({ code }) => !recentCodes.includes(code)),
+    ...pinnedResults,
+    ...results.filter(({ code }) => !pinnedCodes.has(code)),
   ];
+
+  const groups =
+    preferred.size > 0
+      ? [
+          {
+            title: 'Preferred languages',
+            options: orderedResults.filter(({ code }) => preferred.has(code)),
+          },
+          {
+            title: 'Others',
+            options: orderedResults.filter(({ code }) => !preferred.has(code)),
+          },
+        ]
+      : [{ title: '', options: orderedResults }];
 
   function selectLanguage(code: string): void {
     if (
@@ -115,48 +139,82 @@ export const LanguagePicker: FC<LanguagePickerProps> = ({
           onChange={setSearch}
         />
       </label>
+      {selectedCodes && (
+        <Button className="mt-2" onClick={onClose}>
+          Done
+        </Button>
+      )}
       {allowClear && (
         <Button className="mt-2" variant="ghost" onClick={() => onSelect('')}>
           Clear language tag
         </Button>
       )}
       {results.length > 0 ? (
-        <ul className="mt-2 max-h-[min(16rem,45vh)] overflow-auto">
-          {orderedResults.map(({ code, name }) => (
-            <li key={code} className="flex items-center gap-1">
-              <Button
-                className="min-w-0 flex-1"
-                variant="ghost"
-                onClick={() => selectLanguage(code)}
-              >
-                <span className="flex w-full items-center gap-2">
-                  {code === multipleLanguages.code ? (
-                    `${name} (${code})`
-                  ) : (
-                    <>
-                      <PreferredLanguageFlag code={code} />
-                      {name}
-                    </>
-                  )}
-                </span>
-              </Button>
-              {recentLanguages && recentCodes.includes(code) && (
-                <Button
-                  variant="ghost"
-                  square
-                  ariaLabel={`Remove ${name} from recent languages`}
-                  onClick={() =>
-                    recentLanguages.onChange(
-                      recentCodes.filter((recent) => recent !== code)
-                    )
-                  }
-                >
-                  <CloseIcon size={16} />
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="mt-2 max-h-[min(16rem,45vh)] overflow-auto">
+          {groups
+            .filter(({ options }) => options.length > 0)
+            .map(({ title, options }) => (
+              <div key={title}>
+                {title && (
+                  <h3 className="px-3 py-1 text-xs font-semibold text-ink-soft">
+                    {title}
+                  </h3>
+                )}
+                <ul>
+                  {options.map(({ code, name }) => {
+                    const label =
+                      code === multipleLanguages.code ? (
+                        `${name} (${code})`
+                      ) : (
+                        <>
+                          <PreferredLanguageFlag code={code} />
+                          {name}
+                        </>
+                      );
+                    return (
+                      <li key={code} className="flex items-center gap-1">
+                        {selectedCodes ? (
+                          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded px-3 py-1.5 text-sm text-ink-soft hover:bg-line-soft hover:text-ink has-[:focus-visible]:bg-line-soft">
+                            <input
+                              type="checkbox"
+                              className="outline-none"
+                              checked={selectedCodes.includes(code)}
+                              onChange={() => selectLanguage(code)}
+                            />
+                            {label}
+                          </label>
+                        ) : (
+                          <Button
+                            className="min-w-0 flex-1"
+                            variant="ghost"
+                            onClick={() => selectLanguage(code)}
+                          >
+                            <span className="flex w-full items-center gap-2">
+                              {label}
+                            </span>
+                          </Button>
+                        )}
+                        {recentLanguages && recentCodes.includes(code) && (
+                          <Button
+                            variant="ghost"
+                            square
+                            ariaLabel={`Remove ${name} from recent languages`}
+                            onClick={() =>
+                              recentLanguages.onChange(
+                                recentCodes.filter((recent) => recent !== code)
+                              )
+                            }
+                          >
+                            <CloseIcon size={16} />
+                          </Button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+        </div>
       ) : (
         <p className="mt-2 text-sm text-ink-soft">No matching languages.</p>
       )}

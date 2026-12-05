@@ -15,6 +15,7 @@ import {
   registerMediaProtocol,
 } from './media';
 import { settingsHandlers } from './settings';
+import { subtitleConnectionHandlers } from './subtitle-connections';
 import {
   configureAppUpdates,
   installUpdateOnQuit,
@@ -43,6 +44,7 @@ const handlers: Omit<AppApi, 'app'> = {
   ffmpeg: ffmpegHandlers,
   logs: logsHandlers,
   updates: updatesHandlers,
+  subtitleConnections: subtitleConnectionHandlers,
 };
 
 /**

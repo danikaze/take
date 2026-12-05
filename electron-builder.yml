@@ -8,6 +8,8 @@ directories:
   buildResources: build
   output: dist
 files:
+  - '!**/.env'
+  - '!**/.env.*'
   - '!**/.vscode/*'
   - '!src/*'
   - '!tests/*'

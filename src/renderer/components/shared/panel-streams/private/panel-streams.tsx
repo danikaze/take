@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 
 import type { RecentLanguages } from '@renderer/components/shared/language-picker';
 import { StreamListItem } from '@renderer/components/shared/stream-list-item';
@@ -60,6 +60,7 @@ export type PanelStreamsProps = {
   items: readonly PanelStreamsItem[];
   file?: FileDescriptor;
   streamSizeMode?: StreamSizeMode;
+  preferredLanguages?: readonly string[];
   recentLanguages?: RecentLanguages;
   getStreamSize?: (
     path: string,
@@ -101,6 +102,7 @@ export type PanelStreamsProps = {
   onMergeSelectedSubtitles?: (start: boolean) => void;
   /** Active type filter. Defaults to `all`. */
   filter?: StreamFilter;
+  beforeFilter?: ReactNode;
   /** Called when a filter is selected. */
   onFilterChange?: (filter: StreamFilter) => void;
   /** Called when the "+ Add" button is clicked; omitted = the button is hidden. */
@@ -199,6 +201,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
   items,
   file,
   streamSizeMode = 'on-click',
+  preferredLanguages,
   recentLanguages,
   getStreamSize,
   onSaveStreamMetadata,
@@ -213,6 +216,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
   loadingMergeSelection,
   onMergeSelectedSubtitles,
   filter = 'all',
+  beforeFilter,
   onFilterChange,
   onAddStream,
   onOrganizeStreams,
@@ -295,6 +299,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
       flush
       actions={
         <>
+          {beforeFilter}
           <Select
             aria-label={`Filter streams: ${TYPE_FILTERS.find(({ value }) => value === filter)?.label ?? 'All'}`}
             value={filter}
@@ -487,6 +492,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
       </div>
       {inspectedItem && (
         <StreamInfoDialog
+          preferredLanguages={preferredLanguages}
           recentLanguages={recentLanguages}
           stream={inspectedItem.stream}
           size={inspection?.size}

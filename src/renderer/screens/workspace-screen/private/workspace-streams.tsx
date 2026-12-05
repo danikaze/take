@@ -1,10 +1,18 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import type { FC } from 'react';
 
 import { PanelStreams } from '@renderer/components/shared/panel-streams';
+import { Button } from '@renderer/components/ui/button';
+import { SubtitleSearchIcon } from '@renderer/components/ui/icons';
+import { Tooltip } from '@renderer/components/ui/tooltip';
 import { useNavigation } from '@renderer/state/navigation';
 import { useSetting } from '@renderer/state/settings';
-import { useStreamsPanel } from '@renderer/state/workspace';
+import {
+  subtitleWorkspaceGeneration,
+  useStreamsPanel,
+} from '@renderer/state/workspace';
+
+import { DownloadSubtitlesDialog } from './download-subtitles-dialog';
 
 /**
  * The Streams panel, wired: `PanelStreams` fed by the workspace's stream
@@ -19,6 +27,11 @@ import { useStreamsPanel } from '@renderer/state/workspace';
  */
 export const WorkspaceStreams: FC = memo(function WorkspaceStreams() {
   const panel = useStreamsPanel();
+  const video = panel.items.find(
+    ({ stream }) => stream.type === 'video'
+  )?.stream;
+  const [dialogGeneration, setDialogGeneration] = useState<number>();
+  const generation = subtitleWorkspaceGeneration();
   const { navigate } = useNavigation();
   const [preferences] = useSetting('preferredLanguageOrder');
   const [recentLanguages, setRecentLanguages] = useSetting(
@@ -33,38 +46,79 @@ export const WorkspaceStreams: FC = memo(function WorkspaceStreams() {
         : undefined;
 
   return (
-    <PanelStreams
-      items={panel.items}
-      file={panel.file}
-      getStreamSize={panel.getStreamSize}
-      streamSizeMode={streamSizeMode}
-      recentLanguages={{ codes: recentLanguages, onChange: setRecentLanguages }}
-      onSaveStreamMetadata={panel.editStreamMetadata}
-      loading={panel.probe.status === 'loading'}
-      probeError={
-        panel.probe.status === 'failed' ? panel.probe.error.kind : undefined
-      }
-      onSetUpFfmpeg={() => navigate({ screen: 'settings', section: 'ffmpeg' })}
-      filter={panel.filter}
-      selectedIndices={panel.selectedIndices}
-      secondarySubtitleIndex={panel.secondarySubtitleIndex}
-      canExtractSelectedStreams={panel.canExtractSelectedStreams}
-      onExtractSelectedStreams={panel.extractSelectedStreams}
-      canMergeSelectedSubtitles={panel.canMergeSelectedSubtitles}
-      loadingMergeSelection={panel.loadingMergeSelection}
-      onMergeSelectedSubtitles={(start) =>
-        void panel.mergeSelectedSubtitles(start)
-      }
-      onFilterChange={panel.setFilter}
-      onSelectStream={panel.selectStream}
-      onAddStream={
-        panel.probe.status === 'failed' ? undefined : panel.stageAddStream
-      }
-      onExtractStream={panel.extractStream}
-      onRemoveStream={panel.stageRemoveStream}
-      onReorderStreams={panel.reorderStreams}
-      onOrganizeStreams={(start) => void panel.organizeStreams?.(start)}
-      organizeDisabledReason={organizeDisabledReason}
-    />
+    <>
+      {panel.file && dialogGeneration === generation && (
+        <DownloadSubtitlesDialog
+          key={generation}
+          fileName={panel.file.name}
+          videoFps={video?.type === 'video' ? video.frameRate : undefined}
+          generation={generation}
+          preferences={preferences}
+          presentLanguages={panel.items.flatMap(({ stream, staged }) =>
+            stream.type === 'subtitle' &&
+            staged !== 'removed' &&
+            stream.language
+              ? [stream.language]
+              : []
+          )}
+          onClose={() => setDialogGeneration(undefined)}
+        />
+      )}
+      <PanelStreams
+        beforeFilter={
+          panel.file && (
+            <Tooltip content="Find subtitles">
+              <Button
+                size="sm"
+                square
+                className="size-[22px]"
+                ariaLabel="Find subtitles"
+                disabled={panel.probe.status !== 'ready'}
+                onClick={() => setDialogGeneration(generation)}
+              >
+                <SubtitleSearchIcon size={16} className="shrink-0" />
+              </Button>
+            </Tooltip>
+          )
+        }
+        items={panel.items}
+        file={panel.file}
+        getStreamSize={panel.getStreamSize}
+        streamSizeMode={streamSizeMode}
+        preferredLanguages={preferences}
+        recentLanguages={{
+          codes: recentLanguages,
+          onChange: setRecentLanguages,
+        }}
+        onSaveStreamMetadata={panel.editStreamMetadata}
+        loading={panel.probe.status === 'loading'}
+        probeError={
+          panel.probe.status === 'failed' ? panel.probe.error.kind : undefined
+        }
+        onSetUpFfmpeg={() =>
+          navigate({ screen: 'settings', section: 'ffmpeg' })
+        }
+        filter={panel.filter}
+        selectedIndices={panel.selectedIndices}
+        secondarySubtitleIndex={panel.secondarySubtitleIndex}
+        canExtractSelectedStreams={panel.canExtractSelectedStreams}
+        onExtractSelectedStreams={panel.extractSelectedStreams}
+        canMergeSelectedSubtitles={panel.canMergeSelectedSubtitles}
+        loadingMergeSelection={panel.loadingMergeSelection}
+        onMergeSelectedSubtitles={(start) =>
+          void panel.mergeSelectedSubtitles(start)
+        }
+        onFilterChange={panel.setFilter}
+        onSelectStream={panel.selectStream}
+        onAddStream={
+          panel.probe.status === 'failed' ? undefined : panel.stageAddStream
+        }
+        onExtractStream={panel.extractStream}
+        onRemoveStream={panel.stageRemoveStream}
+        onReorderStreams={panel.reorderStreams}
+        onOrganizeStreams={(start) => void panel.organizeStreams?.(start)}
+        organizeDisabledReason={organizeDisabledReason}
+      />
+    </>
   );
 });
