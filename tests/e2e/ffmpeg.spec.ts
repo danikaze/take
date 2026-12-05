@@ -465,17 +465,21 @@ test('installs a verified pair, preserves it on failure, and offers retry and ba
     );
     expect(installed.ffmpeg.managed).toBe(true);
     expect(installed.ffprobe.managed).toBe(true);
-    const stored = JSON.parse(
-      await readFile(join(userData, 'settings.json'), 'utf8')
-    ) as AppSettings;
-    expect(stored.ffmpegConfiguration).toMatchObject({
-      source: 'managed',
-      managedPaths: {
-        ffmpeg: installed.ffmpeg.path,
-        ffprobe: installed.ffprobe.path,
-      },
-      systemPaths: { ffmpeg, ffprobe },
-    });
+    await expect
+      .poll(async () => {
+        const stored = JSON.parse(
+          await readFile(join(userData, 'settings.json'), 'utf8')
+        ) as AppSettings;
+        return stored.ffmpegConfiguration;
+      })
+      .toMatchObject({
+        source: 'managed',
+        managedPaths: {
+          ffmpeg: installed.ffmpeg.path,
+          ffprobe: installed.ffprobe.path,
+        },
+        systemPaths: { ffmpeg, ffprobe },
+      });
 
     await update.click();
     await expect(

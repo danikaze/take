@@ -126,6 +126,9 @@ test('shows the application log, filters it, and writes the log file at the conf
   await expect
     .poll(() => readLogFiles(userDataDir))
     .toContain('[debug] [renderer] e2e marker: a detail');
+  await expect
+    .poll(() => readLogFiles(userDataDir))
+    .toContain('[debug] [main] Updated settings.json on disk');
 
   await app.close();
 
