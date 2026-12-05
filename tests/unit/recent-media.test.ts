@@ -62,11 +62,13 @@ it('persists recent files and restores the open file independently of history', 
   ]);
 
   await settingsHandlers.set('recentFileLimit', 1);
-  await expect
-    .poll(async () =>
-      JSON.parse(await readFile(join(userData, 'settings.json'), 'utf8'))
-    )
-    .toMatchObject({ recentFileLimit: 1, recentFilePaths: [first] });
+  const settingsPath = join(userData, 'settings.json');
+  // Finish the atomic replacement before opening the file on Windows.
+  flushSettings();
+  expect(JSON.parse(await readFile(settingsPath, 'utf8'))).toMatchObject({
+    recentFileLimit: 1,
+    recentFilePaths: [first],
+  });
   expect(await mediaHandlers.listRecent()).toEqual([
     { path: first, exists: false },
   ]);
@@ -74,10 +76,11 @@ it('persists recent files and restores the open file independently of history', 
   await settingsHandlers.set('recentFileLimit', 0);
   await mediaHandlers.open(second);
   expect(await mediaHandlers.listRecent()).toEqual([]);
-  const settingsPath = join(userData, 'settings.json');
-  await expect
-    .poll(async () => JSON.parse(await readFile(settingsPath, 'utf8')))
-    .toMatchObject({ recentFilePaths: [], resumeFilePath: second });
+  flushSettings();
+  expect(JSON.parse(await readFile(settingsPath, 'utf8'))).toMatchObject({
+    recentFilePaths: [],
+    resumeFilePath: second,
+  });
   resolveFfmpeg.mockResolvedValueOnce({ active, systemChangedOnStartup: true });
   expect(await mediaHandlers.restoreOnStartup()).toBeUndefined();
   expect((await settingsHandlers.getAll()).resumeFilePath).toBe(second);

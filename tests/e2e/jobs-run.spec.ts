@@ -213,6 +213,15 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
         .fill(name);
       await info.getByRole('button', { name: 'Stage changes' }).click();
       await expect(row).toContainText(name);
+      const selector = window
+        .locator('label')
+        .filter({ hasText: new RegExp(`^${type}`) })
+        .getByRole('button');
+      await selector.click();
+      const option = window.getByRole('option', { name: new RegExp(name) });
+      await expect(option).toContainText(type === 'Audio' ? 'mul' : 'jpn');
+      await option.click();
+      await expect(selector).toContainText(name);
     }
 
     await expect(window.getByText('1 job pending')).toBeVisible();
@@ -388,9 +397,19 @@ test('previews the merged run, runs an extraction alone and a removal for real, 
   await engRow.getByRole('button', { name: 'Extract to file' }).click();
   await expect(window.getByText('1 job pending')).toBeVisible();
   const jpnRow = streamRow(window, 2);
+  const audioSelector = window
+    .locator('label')
+    .filter({ hasText: /^Audio/ })
+    .getByRole('button');
+  await audioSelector.click();
+  await window.getByRole('option', { name: /^#2 / }).click();
   await jpnRow.click();
   await jpnRow.getByRole('button', { name: 'Stage removal' }).click();
   await expect(window.getByText('2 jobs pending')).toBeVisible();
+  await expect(audioSelector).toContainText(/^#1 /);
+  await audioSelector.click();
+  await expect(window.getByRole('option', { name: /^#2 / })).toHaveCount(0);
+  await window.keyboard.press('Escape');
 
   const navRail = window.getByRole('navigation', { name: 'Screens' });
   await navRail.getByRole('button', { name: 'Jobs' }).click();
@@ -1437,6 +1456,22 @@ test('stream drags coalesce and preserve mixed stream positions in the edited co
     await expect.poll(order).toEqual(['0', '4', '2', '1', '3', '6', '5']);
     await dragTo(5, 4);
     await expect.poll(order).toEqual(['0', '5', '2', '4', '1', '3', '6']);
+
+    await window
+      .locator('label')
+      .filter({ hasText: /^Subtitle/ })
+      .getByRole('button')
+      .click();
+    const options = window.getByRole('option');
+    await expect(options).toHaveText([
+      'none',
+      /#5 .*first\.srt/,
+      /#4 /,
+      /#1 /,
+      /#3 /,
+      /#6 .*second\.srt/,
+    ]);
+    await window.keyboard.press('Escape');
 
     await window
       .getByRole('navigation', { name: 'Screens' })

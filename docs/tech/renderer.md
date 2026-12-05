@@ -117,4 +117,6 @@ State is the only caller of renderer IPC wrappers. Fetch-on-read atoms can cache
 
 ## Preview integration
 
+Preview and Timeline selector options derive from the edited Streams rows and exclude staged removals. Selection uses original container indices for embedded tracks and job IDs for additions. Native audio still maps selection against the original probe order.
+
 Electron enables Blink `AudioVideoTracks`. Chromium lists only supported codecs, so select by position among decodable streams both on selection and loadedmetadata. The missing DOM type is represented structurally. Proxy audio follows video through play, pause, seek and stalls, catching up on load and reseeking beyond 0.15s drift. Proxy progress has a separate atom. Text-only cue edits preserve Timeline order and placement. Stable identities and structural sharing keep neighboring memoized cue rows and blocks mounted.
