@@ -188,8 +188,7 @@ export type MediaInfo = {
 /**
  * How many channels a waveform is read with: `1` folds the track into one
  * mono envelope, `2` keeps left and right (a track with more channels is
- * downmixed to stereo). Driven by the renderer from the `waveformChannels`
- * setting and the track's channel count.
+ * downmixed to stereo). The renderer picks the count from the source track.
  */
 export type WaveformChannels = 1 | 2;
 

@@ -134,7 +134,7 @@ export function getLayoutPresetName(layout: WorkspaceLayout): LayoutPresetName {
 export const WAVEFORM_CHANNEL_MODES = ['stereo', 'mono'] as const;
 
 /**
- * How the timeline's waveform is read: `stereo` keeps left and right when
+ * How the Timeline's waveform is displayed: `stereo` keeps left and right when
  * the track has them (drawn left up, right down), `mono` folds every track
  * into one envelope — easier to read when syncing subtitles.
  */
@@ -193,7 +193,7 @@ export type AppSettings = {
   warnOverlappingCues: OverlapWarning;
   /** How the Timeline strip divides its height (see {@link TimelineLayout}). */
   timelineLayout: TimelineLayout;
-  /** How the timeline's waveform is read (see {@link WaveformChannelMode}). */
+  /** How the Timeline's waveform is displayed (see {@link WaveformChannelMode}). */
   waveformChannels: WaveformChannelMode;
   /** Scale the Timeline waveform to the selected track's 99th-percentile peak. */
   normalizeWaveform: boolean;

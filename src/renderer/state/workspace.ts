@@ -1421,15 +1421,6 @@ function enqueueMediaRead(task: () => Promise<void>): void {
   mediaReads = mediaReads.then(run, run);
 }
 
-/** The channel count to read a track's waveform with: the setting, capped by the track. */
-function wantedWaveformChannels(
-  stream: AudioStreamDescriptor
-): WaveformChannels {
-  const mono =
-    readSetting('waveformChannels') === 'mono' || (stream.channels ?? 2) < 2;
-  return mono ? 1 : 2;
-}
-
 let waveformRequestId = 0;
 
 /** Records one track's waveform state on the loaded media. */
@@ -1482,12 +1473,10 @@ function subscribeWaveformBatches(
 }
 
 /**
- * Makes sure the SELECTED audio track's waveform is read, with the channel
- * count the `waveformChannels` setting asks for. A disk cache hit bypasses
- * {@link mediaReads}. Decoding on a miss waits for its turn. Skip a
- * matching waveform that's ready or being read, and skip demo tracks (their waveforms are
- * fixtures). Called after the probe, on every track selection, and when the
- * setting changes (`WorkspaceTimeline`). A track switch while a read runs
+ * Reads the selected track's waveform in stereo when the source has two or
+ * more channels. A disk cache hit bypasses {@link mediaReads}. Decoding on
+ * a miss waits for its turn. Skip demo tracks, which have fixture peaks,
+ * and waveforms that are already ready or loading. A track switch while a read runs
  * lets that read finish into the cache — main's cancellation is per file,
  * not per query, and a decoded waveform is worth keeping — then reads the
  * newly selected track.
@@ -1510,12 +1499,9 @@ export function ensureWaveform(): void {
   const stream =
     staged?.stream ?? media.streams.find((entry) => entry.index === index);
   if (!stream || stream.type !== 'audio') return;
-  const channels = wantedWaveformChannels(stream);
+  const channels: WaveformChannels = (stream.channels ?? 2) < 2 ? 1 : 2;
   const cached = media.waveforms.get(key);
-  if (
-    (cached?.status === 'loading' && cached.channels === channels) ||
-    (cached?.status === 'ready' && cached.waveform.channels === channels)
-  ) {
+  if (cached?.status === 'loading' || cached?.status === 'ready') {
     return;
   }
   const requestId = ++waveformRequestId;
@@ -3281,9 +3267,7 @@ export type PlaybackState = {
   /** Selects the audio track — the waveform's source too (see {@link selectAudio}). */
   selectAudio: (index: number) => void;
   /**
-   * Re-checks that the selected track's waveform is read with the channel
-   * count the setting asks for (see {@link ensureWaveform}) — the timeline
-   * calls it when the `waveformChannels` setting changes.
+   * Ensures the selected track's waveform is available (see {@link ensureWaveform}).
    */
   ensureWaveform: () => void;
   /** Selects the overlay subtitle track (`undefined` = off). */
