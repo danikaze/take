@@ -28,16 +28,18 @@ it('only warns and rewrites when the stored setting content changes', () => {
   expect(store.store).toEqual(valid);
 });
 
-it('keeps the OpenSubtitles connection on disk while returning only public settings', () => {
+it('preserves main-process fields when healing settings', () => {
   warn.mockClear();
   const openSubtitles = {
     username: 'demo',
     password: 'ZW5jb2RlZA==',
     encrypted: false,
   };
-  store.store = { ...SETTING_DEFAULTS, openSubtitles, unexpected: true };
+  const windowBounds = { x: -200, y: 40, width: 980, height: 700 };
+  const valid = { ...SETTING_DEFAULTS, openSubtitles, windowBounds };
+  store.store = { ...valid, unexpected: true };
 
-  expect(readSettings()).not.toHaveProperty('openSubtitles');
-  expect(store.store).toEqual({ ...SETTING_DEFAULTS, openSubtitles });
+  expect(readSettings()).toEqual(SETTING_DEFAULTS);
+  expect(store.store).toEqual(valid);
   expect(warn).not.toHaveBeenCalled();
 });

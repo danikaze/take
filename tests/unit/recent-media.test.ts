@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest';
 
 import { mediaHandlers } from '@main/api/media';
 import { settingsHandlers } from '@main/api/settings';
+import { flushSettings } from '@main/settings';
 
 import { createTempDir } from './helpers/temp-dir';
 
@@ -61,12 +62,11 @@ it('persists recent files and restores the open file independently of history', 
   ]);
 
   await settingsHandlers.set('recentFileLimit', 1);
-  expect(
-    JSON.parse(await readFile(join(userData, 'settings.json'), 'utf8'))
-  ).toMatchObject({
-    recentFileLimit: 1,
-    recentFilePaths: [first],
-  });
+  await expect
+    .poll(async () =>
+      JSON.parse(await readFile(join(userData, 'settings.json'), 'utf8'))
+    )
+    .toMatchObject({ recentFileLimit: 1, recentFilePaths: [first] });
   expect(await mediaHandlers.listRecent()).toEqual([
     { path: first, exists: false },
   ]);
@@ -75,10 +75,9 @@ it('persists recent files and restores the open file independently of history', 
   await mediaHandlers.open(second);
   expect(await mediaHandlers.listRecent()).toEqual([]);
   const settingsPath = join(userData, 'settings.json');
-  expect(JSON.parse(await readFile(settingsPath, 'utf8'))).toMatchObject({
-    recentFilePaths: [],
-    resumeFilePath: second,
-  });
+  await expect
+    .poll(async () => JSON.parse(await readFile(settingsPath, 'utf8')))
+    .toMatchObject({ recentFilePaths: [], resumeFilePath: second });
   resolveFfmpeg.mockResolvedValueOnce({ active, systemChangedOnStartup: true });
   expect(await mediaHandlers.restoreOnStartup()).toBeUndefined();
   expect((await settingsHandlers.getAll()).resumeFilePath).toBe(second);
@@ -108,4 +107,5 @@ it('persists recent files and restores the open file independently of history', 
   await unlink(second);
   expect(await mediaHandlers.restoreOnStartup()).toBeUndefined();
   expect((await settingsHandlers.getAll()).resumeFilePath).toBe('');
+  flushSettings();
 });

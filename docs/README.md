@@ -41,15 +41,15 @@ The app runs in Electron main, preload, and renderer processes. Cross-process co
 
 ### Main process
 
-| Folder                                                                    | Responsibility                                                                       |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| [main](../src/main/)                                                      | App and window lifecycle, media cache and stream-size scan coordination              |
-| [main/api](../src/main/api/)                                              | IPC, native pickers, subtitle connections, media streaming, and application updates  |
-| [main/binaries](../src/main/binaries/)                                    | FFmpeg and ffprobe detection, installation, resolution, and updates                  |
-| [main/ffmpeg](../src/main/ffmpeg/)                                        | Subprocess execution, command arguments, probe and progress parsing, and media reads |
-| [main/jobs](../src/main/jobs/)                                            | Compile plans and manage the serial run queue and output paths                       |
-| [main/audio-proxies](../src/main/audio-proxies/)                          | Preview audio conversion and proxy lifecycle                                         |
-| [main/settings](../src/main/settings/) and [main/logs](../src/main/logs/) | Settings storage and application log transports                                      |
+| Folder                                                                    | Responsibility                                                                                     |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [main](../src/main/)                                                      | App and window lifecycle, window bounds persistence, media cache and stream-size scan coordination |
+| [main/api](../src/main/api/)                                              | IPC, native pickers, subtitle connections, media streaming, and application updates                |
+| [main/binaries](../src/main/binaries/)                                    | FFmpeg and ffprobe detection, installation, resolution, and updates                                |
+| [main/ffmpeg](../src/main/ffmpeg/)                                        | Subprocess execution, command arguments, probe and progress parsing, and media reads               |
+| [main/jobs](../src/main/jobs/)                                            | Compile plans and manage the serial run queue and output paths                                     |
+| [main/audio-proxies](../src/main/audio-proxies/)                          | Preview audio conversion and proxy lifecycle                                                       |
+| [main/settings](../src/main/settings/) and [main/logs](../src/main/logs/) | Settings storage and application log transports                                                    |
 
 ### Preload
 

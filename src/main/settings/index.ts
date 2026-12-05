@@ -12,6 +12,7 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { app } from 'electron';
+import type { Rectangle } from 'electron';
 
 import { log } from '@main/logs';
 import {
@@ -25,6 +26,26 @@ import type { AppSettings, SettingKey } from '@shared/api';
 import type { Unsubscribe } from '@shared/utils/emitter';
 
 import { getStore } from './private/store';
+
+export { flushSettings } from './private/store';
+
+/**
+ * Reads the main-process window state.
+ *
+ * @returns The saved bounds, if present.
+ */
+export function readWindowBounds(): Rectangle | undefined {
+  return getStore().get('windowBounds');
+}
+
+/**
+ * Persists the normal window bounds.
+ *
+ * @param bounds - The normal window bounds to save.
+ */
+export function writeWindowBounds(bounds: Rectangle): void {
+  getStore().set('windowBounds', bounds);
+}
 
 export function readOpenSubtitlesConnection() {
   const value = getStore().get('openSubtitles');
@@ -71,7 +92,7 @@ export function resolveCacheFolder(): string {
  * @returns A complete, valid {@link AppSettings}.
  */
 export function readSettings(): AppSettings {
-  const { openSubtitles, ...stored } = getStore().store;
+  const { openSubtitles, windowBounds, ...stored } = getStore().store;
   const settings = sanitizeSettings(stored);
   const healed = SETTING_KEYS.filter(
     (key) => !isDeepStrictEqual(stored[key], settings[key])
@@ -85,7 +106,11 @@ export function readSettings(): AppSettings {
     healed.length > 0 ||
     Object.keys(stored).some((key) => !Object.hasOwn(settings, key))
   ) {
-    getStore().store = { ...settings, ...(openSubtitles && { openSubtitles }) };
+    getStore().store = {
+      ...settings,
+      ...(openSubtitles && { openSubtitles }),
+      ...(windowBounds && { windowBounds }),
+    };
   }
   return settings;
 }

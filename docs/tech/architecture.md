@@ -6,9 +6,13 @@ Before Electron is ready, packaged Windows and unpacked Linux builds check for `
 
 Main clears Electron's default application menu before creating the first window. On macOS, a focused Take window routes Command+Q through the normal app quit flow.
 
+Main tracks the normal window bounds on move and resize in the main-process-only `windowBounds` settings field. At creation Main checks the saved bounds against each connected display's work area. Omitting the position lets Electron choose its default placement.
+
 ## Settings
 
 Main owns atomic writes to userData's settings.json through electron-store. Validate keys and values, heal invalid stored entries to defaults, drop unknown keys, and clear unparseable JSON. Renderer awaits hydration to prevent a theme flash and keeps a write-through cache, retaining the session value when persistence fails. There is no migration from dev-only localStorage. Old layout preferences migrate into a single layout object.
+
+Settings changes take effect immediately in memory. The main-process store batches disk writes over 250 ms and flushes pending changes on window close and normal quit.
 
 ## Application updates
 

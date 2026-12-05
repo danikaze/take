@@ -5,6 +5,7 @@ import { app, nativeImage, shell, BrowserWindow, Menu } from 'electron';
 import type { BrowserWindowConstructorOptions } from 'electron';
 
 import { log } from '@main/logs';
+import { flushSettings } from '@main/settings';
 import { WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from '@shared/constants';
 
 import icon from '../../resources/icon.png?asset';
@@ -18,6 +19,7 @@ import {
 } from './api';
 import { openSubtitlesAvailable } from './api/subtitle-connections';
 import { startAppUpdateChecks } from './api/updates';
+import { restoreWindowBounds, trackWindowBounds } from './window-bounds';
 
 /** Redirect Electron and Take storage before Chromium initializes its profile. */
 function configurePortableStorage(): boolean {
@@ -78,6 +80,7 @@ function createWindow(): void {
   const mainWindow = new BrowserWindow({
     width: 1024,
     height: 720,
+    ...restoreWindowBounds(),
     // The Workspace can raise the minimum once its visible panels are known.
     minWidth: WINDOW_MIN_WIDTH,
     minHeight: WINDOW_MIN_HEIGHT,
@@ -120,11 +123,15 @@ function createWindow(): void {
     startFfmpegUpdateChecks();
     startAppUpdateChecks();
   });
+  const saveWindowBounds = trackWindowBounds(mainWindow);
   mainWindow.on('close', (event) => {
     // On macOS closing the window leaves the app and its jobs running.
     if (process.platform !== 'darwin' && !canQuit()) {
       event.preventDefault();
+      return;
     }
+    saveWindowBounds();
+    flushSettings();
   });
   const fitRestoredWindow = () => growWindowToMinimum(mainWindow);
   mainWindow.on('restore', fitRestoredWindow);
@@ -248,3 +255,5 @@ app.on('child-process-gone', (_event, details) => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
+
+app.on('will-quit', flushSettings);
