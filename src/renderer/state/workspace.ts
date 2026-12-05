@@ -2511,14 +2511,15 @@ function settledMedia(): Promise<LoadedMedia | undefined> {
  *
  * @param file - The external file being added.
  */
-async function stageAddition(file: FileDescriptor): Promise<void> {
+async function stageAddition(file: FileDescriptor): Promise<boolean> {
+  const generation = loadGeneration;
   const media = await settledMedia();
-  if (!media) return;
+  if (!media || generation !== loadGeneration) return false;
   if (media.probe.status === 'failed') {
     log.warn(
       `Could not add ${file.name} to ${media.file.path}: its streams are unknown (the probe failed)`
     );
-    return;
+    return false;
   }
   try {
     const job = await stageJob('add-stream', { source: media.file, file });
@@ -2529,12 +2530,52 @@ async function stageAddition(file: FileDescriptor): Promise<void> {
     ) {
       ensureStagedSubtitleRead(job.id);
     }
+    return generation === loadGeneration;
   } catch (error) {
     log.error(
       `Could not stage adding ${file.name} to ${media.file.path}:`,
       error
     );
+    return false;
   }
+}
+
+export function subtitleWorkspaceGeneration(): number {
+  return loadGeneration;
+}
+
+let rememberedSubtitleLanguages:
+  { generation: number; codes: string[] } | undefined;
+
+export function getSubtitleSearchLanguages(
+  generation: number
+): string[] | undefined {
+  return rememberedSubtitleLanguages?.generation === generation
+    ? rememberedSubtitleLanguages.codes
+    : undefined;
+}
+
+export function rememberSubtitleSearchLanguages(
+  generation: number,
+  codes: string[]
+): void {
+  if (generation === loadGeneration) {
+    rememberedSubtitleLanguages = codes.length
+      ? { generation, codes }
+      : undefined;
+  }
+}
+
+export async function stageDownloadedSubtitles(
+  generation: number,
+  files: readonly FileDescriptor[]
+): Promise<number> {
+  let staged = 0;
+  for (const file of files) {
+    if (generation !== loadGeneration) break;
+    if (await stageAddition(file)) staged++;
+  }
+  return staged;
 }
 
 /**

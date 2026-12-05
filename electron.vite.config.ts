@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'electron-vite';
+import { defineConfig, loadEnv } from 'electron-vite';
 
 const nodeAliases = {
   '@main': resolve('src/main'),
@@ -68,11 +68,8 @@ const packageJson = JSON.parse(readFileSync('package.json', 'utf8')) as {
 };
 const gitInfo = getGitInfo();
 
-// Build-time constants for the PRELOAD bundle, consumed ONLY by
-// src/preload/build-info.ts — the preload exposes them to the renderer as
-// part of `window.appConstants`. In dev they are frozen at dev-server start.
-// If the main process ever needs them too, add `define: buildDefines` to the
-// main section (same map — never a second, divergent one).
+// Build-time app identity shared by main and preload. Preload exposes its
+// public values through window.appConstants.
 const buildDefines = define({
   __APP_PRODUCT_NAME__: getProductName(),
   __APP_VERSION__: packageJson.version,
@@ -82,31 +79,49 @@ const buildDefines = define({
   __GIT_COMMIT_DATE__: gitInfo.commitDate,
 });
 
-export default defineConfig({
-  main: {
-    resolve: { alias: nodeAliases },
-    build: {
-      // electron-vite externalizes every package.json `dependency` from the
-      // main bundle (`externalizeDeps`, default true) and emits CommonJS — an
-      // ESM-only dependency then reaches the runtime through Node's
-      // `require(esm)`, whose module-namespace result breaks a default import
-      // (`Store is not a constructor`). Bundling such packages instead keeps a
-      // plain `import X from '…'` working: list every ESM-only main dependency
-      // here (see AGENTS.md roadmap 3.17).
-      externalizeDeps: { exclude: ['electron-store'] },
-    },
-  },
-  preload: {
-    resolve: { alias: nodeAliases },
-    define: buildDefines,
-  },
-  renderer: {
-    resolve: {
-      alias: {
-        '@renderer': resolve('src/renderer'),
-        '@shared': resolve('src/shared'),
+export default defineConfig(({ command, mode }) => {
+  const __OPENSUBTITLES_API_KEY__ =
+    process.env.OPENSUBTITLES_API_KEY ??
+    (command === 'serve'
+      ? loadEnv(mode, process.cwd(), 'OPENSUBTITLES_API_KEY')
+          .OPENSUBTITLES_API_KEY
+      : undefined);
+
+  return {
+    main: {
+      envFile: false,
+      define: {
+        ...buildDefines,
+        ...define({
+          __OPENSUBTITLES_API_KEY__,
+        }),
+      },
+      resolve: { alias: nodeAliases },
+      build: {
+        // electron-vite externalizes every package.json `dependency` from the
+        // main bundle (`externalizeDeps`, default true) and emits CommonJS — an
+        // ESM-only dependency then reaches the runtime through Node's
+        // `require(esm)`, whose module-namespace result breaks a default import
+        // (`Store is not a constructor`). Bundling such packages instead keeps a
+        // plain `import X from '…'` working: list every ESM-only main dependency
+        // here (see AGENTS.md roadmap 3.17).
+        externalizeDeps: { exclude: ['electron-store'] },
       },
     },
-    plugins: [react(), tailwindcss()],
-  },
+    preload: {
+      envFile: false,
+      resolve: { alias: nodeAliases },
+      define: buildDefines,
+    },
+    renderer: {
+      envFile: false,
+      resolve: {
+        alias: {
+          '@renderer': resolve('src/renderer'),
+          '@shared': resolve('src/shared'),
+        },
+      },
+      plugins: [react(), tailwindcss()],
+    },
+  };
 });

@@ -12,6 +12,10 @@ Take is a cross-platform Electron desktop app for inspecting video, audio, and s
 | [CLAUDE.md](CLAUDE.md) and [GEMINI.md](GEMINI.md)                     | Entry points for other agents                                       |
 | [LICENSE](LICENSE) and [third-party notices](THIRD-PARTY-NOTICES.txt) | License terms and shipped dependency attributions                   |
 
+## Secrets
+
+Never open or read `.env` files, including environment-specific variants. They may contain secrets.
+
 ## Mandatory instructions
 
 1. Start here, identify the relevant directories and documentation, and consult the relevant sections of the repository index. Load only the specifications, technical documents, and implementation files required by the task. Follow cross-references as needed. Avoid indiscriminate recursive reading.

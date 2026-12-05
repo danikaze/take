@@ -117,3 +117,7 @@ branch pushes, pull requests, and merge queue checks. Use **Required CI checks**
 as the branch protection check.
 
 See [Take versioning and releases](versioning.md) for version bumps and tagged releases.
+
+## OpenSubtitles
+
+Set `OPENSUBTITLES_API_KEY` in a local `.env` for development. GitHub releases take it from the GitHub Actions secret with the same name. The key is bundled only in the main process. Devtron is disabled when the OpenSubtitles integration is available because its IPC recorder captures call arguments.

@@ -26,6 +26,25 @@ import type { Unsubscribe } from '@shared/utils/emitter';
 
 import { getStore } from './private/store';
 
+export function readOpenSubtitlesConnection() {
+  const value = getStore().get('openSubtitles');
+  if (
+    typeof value?.username === 'string' &&
+    typeof value.password === 'string' &&
+    typeof value.encrypted === 'boolean'
+  )
+    return value;
+  return undefined;
+}
+
+export function writeOpenSubtitlesConnection(
+  username: string,
+  password: string,
+  encrypted: boolean
+): void {
+  getStore().set('openSubtitles', { username, password, encrypted });
+}
+
 export function formatCacheFolder(folder: string): string {
   if (!isAbsolute(folder)) return folder;
   const suffix = relative(app.getPath('userData'), folder);
@@ -52,7 +71,7 @@ export function resolveCacheFolder(): string {
  * @returns A complete, valid {@link AppSettings}.
  */
 export function readSettings(): AppSettings {
-  const stored = getStore().store;
+  const { openSubtitles, ...stored } = getStore().store;
   const settings = sanitizeSettings(stored);
   const healed = SETTING_KEYS.filter(
     (key) => !isDeepStrictEqual(stored[key], settings[key])
@@ -66,7 +85,7 @@ export function readSettings(): AppSettings {
     healed.length > 0 ||
     Object.keys(stored).some((key) => !Object.hasOwn(settings, key))
   ) {
-    getStore().store = settings;
+    getStore().store = { ...settings, ...(openSubtitles && { openSubtitles }) };
   }
   return settings;
 }

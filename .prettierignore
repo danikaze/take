@@ -17,6 +17,8 @@ THIRD-PARTY-NOTICES.txt
 *.sh
 
 # env
+.gitignore
+.env
 .claude
 .prettierignore
 .husky

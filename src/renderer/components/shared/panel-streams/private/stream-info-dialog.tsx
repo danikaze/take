@@ -164,6 +164,7 @@ export const StreamInfoDialog: FC<{
   onMeasureSize?: () => void;
   stagedAddition?: boolean;
   totalBitrate?: number;
+  preferredLanguages?: readonly string[];
   recentLanguages?: RecentLanguages;
   onSave?: (edit: Omit<StreamMetadataEdit, 'target'>) => Promise<void>;
   onClose: () => void;
@@ -175,6 +176,7 @@ export const StreamInfoDialog: FC<{
   onMeasureSize,
   stagedAddition,
   totalBitrate,
+  preferredLanguages,
   recentLanguages,
   onSave,
   onClose,
@@ -360,6 +362,7 @@ export const StreamInfoDialog: FC<{
           title="Select language"
           allowClear
           allowMultiple
+          preferredCodes={preferredLanguages}
           recentLanguages={recentLanguages}
           onClose={() => setPickingLanguage(false)}
           onSelect={selectLanguage}

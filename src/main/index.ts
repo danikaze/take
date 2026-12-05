@@ -16,6 +16,7 @@ import {
   registerMediaScheme,
   startFfmpegUpdateChecks,
 } from './api';
+import { openSubtitlesAvailable } from './api/subtitle-connections';
 import { startAppUpdateChecks } from './api/updates';
 
 /** Redirect Electron and Take storage before Chromium initializes its profile. */
@@ -202,7 +203,8 @@ void app.whenReady().then(async () => {
   if (isPortable) log.info('Portable mode enabled');
 
   // Must install before any window/session is created, or early IPC events are missed.
-  if (!app.isPackaged) {
+  // Devtron records invoke arguments, including passwords sent during connection setup.
+  if (!app.isPackaged && !openSubtitlesAvailable) {
     await installDevtron().catch((error: unknown) => {
       log.warn('Failed to install Devtron:', error);
     });

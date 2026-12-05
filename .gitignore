@@ -5,6 +5,7 @@ coverage/
 test-results/
 playwright-report/
 *.log
+.env
 .DS_Store
 .eslintcache
 storybook-static/
