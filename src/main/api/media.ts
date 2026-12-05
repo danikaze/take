@@ -15,6 +15,7 @@ import {
   probeMedia,
   readStreamSizes,
   readSubtitleStream,
+  readSubtitleTracks,
   readWaveform,
   WAVEFORM_PEAKS_PER_SECOND,
 } from '@main/ffmpeg';
@@ -472,6 +473,46 @@ export const mediaHandlers: AppApi['media'] = {
     const query = openQuery(path);
     if (!query) return cancelledQuery(path);
     return querySubtitles(path, streamIndex, query.signal);
+  },
+
+  async readSubtitleTracks(path, streamIndexes) {
+    assertMediaPath(path);
+    if (!Array.isArray(streamIndexes)) {
+      throw new TypeError('Expected subtitle stream indexes');
+    }
+    for (const index of streamIndexes) assertStreamIndex(index);
+    const indexes = [...new Set(streamIndexes)];
+    const query = openQuery(path);
+    if (!query) return cancelledQuery(path);
+    if (indexes.length === 0) return { ok: true, cuesByStream: new Map() };
+    const ffmpeg = await resolvedBinary('ffmpeg');
+    if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
+    const startedAt = Date.now();
+    try {
+      const result = await readSubtitleTracks({ ffmpeg }, path, indexes, query);
+      if (query.signal.aborted) return cancelledQuery(path);
+      if (!result.ok) {
+        const error = await classifyQueryFailure(path, result.error);
+        if (query.signal.aborted) return cancelledQuery(path);
+        logQueryFailure('Reading the subtitles of', path, error);
+        return { ok: false, error };
+      }
+      const cuesByStream = new Map(
+        indexes.map((index, position) => [index, result.value[position]!])
+      );
+      log.debug(
+        `Read subtitle tracks #${indexes.join(', #')} of ${path} in ${Date.now() - startedAt} ms`
+      );
+      return { ok: true, cuesByStream };
+    } catch (error) {
+      if (
+        query.signal.aborted ||
+        (isFfmpegError(error) && error.kind === 'cancelled')
+      ) {
+        return cancelledQuery(path);
+      }
+      throw error;
+    }
   },
 
   async readStagedSubtitles(jobId) {

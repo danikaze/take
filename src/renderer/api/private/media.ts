@@ -29,10 +29,10 @@ export const readMediaStreamSize: AppApi['media']['readStreamSize'] = (
   streamIndex,
   startScan
 ) => bridge().media.readStreamSize(path, streamIndex, startScan);
-export const readMediaSubtitles: AppApi['media']['readSubtitles'] = (
+export const readMediaSubtitleTracks: AppApi['media']['readSubtitleTracks'] = (
   path,
-  streamIndex
-) => bridge().media.readSubtitles(path, streamIndex);
+  streamIndexes
+) => bridge().media.readSubtitleTracks(path, streamIndexes);
 
 export const readStagedSubtitles: AppApi['media']['readStagedSubtitles'] = (
   jobId

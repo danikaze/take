@@ -14,7 +14,7 @@ import {
   prepareStagedAudioProxy,
   probeMediaFile,
   readMediaStreamSize,
-  readMediaSubtitles,
+  readMediaSubtitleTracks,
   readMediaWaveform,
   readStagedWaveform,
   readStagedSubtitles,
@@ -1720,19 +1720,7 @@ function applyProbe(result: MediaProbeResult): void {
   store.set(selectedEmbeddedAudioIndexAtom, defaultAudioIndex(streams));
 }
 
-/**
- * Reads every text subtitle stream's cues (`media.readSubtitles`, roadmap
- * 5.6) ONE AFTER ANOTHER — each read makes ffmpeg walk the whole container,
- * and serial passes let the OS page cache serve the second one on; five
- * parallel passes would thrash the disk — filling `cuesByStream`, the
- * stream's `cueCount` and its {@link SubtitleReadState} as each answers.
- * After each read, the selected streams get first choice in selection
- * order. Remaining streams are read by index. Superseded loads stop before
- * scheduling another read.
- *
- * @param path - The loaded file's path.
- * @param generation - The load's {@link loadGeneration}, to notice supersession.
- */
+/** Reads embedded text tracks together and publishes cues for the current load. */
 async function readSubtitleStreams(
   path: string,
   generation: number
@@ -1740,58 +1728,37 @@ async function readSubtitleStreams(
   if (generation !== loadGeneration) return;
   const reads = store.get(loadedMediaAtom)?.subtitleReads;
   if (!reads) return;
-  const pending = new Set(
-    [...reads]
-      .filter(([, read]) => read.status === 'loading')
-      .map(([index]) => index)
-      .sort((a, b) => a - b)
-  );
-  while (pending.size > 0) {
-    const fallback = pending.values().next().value;
-    if (fallback === undefined) return;
-    const selected = timelineSubtitleKeys(store.get(selectedStreamsAtom)).find(
-      (key): key is number => typeof key === 'number' && pending.has(key)
-    );
-    const index = selected ?? fallback;
-    // Keep an unselected fallback in the queue when a selected track jumps ahead.
-    pending.delete(index);
-    const result = await readMediaSubtitles(path, index);
-    if (generation !== loadGeneration) return;
-    applySubtitleRead(index, result);
-  }
-}
-
-/**
- * Records one stream's cue read: its cues, the row's cue count and the
- * `ready` state — or the failure for the Subtitles panel. `cancelled`
- * leaves no trace (the file is already gone from the workspace).
- *
- * @param streamIndex - The stream's container index.
- * @param result - The answer of `media.readSubtitles` for the LOADED file.
- */
-function applySubtitleRead(
-  streamIndex: number,
-  result: MediaSubtitlesResult
-): void {
+  const indexes = [...reads]
+    .filter(([, read]) => read.status === 'loading')
+    .map(([index]) => index);
+  if (indexes.length === 0) return;
+  const result = await readMediaSubtitleTracks(path, indexes);
+  if (generation !== loadGeneration) return;
   const media = store.get(loadedMediaAtom);
   if (!media) return;
   const subtitleReads = new Map(media.subtitleReads);
   if (!result.ok) {
     if (result.error.kind === 'cancelled') return;
-    subtitleReads.set(streamIndex, { status: 'failed', error: result.error });
+    for (const index of indexes) {
+      subtitleReads.set(index, { status: 'failed', error: result.error });
+    }
     store.set(loadedMediaAtom, { ...media, subtitleReads });
     return;
   }
-  subtitleReads.set(streamIndex, { status: 'ready' });
+
   const cuesByStream = new Map(media.cuesByStream);
-  cuesByStream.set(streamIndex, result.cues);
+  for (const [index, cues] of result.cuesByStream) {
+    subtitleReads.set(index, { status: 'ready' });
+    cuesByStream.set(index, cues);
+  }
   store.set(loadedMediaAtom, {
     ...media,
-    streams: media.streams.map((stream) =>
-      stream.index === streamIndex && stream.type === 'subtitle'
-        ? { ...stream, cueCount: result.cues.length }
-        : stream
-    ),
+    streams: media.streams.map((stream) => {
+      const cues = result.cuesByStream.get(stream.index);
+      return stream.type === 'subtitle' && cues
+        ? { ...stream, cueCount: cues.length }
+        : stream;
+    }),
     cuesByStream,
     subtitleReads,
   });

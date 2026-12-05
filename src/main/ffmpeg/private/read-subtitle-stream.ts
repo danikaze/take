@@ -1,3 +1,8 @@
+import { mkdtemp, readFile, rm, rmdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { log } from '@main/logs';
 import type { BinaryPaths } from '@shared/api';
 import type { SubtitleCue } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
@@ -9,12 +14,12 @@ import type { QueryError } from './query-error';
 import { spawnBinary } from './spawn-binary';
 
 /** Result of {@link readSubtitleStream}. */
-export type ReadSubtitlesResult =
+export type ReadSubtitlesResult<Cues = SubtitleCue[]> =
   | {
       /** Discriminant. */
       ok: true;
-      /** The stream's cues, in file order. */
-      value: SubtitleCue[];
+      /** The parsed cues, in file order within each track. */
+      value: Cues;
     }
   | {
       /** Discriminant. */
@@ -92,4 +97,77 @@ export async function readSubtitleStream(
     return { ok: false, error: classifyQueryFailure(error) };
   }
   return { ok: true, value: parseSrt(stdout.join('\n')) };
+}
+
+/**
+ * Reads multiple text streams in one demux pass. Each output has its own SRT
+ * file so tracks remain separate and the same parser handles every output.
+ *
+ * @param binaries - The resolved FFmpeg path.
+ * @param path - Absolute path of the media file.
+ * @param streamIndexes - The requested container stream indexes, in output order.
+ * @param options - Cancellation.
+ * @returns Cue arrays in the same order as the requested streams.
+ */
+export async function readSubtitleTracks(
+  binaries: Pick<BinaryPaths, 'ffmpeg'>,
+  path: string,
+  streamIndexes: readonly number[],
+  { signal }: ReadSubtitleStreamOptions = {}
+): Promise<ReadSubtitlesResult<SubtitleCue[][]>> {
+  if (streamIndexes.length === 0) return { ok: true, value: [] };
+  if (streamIndexes.length === 1) {
+    const result = await readSubtitleStream(binaries, path, streamIndexes[0]!, {
+      signal,
+    });
+    return result.ok ? { ok: true, value: [result.value] } : result;
+  }
+
+  let directory: string | undefined;
+  const outputs: string[] = [];
+  try {
+    directory = await mkdtemp(join(tmpdir(), 'take-subtitle-tracks-'));
+    const args = ['-v', 'error', '-n', '-i', path];
+    for (const index of streamIndexes) {
+      const output = join(directory, `track-${index}.srt`);
+      outputs.push(output);
+      args.push('-map', `0:${index}`, '-c:s', 'srt', '-f', 'srt', output);
+    }
+    await spawnBinary(binaries.ffmpeg, args, {
+      signal,
+      timeout: READ_SUBTITLES_TIMEOUT,
+    });
+    const value: SubtitleCue[][] = [];
+    for (const output of outputs) {
+      value.push(
+        parseSrt(await readFile(output, { encoding: 'utf8', signal }))
+      );
+    }
+    return { ok: true, value };
+  } catch (error) {
+    if (
+      signal?.aborted ||
+      (isFfmpegError(error) && error.kind === 'cancelled')
+    ) {
+      throw error;
+    }
+    return {
+      ok: false,
+      error: isFfmpegError(error)
+        ? classifyQueryFailure(error)
+        : {
+            kind: 'failed',
+            message: error instanceof Error ? error.message : String(error),
+          },
+    };
+  } finally {
+    if (directory) {
+      try {
+        await Promise.all(outputs.map((output) => rm(output, { force: true })));
+        await rmdir(directory);
+      } catch (error) {
+        log.warn(`Could not clean up subtitle scan in ${directory}:`, error);
+      }
+    }
+  }
 }

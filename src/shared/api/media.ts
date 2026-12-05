@@ -109,6 +109,21 @@ export type MediaSubtitlesResult =
       error: MediaQueryError;
     };
 
+/** Result of reading embedded text subtitle tracks together. */
+export type MediaSubtitleTracksResult =
+  | {
+      /** Discriminant. */
+      ok: true;
+      /** Cues by container stream index. */
+      cuesByStream: ReadonlyMap<number, readonly SubtitleCue[]>;
+    }
+  | {
+      /** Discriminant. */
+      ok: false;
+      /** Why the batch could not be read. */
+      error: MediaQueryError;
+    };
+
 /** Result of `media.readWaveform` (see {@link MediaApiNamespace}). */
 export type MediaWaveformResult =
   | {
@@ -225,6 +240,11 @@ export type MediaApiNamespace = {
     path: string,
     streamIndex: number
   ): Promise<MediaSubtitlesResult>;
+  /** Reads the requested embedded text subtitle tracks in a single pass. */
+  readSubtitleTracks(
+    path: string,
+    streamIndexes: readonly number[]
+  ): Promise<MediaSubtitleTracksResult>;
   /** Reads cues from the external subtitle file of an active add-stream job. */
   readStagedSubtitles(jobId: string): Promise<MediaSubtitlesResult>;
   /**
@@ -300,6 +320,7 @@ export const MEDIA_METHOD_NAMES = [
   'showFolder',
   'probe',
   'readSubtitles',
+  'readSubtitleTracks',
   'readStagedSubtitles',
   'readStreamSize',
   'readWaveform',

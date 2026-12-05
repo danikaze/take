@@ -935,7 +935,7 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
   await closeAppDiscardingEdits(app);
 });
 
-test('loads selected subtitles before remaining tracks and then enables Merge', async () => {
+test('loads embedded subtitles together and then enables Merge', async () => {
   const app = await electron.launch({
     args: launchArgs(await createUserDataDir()),
   });
@@ -947,26 +947,32 @@ test('loads selected subtitles before remaining tracks and then enables Merge', 
     );
     await app.evaluate(
       ({ ipcMain }, channel) => {
-        const gatedReads = new Map(
-          [3, 4].map((index) => [
-            index,
-            new Promise<void>((resolve) => {
-              ipcMain.once(`test:release-subtitle-read:${index}`, () =>
-                resolve()
-              );
-            }),
-          ])
-        );
+        const gatedRead = new Promise<void>((resolve) => {
+          ipcMain.once('test:release-subtitle-tracks', () => resolve());
+        });
         ipcMain.removeHandler(channel);
         ipcMain.handle(
           channel,
-          async (_event, _path: string, index: number) => {
-            await gatedReads.get(index);
-            return { ok: true, cues: [{ start: 500, end: 1000, text: 'Cue' }] };
+          async (_event, _path: string, indexes: number[]) => {
+            if (indexes.join(',') !== '3,4,5') {
+              throw new Error(
+                `Expected one read for tracks 3, 4, and 5, got ${indexes}`
+              );
+            }
+            await gatedRead;
+            return {
+              ok: true,
+              cuesByStream: new Map(
+                indexes.map((index) => [
+                  index,
+                  [{ start: 500, end: 1000, text: 'Cue' }],
+                ])
+              ),
+            };
           }
         );
       },
-      apiChannel('media', 'readSubtitles')
+      apiChannel('media', 'readSubtitleTracks')
     );
     await dropFile(
       window.getByText('Drop a video here to start working'),
@@ -992,14 +998,11 @@ test('loads selected subtitles before remaining tracks and then enables Merge', 
     expect((await streamRow(window, 3).boundingBox())?.y).toBe(rowTop);
 
     await app.evaluate(({ ipcMain }) => {
-      ipcMain.emit('test:release-subtitle-read:3');
+      ipcMain.emit('test:release-subtitle-tracks');
     });
     await expect(merge).toBeEnabled();
+    await expect(streamRow(window, 3).getByText('1 cue')).toBeVisible();
     await expect(streamRow(window, 5).getByText('1 cue')).toBeVisible();
-    await expect(streamRow(window, 4).getByText('1 cue')).toHaveCount(0);
-    await app.evaluate(({ ipcMain }) => {
-      ipcMain.emit('test:release-subtitle-read:4');
-    });
     await expect(streamRow(window, 4).getByText('1 cue')).toBeVisible();
   } finally {
     await closeAppDiscardingEdits(app);
