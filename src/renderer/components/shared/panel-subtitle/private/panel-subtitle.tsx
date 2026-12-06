@@ -65,6 +65,8 @@ export type PanelSubtitleProps = {
   /** Called with the signed step chosen by the header's − / + buttons. */
   onOffset?: (delta: Milliseconds) => void;
   conversion?: { key: number | string; sourceFps?: number; mediaFps?: number };
+  distributeDisabledReason?: string;
+  onDistribute?: (key: number | string) => void;
   onConvertRate?: (
     key: number | string,
     sourceFps: number,
@@ -125,6 +127,8 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   onRemoveCue,
   onOffset,
   conversion,
+  distributeDisabledReason,
+  onDistribute,
   onConvertRate,
   canExport = true,
   canRevert = true,
@@ -240,6 +244,10 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
                   enabled={conversion !== undefined}
                   sourceFps={conversion?.sourceFps}
                   mediaFps={conversion?.mediaFps}
+                  distributeDisabledReason={distributeDisabledReason}
+                  onDistribute={() => {
+                    if (conversion) onDistribute?.(conversion.key);
+                  }}
                   onConvert={(from, to) => {
                     if (conversion) onConvertRate(conversion.key, from, to);
                   }}

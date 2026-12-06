@@ -4,7 +4,7 @@ import type { Getter } from 'jotai/vanilla';
 import { useCallback } from 'react';
 
 import { discardJob } from '@renderer/api';
-import { preserveCueKey } from '@renderer/shared/cue-identity';
+import { cueKey, preserveCueKey } from '@renderer/shared/cue-identity';
 import type { MoveCueGroup } from '@renderer/shared/cue-move';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import { playbackPositionAt } from '@renderer/shared/playback';
@@ -269,6 +269,55 @@ const editedCuesAtom = atom((get) =>
     : get(primaryCuesAtom)
 );
 
+function originalCues(get: Getter, key: number | string) {
+  if (typeof key === 'number')
+    return get(loadedMediaAtom)?.cuesByStream.get(key);
+  const result = get(stagedSubtitleOriginalFamily(key));
+  return result?.ok ? result.cues : undefined;
+}
+
+const subtitleDistributionAtom = atom((get) => {
+  const key = get(editedCueKeyAtom);
+  const cues = get(editedCuesAtom);
+  if (key === undefined || get(readOnlySubtitleAtom)) return undefined;
+  if (cues.length < 3)
+    return { reason: 'At least three cues are needed to distribute.' };
+  const editAnchors =
+    'Edit the timing of at least two cues to set the anchors.';
+  const edits = get(cueEditsAtom).get(key);
+  if (!edits) return { reason: editAnchors };
+  const sourceCues = edits.distributionSource ?? originalCues(get, key);
+  if (!sourceCues) return { reason: 'The source cue timings are unavailable.' };
+
+  const sources = new Map(sourceCues.map((cue) => [cueKey(cue), cue]));
+  const anchors = cues
+    .flatMap((cue) => {
+      const source = sources.get(cueKey(cue));
+      return source && (source.start !== cue.start || source.end !== cue.end)
+        ? [{ source, cue }]
+        : [];
+    })
+    .sort((a, b) => a.source.start - b.source.start);
+  const first = anchors[0];
+  const last = anchors.at(-1);
+  if (!first || !last || first === last) return { reason: editAnchors };
+  if (last.source.start <= first.source.start)
+    return { reason: 'Choose anchors with different source start times.' };
+  if (last.cue.start <= first.cue.start)
+    return { reason: 'The last anchor must start after the first anchor.' };
+
+  const interior = new Map<SubtitleCue, SubtitleCue>();
+  for (const cue of cues) {
+    const source = sources.get(cueKey(cue)) ?? cue;
+    if (source.start > first.source.start && source.start < last.source.start)
+      interior.set(cue, source);
+  }
+  if (interior.size === 0)
+    return { reason: 'There are no cues between the two anchors.' };
+
+  return { key, interior, first, last };
+});
+
 const subtitleConversionAtom = atom((get) => {
   const key = get(editedCueKeyAtom);
   if (
@@ -303,7 +352,9 @@ const hasUnsavedCueEditsAtom = atom((get) => {
   const edits = key === undefined ? undefined : get(cueEditsAtom).get(key);
   return (
     edits !== undefined &&
-    (!isEmptyCueEdits(edits) || edits.frameRate !== undefined)
+    (!isEmptyCueEdits(edits) ||
+      edits.frameRate !== undefined ||
+      edits.distributionSource !== undefined)
   );
 });
 
@@ -403,22 +454,15 @@ function updateCueEdits(
   const previous = edits.get(key) ?? EMPTY_CUE_EDITS;
   const next = update(previous);
   if (next === previous) return;
-  const staged =
-    typeof key === 'string'
-      ? store.get(stagedSubtitleOriginalFamily(key))
-      : undefined;
-  const original =
-    typeof key === 'number'
-      ? store.get(loadedMediaAtom)?.cuesByStream.get(key)
-      : staged?.ok
-        ? staged.cues
-        : undefined;
+  const original = originalCues(store.get, key);
   if (!original) return;
   const cues = applyCueEdits(original, next);
   const unchanged = isEmptyCueEdits(next) || haveSameCues(cues, original);
   if (unchanged) {
-    if (next.frameRate === undefined) edits.delete(key);
-    else edits.set(key, { ...EMPTY_CUE_EDITS, frameRate: next.frameRate });
+    const { frameRate, distributionSource } = next;
+    if (frameRate === undefined && distributionSource === undefined)
+      edits.delete(key);
+    else edits.set(key, { ...EMPTY_CUE_EDITS, frameRate, distributionSource });
   } else edits.set(key, next);
   store.set(cueEditsAtom, edits);
   stageCueEdits(key, unchanged ? undefined : cues);
@@ -600,6 +644,7 @@ function addCueAfter(index?: number): void {
   updateCueEdits(key, (edits) => ({
     ...EMPTY_CUE_EDITS,
     frameRate: edits.frameRate,
+    distributionSource: edits.distributionSource,
     cueList: cues.toSpliced(position, 0, { start, end, text: '' }),
   }));
   store.set(cueSearchAtom, '');
@@ -629,6 +674,7 @@ function removeCue(index: number): void {
   updateCueEdits(key, (edits) => ({
     ...EMPTY_CUE_EDITS,
     frameRate: edits.frameRate,
+    distributionSource: edits.distributionSource,
     cueList,
   }));
   if (selection !== undefined) {
@@ -656,6 +702,44 @@ export function offsetCues(delta: Milliseconds): void {
   }));
 }
 
+function retimeCue(
+  cue: SubtitleCue,
+  source: SubtitleCue,
+  transform: (time: Milliseconds) => Milliseconds
+): SubtitleCue {
+  const start = Math.max(0, Math.round(transform(source.start)));
+  const end = Math.max(
+    start + (source.end > source.start ? 1 : 0),
+    Math.round(transform(source.end))
+  );
+  if (cue.start === start && cue.end === end) return cue;
+  const retimed = { ...cue, start, end };
+  preserveCueKey(cue, retimed);
+  return retimed;
+}
+
+function distributeSubtitleCues(key: number | string): void {
+  const distribution = store.get(subtitleDistributionAtom);
+  if (!distribution || !('key' in distribution) || distribution.key !== key)
+    return;
+  const { first, last, interior } = distribution;
+  const ratio =
+    (last.cue.start - first.cue.start) /
+    (last.source.start - first.source.start);
+  const transform = (time: Milliseconds) =>
+    first.cue.start + (time - first.source.start) * ratio;
+  const cueList = store.get(editedCuesAtom).map((cue) => {
+    const source = interior.get(cue);
+    return source ? retimeCue(cue, source, transform) : cue;
+  });
+  updateCueEdits(key, (edits) => ({
+    ...EMPTY_CUE_EDITS,
+    cueList,
+    frameRate: edits.frameRate,
+    distributionSource: cueList,
+  }));
+}
+
 function convertSubtitleRate(
   key: number | string,
   sourceFps: number,
@@ -672,20 +756,15 @@ function convertSubtitleRate(
     return;
 
   const ratio = sourceFps / targetFps;
-  const cueList = store.get(editedCuesAtom).map((cue) => {
-    const start = Math.round(cue.start * ratio);
-    const end = Math.max(
-      start + (cue.end > cue.start ? 1 : 0),
-      Math.round(cue.end * ratio)
-    );
-    const converted = { ...cue, start, end };
-    preserveCueKey(cue, converted);
-    return converted;
-  });
-  updateCueEdits(key, () => ({
+  const transform = (time: Milliseconds) => time * ratio;
+  const cueList = store
+    .get(editedCuesAtom)
+    .map((cue) => retimeCue(cue, cue, transform));
+  updateCueEdits(key, (edits) => ({
     ...EMPTY_CUE_EDITS,
     cueList,
     frameRate: targetFps,
+    distributionSource: edits.distributionSource,
   }));
 }
 
@@ -838,6 +917,8 @@ export type SubtitleEditing = {
   conversion:
     { key: number | string; sourceFps?: number; mediaFps?: number } | undefined;
   convertSubtitleRate: typeof convertSubtitleRate;
+  distributeDisabledReason?: string;
+  distributeSubtitleCues: typeof distributeSubtitleCues;
   /** Resets all cue edits on the current track. */
   revertCues: () => void;
   /** Stages an export of the edited stream (see {@link exportCues}). */
@@ -874,6 +955,8 @@ export function useSubtitleEditing(): SubtitleEditing {
     offsetCues,
     conversion: useAtomValue(subtitleConversionAtom),
     convertSubtitleRate,
+    distributeDisabledReason: useAtomValue(subtitleDistributionAtom)?.reason,
+    distributeSubtitleCues,
     revertCues: revertCues,
     exportCues,
     canRevert: useAtomValue(canRevertCuesAtom),

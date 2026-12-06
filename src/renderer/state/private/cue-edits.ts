@@ -31,6 +31,8 @@ export type CueEdits = {
   cueList?: readonly SubtitleCue[];
   /** The target frame rate of the most recent conversion. */
   frameRate?: number;
+  /** Snapshot used to detect timing changes after the last distribution. */
+  distributionSource?: readonly SubtitleCue[];
   /** Global time shift applied to every cue of the stream. */
   offset: Milliseconds;
   /** Replacement text per cue index (indexes into the pristine cue list). */

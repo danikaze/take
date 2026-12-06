@@ -708,6 +708,10 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     await expect(fromRate).toHaveText('Select…');
     await expect(toRate).toHaveText('25 fps');
     await expect(convert).toBeDisabled();
+    await convert.locator('..').hover();
+    await expect(window.getByRole('tooltip')).toHaveText(
+      'Select a From and To frame rate.'
+    );
     await fromRate.click();
     await window.getByRole('option', { name: '30 fps', exact: true }).click();
     await convert.click();
@@ -759,7 +763,74 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     await window.getByRole('button', { name: 'Revert all edits' }).click();
     await changeFps.click();
     await expect(fromRate).toHaveText('Select…');
+    const distribute = convertDialog.getByRole('button', {
+      name: 'Distribute',
+      exact: true,
+    });
+    await expect(distribute).toBeDisabled();
+    await distribute.locator('..').hover();
+    await expect(window.getByRole('tooltip')).toHaveText(
+      'Edit the timing of at least two cues to set the anchors.'
+    );
     await convertDialog.getByRole('button', { name: 'Cancel' }).click();
+    const startTime = panel.getByLabel('Start', { exact: true });
+    const endTime = panel.getByLabel('End', { exact: true });
+    const middleCue = panel.getByRole('row', { name: /Someone.s coming/ });
+    const lastCue = panel.getByRole('row', { name: /Run!/ });
+    await middleCue.click();
+    await startTime.fill('00:00:02.800');
+    await lastCue.click();
+    await startTime.fill('00:00:05.000');
+    await changeFps.click();
+    await expect(distribute).toBeDisabled();
+    await distribute.locator('..').hover();
+    await expect(window.getByRole('tooltip')).toHaveText(
+      'There are no cues between the two anchors.'
+    );
+    await convertDialog.getByRole('button', { name: 'Cancel' }).click();
+    await middleCue.hover();
+    await middleCue.getByRole('button', { name: 'Add cue after' }).click();
+    await details.fill('Between anchors');
+    await lastCue.hover();
+    await lastCue.getByRole('button', { name: 'Add cue after' }).click();
+    await details.fill('After anchors');
+    const afterStart = await startTime.inputValue();
+    const afterEnd = await endTime.inputValue();
+    await changeFps.click();
+    await distribute.click();
+    await expect(startTime).toHaveValue(afterStart);
+    await expect(endTime).toHaveValue(afterEnd);
+    await lastCue.click();
+    await expect(startTime).toHaveValue('00:00:05.000');
+    await expect(endTime).toHaveValue('00:00:05.800');
+    await middleCue.click();
+    await expect(startTime).toHaveValue('00:00:02.800');
+    await expect(endTime).toHaveValue('00:00:04.000');
+    await panel.getByRole('row', { name: /Between anchors/ }).click();
+    await expect(startTime).toHaveValue('00:00:04.450');
+    await expect(endTime).toHaveValue('00:00:05.550');
+    await first.click();
+    await expect(startTime).toHaveValue('00:00:00.500');
+    await expect(endTime).toHaveValue('00:00:02.000');
+    await changeFps.click();
+    await expect(distribute).toBeDisabled();
+    await convertDialog.getByRole('button', { name: 'Cancel' }).click();
+    await startTime.fill('00:00:00.600');
+    const insideCue = panel.getByRole('row', { name: /Between anchors/ });
+    await insideCue.click();
+    await startTime.fill('00:00:04.750');
+    await changeFps.click();
+    await distribute.click();
+    await expect(startTime).toHaveValue('00:00:04.750');
+    await expect(endTime).toHaveValue('00:00:05.550');
+    await middleCue.click();
+    await expect(startTime).toHaveValue('00:00:03.016');
+    await expect(endTime).toHaveValue('00:00:04.277');
+    await lastCue.click();
+    await expect(startTime).toHaveValue('00:00:05.000');
+    await expect(endTime).toHaveValue('00:00:05.800');
+    await panel.getByRole('button', { name: 'Revert subtitle edits' }).click();
+    await window.getByRole('button', { name: 'Revert all edits' }).click();
     await first.hover();
     await first.getByRole('button', { name: 'Add cue after' }).click();
     await expect(details).toHaveValue('');

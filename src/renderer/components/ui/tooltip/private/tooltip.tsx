@@ -19,6 +19,8 @@ export type TooltipProps = {
   align?: 'center' | 'start' | 'end';
   /** Extra classes for the wrapping trigger span. */
   className?: string;
+  /** Lets keyboard users focus the wrapper of a disabled control. */
+  focusable?: boolean;
   /** The trigger element(s) the tooltip is attached to. */
   children: ReactNode;
 };
@@ -62,6 +64,7 @@ export const Tooltip: FC<TooltipProps> = ({
   side = 'top',
   align = 'center',
   className,
+  focusable,
   children,
 }) => {
   const [rect, setRect] = useState<DOMRect>();
@@ -100,6 +103,7 @@ export const Tooltip: FC<TooltipProps> = ({
   return (
     <span
       className={clsx('inline-flex', className)}
+      tabIndex={focusable ? 0 : undefined}
       aria-describedby={rect ? id : undefined}
       onMouseEnter={show}
       onMouseLeave={hide}
