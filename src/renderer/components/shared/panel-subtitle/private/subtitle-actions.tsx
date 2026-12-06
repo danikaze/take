@@ -213,11 +213,10 @@ export const SubtitleActions: FC<{
         <section className="mt-4 border-t border-line pt-4">
           <h3 className="mb-1 text-sm font-semibold">Distribute cues</h3>
           <p className="text-sm text-ink-soft">
-            Adjust the start times of two cues. The first and last cues with
-            edited timings become the anchors. Their start times set the spacing
-            and duration of the cues between them. Cues outside the range stay
-            in place. Each distribution sets the starting timings for the next
-            one.
+            Select at least three cues in the Subtitles panel or Timeline. The
+            first and last selected cues anchor the distribution. Their start
+            times set the spacing and duration of the other selected cues.
+            Adjust the anchors before distributing to change the spacing.
           </p>
           <svg
             viewBox="0 0 340 76"

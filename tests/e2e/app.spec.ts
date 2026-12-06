@@ -350,10 +350,20 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await nextCue.click();
   await expect(window.locator('textarea')).toHaveValue('ここはどこだ？');
   await expect(previousCue).toBeDisabled();
-  await window.keyboard.press('Shift+ArrowRight');
+  await window.keyboard.down('Shift');
+  await window.keyboard.down('ArrowRight');
   await expect(window.locator('textarea')).toHaveValue('静かに。誰か来る。');
-  await window.keyboard.press('Shift+ArrowLeft');
+  await window.keyboard.down('ArrowRight');
+  await expect(window.locator('textarea')).not.toHaveValue(
+    '静かに。誰か来る。'
+  );
+  await window.keyboard.up('ArrowRight');
+  await window.keyboard.down('ArrowLeft');
+  await expect(window.locator('textarea')).toHaveValue('静かに。誰か来る。');
+  await window.keyboard.down('ArrowLeft');
   await expect(window.locator('textarea')).toHaveValue('ここはどこだ？');
+  await window.keyboard.up('ArrowLeft');
+  await window.keyboard.up('Shift');
 
   const cueText = window.locator('textarea');
   await cueText.press('End');
@@ -384,25 +394,47 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await window.keyboard.press('c');
   await expect(center).toBeDisabled();
 
-  const modes = window.getByRole('group', { name: 'Cue move mode' });
-  const modeNames = [
-    'Move one cue',
-    'Move all cues in the track',
-    'Move this cue and all cues starting at or after it',
-    'Move this cue and all cues starting at or before it',
-  ];
-  for (const name of [...modeNames.slice(1), modeNames[0]!]) {
-    await window.keyboard.press('z');
-    await expect(
-      modes.getByRole('button', { name, exact: true })
-    ).toHaveAttribute('aria-pressed', 'true');
-  }
-  for (const name of [...modeNames].reverse()) {
-    await window.keyboard.press('Shift+Z');
-    await expect(
-      modes.getByRole('button', { name, exact: true })
-    ).toHaveAttribute('aria-pressed', 'true');
-  }
+  const cueRows = window
+    .getByRole('table')
+    .getByRole('row')
+    .filter({
+      has: window.getByRole('cell'),
+    });
+  const selectedRows = window
+    .getByRole('table')
+    .getByRole('row', { selected: true });
+  const firstCueRow = cueRows.nth(0);
+  const secondCueRow = cueRows.nth(1);
+  const thirdCueRow = cueRows.nth(2);
+  await secondCueRow.click();
+  await expect(selectedRows).toHaveCount(1);
+  await window.keyboard.press('BracketLeft');
+  await expect(firstCueRow).toHaveAttribute('aria-selected', 'true');
+  await expect(firstTimelineCue).toHaveAttribute('aria-pressed', 'true');
+  await window.keyboard.press('Shift+BracketLeft');
+  await expect(firstCueRow).toHaveAttribute('aria-selected', 'false');
+  await expect(firstTimelineCue).toHaveAttribute('aria-pressed', 'false');
+  await window.keyboard.press('BracketRight');
+  await expect(thirdCueRow).toHaveAttribute('aria-selected', 'true');
+  await window.keyboard.press('Shift+BracketRight');
+  await expect(selectedRows).toHaveCount(1);
+
+  const seekBar = window.getByRole('slider', { name: 'Seek' });
+  const selectionPlayhead = (await seekBar.getAttribute('aria-valuenow'))!;
+  await thirdCueRow.click({ modifiers: ['Control'] });
+  await expect(selectedRows).toHaveCount(2);
+  await expect(seekBar).toHaveAttribute('aria-valuenow', selectionPlayhead);
+  await thirdCueRow.click({ modifiers: ['Control'] });
+  await expect(selectedRows).toHaveCount(1);
+  await firstCueRow.click({ modifiers: ['Shift'] });
+  await expect(selectedRows).toHaveCount(3);
+  await expect(seekBar).toHaveAttribute('aria-valuenow', selectionPlayhead);
+  await firstCueRow.click({ modifiers: ['Shift'] });
+  await expect(selectedRows).toHaveCount(0);
+  await window.keyboard.press('BracketLeft');
+  await expect(firstCueRow).toHaveAttribute('aria-selected', 'true');
+  await expect(secondCueRow).toHaveAttribute('aria-selected', 'true');
+  await expect(thirdCueRow).toHaveAttribute('aria-selected', 'false');
 
   // Keep the cue list short enough to exercise scrolling at this viewport.
   const cueViewport = window.getByRole('table').locator('..');

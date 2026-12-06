@@ -5,7 +5,10 @@ import { useCallback } from 'react';
 
 import { discardJob } from '@renderer/api';
 import { cueKey, preserveCueKey } from '@renderer/shared/cue-identity';
-import type { MoveCueGroup } from '@renderer/shared/cue-move';
+import type {
+  CueSelectionModifiers,
+  MoveCueGroup,
+} from '@renderer/shared/cue-move';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import { playbackPositionAt } from '@renderer/shared/playback';
 import { matchCueLanguages } from '@renderer/shared/subtitle-cue-languages';
@@ -41,6 +44,7 @@ import {
   editingSecondarySubtitleAtom,
   primarySubtitleIndexAtom,
   selectedCueIndexAtom,
+  selectedCueIndicesAtom,
   timelineWindowDurationAtom,
 } from './private/subtitle-editing-atoms';
 import {
@@ -280,40 +284,32 @@ const subtitleDistributionAtom = atom((get) => {
   const key = get(editedCueKeyAtom);
   const cues = get(editedCuesAtom);
   if (key === undefined || get(readOnlySubtitleAtom)) return undefined;
-  if (cues.length < 3)
-    return { reason: 'At least three cues are needed to distribute.' };
-  const editAnchors =
-    'Edit the timing of at least two cues to set the anchors.';
+  const selected = get(selectedCueIndicesAtom);
+  if (selected.size < 3)
+    return { reason: 'Select at least three cues to distribute.' };
   const edits = get(cueEditsAtom).get(key);
-  if (!edits) return { reason: editAnchors };
-  const sourceCues = edits.distributionSource ?? originalCues(get, key);
+  const sourceCues = edits?.distributionSource ?? originalCues(get, key);
   if (!sourceCues) return { reason: 'The source cue timings are unavailable.' };
 
   const sources = new Map(sourceCues.map((cue) => [cueKey(cue), cue]));
-  const anchors = cues
-    .flatMap((cue) => {
-      const source = sources.get(cueKey(cue));
-      return source && (source.start !== cue.start || source.end !== cue.end)
-        ? [{ source, cue }]
-        : [];
+  const ordered = [...selected]
+    .flatMap((index) => {
+      const cue = cues[index];
+      return cue ? [{ cue, source: sources.get(cueKey(cue)) ?? cue }] : [];
     })
     .sort((a, b) => a.source.start - b.source.start);
-  const first = anchors[0];
-  const last = anchors.at(-1);
-  if (!first || !last || first === last) return { reason: editAnchors };
+  const first = ordered[0];
+  const last = ordered.at(-1);
+  if (!first || !last || ordered.length < 3)
+    return { reason: 'Select at least three cues to distribute.' };
   if (last.source.start <= first.source.start)
     return { reason: 'Choose anchors with different source start times.' };
   if (last.cue.start <= first.cue.start)
     return { reason: 'The last anchor must start after the first anchor.' };
 
-  const interior = new Map<SubtitleCue, SubtitleCue>();
-  for (const cue of cues) {
-    const source = sources.get(cueKey(cue)) ?? cue;
-    if (source.start > first.source.start && source.start < last.source.start)
-      interior.set(cue, source);
-  }
-  if (interior.size === 0)
-    return { reason: 'There are no cues between the two anchors.' };
+  const interior = new Map(
+    ordered.slice(1, -1).map(({ cue, source }) => [cue, source])
+  );
 
   return { key, interior, first, last };
 });
@@ -470,35 +466,96 @@ function updateCueEdits(
 
 /**
  * Selects a cue (table row or timeline block — they share this selection)
- * and seeks playback to its start, so the preview shows it.
+ * and seeks playback to its start on an unmodified click.
  *
  * @param cueIndex - Index into the full cue list.
  */
-export function selectCue(cueIndex: number): void {
-  store.set(selectedCueIndexAtom, cueIndex);
-  const cue = store.get(editedCuesAtom)[cueIndex];
-  if (cue) seek(cue.start);
+export function selectCue(
+  cueIndex: number,
+  modifiers?: CueSelectionModifiers
+): void {
+  const cues = store.get(editedCuesAtom);
+  const cue = cues[cueIndex];
+  if (!cue) return;
+  const anchor = store.get(selectedCueIndexAtom);
+  const selected = new Set(store.get(selectedCueIndicesAtom));
+  const remove = selected.has(cueIndex);
+  if (modifiers?.shiftKey && anchor !== undefined && cues[anchor]) {
+    // Keep the anchor even if this range removes it from the selection.
+    const order = cueIndicesByStart(cues);
+    const start = order.indexOf(anchor);
+    const end = order.indexOf(cueIndex);
+    for (const index of order.slice(
+      Math.min(start, end),
+      Math.max(start, end) + 1
+    )) {
+      if (remove) selected.delete(index);
+      else selected.add(index);
+    }
+  } else {
+    store.set(selectedCueIndexAtom, cueIndex);
+    if (modifiers?.ctrlKey || modifiers?.metaKey) {
+      if (remove) selected.delete(cueIndex);
+      else selected.add(cueIndex);
+    } else {
+      selected.clear();
+      selected.add(cueIndex);
+    }
+  }
+  store.set(selectedCueIndicesAtom, selected);
+  if (!modifiers?.ctrlKey && !modifiers?.metaKey && !modifiers?.shiftKey)
+    seek(cue.start);
 }
 
-/** Clears the selected cue while leaving the editor on its current track. */
+/** Updates selection strictly before or after its anchor. */
+export function selectCuesRelativeToAnchor(
+  direction: -1 | 1,
+  select: boolean
+): void {
+  const anchor = store.get(selectedCueIndexAtom);
+  const cues = store.get(editedCuesAtom);
+  const cue = anchor === undefined ? undefined : cues[anchor];
+  if (!cue) return;
+  const selected = new Set(store.get(selectedCueIndicesAtom));
+  cues.forEach(({ start }, index) => {
+    if ((start - cue.start) * direction <= 0) return;
+    if (select) selected.add(index);
+    else selected.delete(index);
+  });
+  store.set(selectedCueIndicesAtom, selected);
+}
+
+/** Clears the cue selection while leaving the editor on its current track. */
 function clearCueSelection(): void {
   store.set(selectedCueIndexAtom, undefined);
+  store.set(selectedCueIndicesAtom, new Set());
 }
 
 /** Opens the upper lane's cue in the editor. */
-function selectPrimaryTimelineCue(cueIndex: number): void {
+function selectPrimaryTimelineCue(
+  cueIndex: number,
+  modifiers?: CueSelectionModifiers
+): void {
+  if (store.get(editingSecondarySubtitleAtom)) clearCueSelection();
   store.set(editingSecondarySubtitleAtom, false);
-  selectTimelineCue(cueIndex);
+  selectTimelineCue(cueIndex, modifiers);
 }
 
 /** Opens the lower lane's cue in the editor. */
-function selectSecondaryTimelineCue(cueIndex: number): void {
+function selectSecondaryTimelineCue(
+  cueIndex: number,
+  modifiers?: CueSelectionModifiers
+): void {
+  if (!store.get(editingSecondarySubtitleAtom)) clearCueSelection();
   store.set(editingSecondarySubtitleAtom, true);
-  selectTimelineCue(cueIndex);
+  selectTimelineCue(cueIndex, modifiers);
 }
 
 /** Selects the row even when a search currently excludes it. */
-function selectTimelineCue(cueIndex: number): void {
+function selectTimelineCue(
+  cueIndex: number,
+  modifiers?: CueSelectionModifiers
+): void {
   const cue = store.get(editedCuesAtom)[cueIndex];
   const query = store.get(cueSearchAtom).trim().toLowerCase();
   if (
@@ -508,7 +565,7 @@ function selectTimelineCue(cueIndex: number): void {
   ) {
     store.set(cueSearchAtom, '');
   }
-  selectCue(cueIndex);
+  selectCue(cueIndex, modifiers);
   store.set(cueRevealRequestAtom, (request) => request + 1);
 }
 
@@ -697,6 +754,16 @@ function removeCue(index: number): void {
     distributionSource: edits.distributionSource,
     cueList,
   }));
+  const selected = new Set(store.get(selectedCueIndicesAtom));
+  const removedSelection = selected.delete(index);
+  const remaining = new Set(
+    [...selected].map((selectedIndex) =>
+      selectedIndex > index ? selectedIndex - 1 : selectedIndex
+    )
+  );
+  if (removedSelection && remaining.size === 0 && nextSelection !== undefined)
+    remaining.add(nextSelection > index ? nextSelection - 1 : nextSelection);
+  store.set(selectedCueIndicesAtom, remaining);
   if (selection !== undefined) {
     store.set(
       selectedCueIndexAtom,
@@ -738,9 +805,17 @@ function retimeCue(
   return retimed;
 }
 
-function distributeSubtitleCues(key: number | string): void {
+/** Distributes the active selection, optionally scoped to the dialog's track. */
+export function distributeSubtitleCues(
+  key = store.get(editedCueKeyAtom)
+): void {
   const distribution = store.get(subtitleDistributionAtom);
-  if (!distribution || !('key' in distribution) || distribution.key !== key)
+  if (
+    key === undefined ||
+    !distribution ||
+    !('key' in distribution) ||
+    distribution.key !== key
+  )
     return;
   const { first, last, interior } = distribution;
   const ratio =
@@ -925,9 +1000,10 @@ export type SubtitleEditing = {
   setSearch: (search: string) => void;
   /** Index of the selected cue, if any. */
   selectedIndex: number | undefined;
+  selectedIndices?: ReadonlySet<number>;
   cueRevealRequest: number;
   /** Selects a cue and seeks to it (see {@link selectCue}). */
-  selectCue: (cueIndex: number) => void;
+  selectCue: typeof selectCue;
   /** Edits a cue's text and/or times (see {@link changeCue}). */
   changeCue: (cueIndex: number, cue: SubtitleCue) => void;
   replaceCueTexts: typeof replaceCueTexts;
@@ -969,6 +1045,7 @@ export function useSubtitleEditing(): SubtitleEditing {
     search,
     setSearch,
     selectedIndex: useAtomValue(clampedSelectedCueAtom),
+    selectedIndices: useAtomValue(selectedCueIndicesAtom),
     cueRevealRequest: useAtomValue(cueRevealRequestAtom),
     selectCue,
     changeCue,
@@ -999,7 +1076,7 @@ export type TimelineView = {
   cueLanguages?: CueLanguages;
   secondaryCueLanguages?: CueLanguages;
   /** Opens a cue from the second lane in the editor. */
-  selectSecondaryCue: ((cueIndex: number) => void) | undefined;
+  selectSecondaryCue: typeof selectCue | undefined;
   /** Edits the second embedded stream's cues by their index. */
   changeSecondaryCue:
     ((cueIndex: number, cue: SubtitleCue) => void) | undefined;
@@ -1024,12 +1101,16 @@ export type TimelineView = {
   waveform: WaveformState | undefined;
   /** Index of the selected cue in the upper lane, if any. */
   selectedIndex: number | undefined;
+  selectedIndices?: ReadonlySet<number>;
   /** Index of the selected cue in the lower lane, if any. */
   secondarySelectedIndex: number | undefined;
+  secondarySelectedIndices?: ReadonlySet<number>;
   /** Clears the cue selection shared by the Timeline and the cue table. */
   clearCueSelection: () => void;
+  distributeCues: () => void;
+  distributeDisabledReason?: string;
   /** Selects a cue block (see {@link selectCue}). */
-  selectCue: (cueIndex: number) => void;
+  selectCue: typeof selectCue;
   /** Edits a cue's times — the timeline's block drags (see {@link changeCue}). */
   changeCue: ((cueIndex: number, cue: SubtitleCue) => void) | undefined;
   moveCueGroup?: MoveCueGroup;
@@ -1063,6 +1144,7 @@ export function useTimeline(): TimelineView {
   const primaryIndex = useAtomValue(primarySubtitleIndexAtom);
   const editingSecondary = useAtomValue(editingSecondarySubtitleAtom);
   const selectedIndex = useAtomValue(clampedSelectedCueAtom);
+  const selectedIndices = useAtomValue(selectedCueIndicesAtom);
   const duration = useAtomValue(playbackDurationAtom);
   const windowDuration = useAtomValue(effectiveTimelineWindowAtom);
   const { min, max } = timelineWindowBounds(duration);
@@ -1091,6 +1173,7 @@ export function useTimeline(): TimelineView {
       moveTrackCues(secondaryKey, secondaryStaged, targets, shift),
     [secondaryKey, secondaryStaged]
   );
+  const distribution = useAtomValue(subtitleDistributionAtom);
   return {
     cues: useAtomValue(primaryCuesAtom),
     cueLanguages: useAtomValue(primaryCueLanguagesAtom),
@@ -1108,7 +1191,15 @@ export function useTimeline(): TimelineView {
     waveform: useAtomValue(selectedWaveformAtom),
     selectedIndex: editingSecondary ? undefined : selectedIndex,
     secondarySelectedIndex: editingSecondary ? selectedIndex : undefined,
+    selectedIndices: editingSecondary ? undefined : selectedIndices,
+    secondarySelectedIndices: editingSecondary ? selectedIndices : undefined,
     clearCueSelection,
+    distributeCues: distributeSubtitleCues,
+    distributeDisabledReason:
+      distribution?.reason ??
+      (distribution
+        ? undefined
+        : 'Select an editable subtitle track to distribute cues.'),
     selectCue: selectPrimaryTimelineCue,
     changeCue:
       primaryIndex !== undefined || primaryStaged?.editable

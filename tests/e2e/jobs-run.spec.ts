@@ -835,6 +835,9 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     await window.getByRole('button', { name: 'Revert all edits' }).click();
     await openConvertFps();
     await expect(fromRate).toHaveText('Select…');
+    const distributeFromTimeline = window.getByRole('button', {
+      name: 'Distribute selected cues',
+    });
     const distribute = convertDialog.getByRole('button', {
       name: 'Distribute',
       exact: true,
@@ -842,9 +845,10 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     await expect(distribute).toBeDisabled();
     await distribute.locator('..').hover();
     await expect(window.getByRole('tooltip')).toHaveText(
-      'Edit the timing of at least two cues to set the anchors.'
+      'Select at least three cues to distribute.'
     );
     await convertDialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(distributeFromTimeline).toBeDisabled();
     const startTime = panel.getByLabel('Start', { exact: true });
     const endTime = panel.getByLabel('End', { exact: true });
     const middleCue = panel.getByRole('row', { name: /Someone.s coming/ });
@@ -857,7 +861,7 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     await expect(distribute).toBeDisabled();
     await distribute.locator('..').hover();
     await expect(window.getByRole('tooltip')).toHaveText(
-      'There are no cues between the two anchors.'
+      'Select at least three cues to distribute.'
     );
     await convertDialog.getByRole('button', { name: 'Cancel' }).click();
     await middleCue.hover();
@@ -868,8 +872,12 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     await details.fill('After anchors');
     const afterStart = await startTime.inputValue();
     const afterEnd = await endTime.inputValue();
-    await openConvertFps();
-    await distribute.click();
+    const insideCue = panel.getByRole('row', { name: /Between anchors/ });
+    await middleCue.click();
+    await lastCue.click({ modifiers: ['Control'] });
+    await insideCue.click({ modifiers: ['Control'] });
+    await window.keyboard.press('ControlOrMeta+d');
+    await panel.getByRole('row', { name: /After anchors/ }).click();
     await expect(startTime).toHaveValue(afterStart);
     await expect(endTime).toHaveValue(afterEnd);
     await lastCue.click();
@@ -888,11 +896,13 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     await expect(distribute).toBeDisabled();
     await convertDialog.getByRole('button', { name: 'Cancel' }).click();
     await startTime.fill('00:00:00.600');
-    const insideCue = panel.getByRole('row', { name: /Between anchors/ });
     await insideCue.click();
     await startTime.fill('00:00:04.750');
-    await openConvertFps();
-    await distribute.click();
+    await middleCue.click({ modifiers: ['Control'] });
+    await first.click({ modifiers: ['Control'] });
+    await expect(distributeFromTimeline).toBeEnabled();
+    await distributeFromTimeline.click();
+    await insideCue.click();
     await expect(startTime).toHaveValue('00:00:04.750');
     await expect(endTime).toHaveValue('00:00:05.550');
     await middleCue.click();

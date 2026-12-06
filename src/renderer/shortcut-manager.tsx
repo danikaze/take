@@ -12,7 +12,6 @@ import { useNavigation } from '@renderer/state/navigation';
 import { readSetting } from '@renderer/state/settings';
 import {
   centerTimeline,
-  cycleTimelineCueMoveMode,
   focusSubtitleSearch,
   isShortcutCaptureActive,
   navigateTimelineCue,
@@ -20,7 +19,11 @@ import {
   zoomTimelineIn,
   zoomTimelineOut,
 } from '@renderer/state/shortcuts';
-import { addCueAtPlayhead } from '@renderer/state/subtitle-editing';
+import {
+  addCueAtPlayhead,
+  distributeSubtitleCues,
+  selectCuesRelativeToAnchor,
+} from '@renderer/state/subtitle-editing';
 import {
   adjustVolume,
   closeFile,
@@ -76,10 +79,16 @@ const WORKSPACE_ACTIONS: Record<
   [ShortcutCommand.ZoomTimelineIn]: zoomTimelineIn,
   [ShortcutCommand.ZoomTimelineOut]: zoomTimelineOut,
   [ShortcutCommand.AddCueAtPlayhead]: addCueAtPlayhead,
+  [ShortcutCommand.DistributeSelectedCues]: () => distributeSubtitleCues(),
   [ShortcutCommand.FocusCueSearch]: focusSubtitleSearch,
   [ShortcutCommand.FindAndReplaceCues]: openSubtitleFindReplace,
-  [ShortcutCommand.NextCueMoveMode]: () => cycleTimelineCueMoveMode(1),
-  [ShortcutCommand.PreviousCueMoveMode]: () => cycleTimelineCueMoveMode(-1),
+  [ShortcutCommand.SelectPreviousCues]: () =>
+    selectCuesRelativeToAnchor(-1, true),
+  [ShortcutCommand.DeselectPreviousCues]: () =>
+    selectCuesRelativeToAnchor(-1, false),
+  [ShortcutCommand.SelectLaterCues]: () => selectCuesRelativeToAnchor(1, true),
+  [ShortcutCommand.DeselectLaterCues]: () =>
+    selectCuesRelativeToAnchor(1, false),
   [ShortcutCommand.NextAudio]: () => cycleAudio(1),
   [ShortcutCommand.PreviousAudio]: () => cycleAudio(-1),
   [ShortcutCommand.NextSubtitle]: () => cycleSubtitle(1),

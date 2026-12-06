@@ -32,11 +32,12 @@ export const cueEditsAtom = atom<ReadonlyMap<number | string, CueEdits>>(
   new Map()
 );
 
-/**
- * Index (into the full cue list) of the selected cue. May go stale when the
- * cue list changes — consumers read it through the clamped derivation in
- * `subtitle-editing.ts`.
- */
+/** Selected indices in the active track's full cue list. */
+export const selectedCueIndicesAtom = atom<ReadonlySet<number>>(
+  new Set<number>()
+);
+
+/** Range selection anchor and details cue, even when toggled out of the selection. */
 export const selectedCueIndexAtom = atom<number | undefined>(undefined);
 
 /** Text filter of the cue table. */
@@ -74,6 +75,7 @@ export const resetSubtitleEditingAtom = atom(null, (_get, set) => {
   set(cueEditsAtom, new Map());
   set(appliedCueEditsAtom, new Map());
   set(selectedCueIndexAtom, undefined);
+  set(selectedCueIndicesAtom, new Set());
   set(cueSearchAtom, '');
   set(timelineWindowDurationAtom, DEFAULT_TIMELINE_WINDOW);
 });

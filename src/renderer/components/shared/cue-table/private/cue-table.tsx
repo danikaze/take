@@ -7,6 +7,7 @@ import { AddIcon, RemoveIcon } from '@renderer/components/ui/icons';
 import { SubtitleText } from '@renderer/components/ui/subtitle-text';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { cueKey } from '@renderer/shared/cue-identity';
+import type { CueSelectionModifiers } from '@renderer/shared/cue-move';
 import type { OverlapWarning } from '@shared/api';
 import type { SubtitleCue } from '@shared/media';
 import { formatSecondsBrief, formatTimecode } from '@shared/utils/format';
@@ -32,12 +33,13 @@ export type CueTableProps = {
   items: readonly CueTableItem[];
   /** Full-list index of the selected cue, if any. */
   selectedIndex?: number;
+  selectedIndices?: ReadonlySet<number>;
   /** Changes when the Timeline requests that the selected row be revealed. */
   revealRequest?: number;
   /** Uses the Timeline's secondary track color for the selected row. */
   secondaryTrack?: boolean;
   /** Called with the cue's full-list index when a row is clicked. */
-  onSelectCue?: (index: number) => void;
+  onSelectCue?: (index: number, modifiers?: CueSelectionModifiers) => void;
   onAddCueAfter?: (index: number) => void;
   onRemoveCue?: (index: number) => void;
   /** Which overlapping rows to tint red. */
@@ -58,6 +60,7 @@ export type CueTableProps = {
 export const CueTable: FC<CueTableProps> = memo(function CueTable({
   items,
   selectedIndex,
+  selectedIndices,
   revealRequest,
   secondaryTrack,
   onSelectCue,
@@ -129,6 +132,13 @@ export const CueTable: FC<CueTableProps> = memo(function CueTable({
               previousByLanguage.set(language, cue);
             }
             const overlaps = previous !== undefined && cue.start < previous.end;
+            const selected =
+              selectedIndices?.has(index) ?? index === selectedIndex;
+            const background = selected
+              ? selectedBackground
+              : overlaps
+                ? 'bg-danger-soft'
+                : 'hover:bg-app';
             return (
               <CueRow
                 key={cueKey(cue)}
@@ -137,13 +147,8 @@ export const CueTable: FC<CueTableProps> = memo(function CueTable({
                 cue={cue}
                 language={language}
                 rowRef={index === selectedIndex ? selectedRowRef : undefined}
-                background={
-                  index === selectedIndex
-                    ? selectedBackground
-                    : overlaps
-                      ? 'bg-danger-soft'
-                      : 'hover:bg-app'
-                }
+                selected={selected}
+                background={background}
                 onSelectCue={onSelectCue}
                 onAddCueAfter={onAddCueAfter}
                 onRemoveCue={onRemoveCue}
@@ -160,6 +165,7 @@ type CueRowProps = CueTableItem &
   Pick<CueTableProps, 'onSelectCue' | 'onAddCueAfter' | 'onRemoveCue'> & {
     rowRef?: Ref<HTMLTableRowElement>;
     background: string;
+    selected: boolean;
   };
 
 const CueRow = memo(function CueRow({
@@ -169,6 +175,7 @@ const CueRow = memo(function CueRow({
   language,
   rowRef,
   background,
+  selected,
   onSelectCue,
   onAddCueAfter,
   onRemoveCue,
@@ -176,15 +183,19 @@ const CueRow = memo(function CueRow({
   return (
     <tr
       ref={rowRef}
+      aria-selected={selected}
       onClick={(event) => {
         const selection = event.currentTarget.ownerDocument.getSelection();
         if (
+          !event.shiftKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
           selection &&
           !selection.isCollapsed &&
           selection.containsNode(event.currentTarget, true)
         )
           return;
-        onSelectCue?.(index);
+        onSelectCue?.(index, event);
       }}
       className={clsx('group cursor-pointer align-top', background)}
     >

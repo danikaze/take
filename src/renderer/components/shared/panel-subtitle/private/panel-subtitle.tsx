@@ -17,6 +17,7 @@ import { AddIcon, LanguageFlag } from '@renderer/components/ui/icons';
 import { Input } from '@renderer/components/ui/input';
 import { Spinner } from '@renderer/components/ui/spinner';
 import { cueTimingSource } from '@renderer/shared/cue-identity';
+import type { CueSelectionModifiers } from '@renderer/shared/cue-move';
 import type { MediaQueryErrorKind, OverlapWarning } from '@shared/api';
 import { MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
 import type { SubtitleCue, SubtitleStreamDescriptor } from '@shared/media';
@@ -53,6 +54,7 @@ export type PanelSubtitleProps = {
   readError?: MediaQueryErrorKind;
   /** Index (into `cues`) of the selected cue, if any. */
   selectedIndex?: number;
+  selectedIndices?: ReadonlySet<number>;
   cueRevealRequest?: number;
   /** Uses the Timeline's secondary track color for the selected cue. */
   secondaryTrack?: boolean;
@@ -65,7 +67,7 @@ export type PanelSubtitleProps = {
   /** Called with the new filter text on every keystroke. */
   onSearchChange?: (search: string) => void;
   /** Called with the cue index when a row is clicked. */
-  onSelectCue?: (index: number) => void;
+  onSelectCue?: (index: number, modifiers?: CueSelectionModifiers) => void;
   onRevealCue?: (index: number) => void;
   /** Called with the cue index and the updated cue on any edit (text/times). */
   onCueChange?: (index: number, cue: SubtitleCue) => void;
@@ -125,6 +127,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   loading,
   readError,
   selectedIndex,
+  selectedIndices,
   cueRevealRequest,
   secondaryTrack,
   search = '',
@@ -343,6 +346,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
           overlapWarning={overlapWarning}
           multilingual={stream?.language === MERGED_SUBTITLE_LANGUAGE}
           selectedIndex={selectedIndex}
+          selectedIndices={selectedIndices}
           revealRequest={cueRevealRequest}
           secondaryTrack={secondaryTrack}
           onSelectCue={onSelectCue}

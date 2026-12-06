@@ -4,14 +4,17 @@ import type { FC } from 'react';
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
 import {
-  CueMoveIcon,
+  DistributeCuesIcon,
   LanguageFlag,
   NormalizeWaveformIcon,
 } from '@renderer/components/ui/icons';
 import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { useAppConstants } from '@renderer/shared/app-constants';
-import type { CueMoveMode, MoveCueGroup } from '@renderer/shared/cue-move';
+import type {
+  CueSelectionModifiers,
+  MoveCueGroup,
+} from '@renderer/shared/cue-move';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import type { CueLanguages } from '@renderer/shared/subtitle-cue-languages';
 import type { AudioStreamDescriptor, SubtitleCue } from '@shared/media';
@@ -33,7 +36,10 @@ export type TimelineProps = {
   cueLanguages?: CueLanguages;
   secondaryCueLanguages?: CueLanguages;
   /** Selects a cue in the lower lane. */
-  onSelectSecondaryCue?: (index: number) => void;
+  onSelectSecondaryCue?: (
+    index: number,
+    modifiers?: CueSelectionModifiers
+  ) => void;
   /** Edits the times of a cue in the lower lane. */
   onChangeSecondaryCue?: (index: number, cue: SubtitleCue) => void;
   onMoveSecondaryCueGroup?: MoveCueGroup;
@@ -49,8 +55,10 @@ export type TimelineProps = {
   windowDuration: Milliseconds;
   /** Index (into `cues`) of the selected cue block, if any. */
   selectedIndex?: number;
+  selectedIndices?: ReadonlySet<number>;
   /** Index of the selected cue in the lower lane, if any. */
   secondarySelectedIndex?: number;
+  secondarySelectedIndices?: ReadonlySet<number>;
   /**
    * How the strip divides its height below the ruler (the "Timeline layout"
    * setting): waveform/cues 50/50, a taller cue lane, or cue blocks overlaid
@@ -82,12 +90,13 @@ export type TimelineProps = {
     center: () => void;
     zoomIn?: () => void;
     zoomOut?: () => void;
-    cycleCueMoveMode: (direction: -1 | 1) => void;
   }) => () => void;
   /** Called with the cue index when a block is clicked. */
-  onSelectCue?: (index: number) => void;
+  onSelectCue?: (index: number, modifiers?: CueSelectionModifiers) => void;
   /** Clears the selected cue on a background click. */
   onClearCueSelection?: () => void;
+  onDistributeCues?: () => void;
+  distributeDisabledReason?: string;
   /**
    * Called with a cue's new times while its block is dragged: the body moves
    * the whole cue (duration preserved), the left/right edge edits start/end
@@ -111,21 +120,6 @@ export type TimelineProps = {
    */
   onZoomBy?: (factor: number) => void;
 };
-
-const CUE_MOVE_MODES = [
-  { mode: 'single', label: 'Move one cue', filled: [1] },
-  { mode: 'all', label: 'Move all cues in the track', filled: [0, 1, 2] },
-  {
-    mode: 'later',
-    label: 'Move this cue and all cues starting at or after it',
-    filled: [1, 2],
-  },
-  {
-    mode: 'earlier',
-    label: 'Move this cue and all cues starting at or before it',
-    filled: [0, 1],
-  },
-] as const;
 
 /** The waveform-source label for one audio stream (`audio #1 (jpn)`). */
 function audioSourceLabel(stream: AudioStreamDescriptor): string {
@@ -160,7 +154,9 @@ export const Timeline: FC<TimelineProps> = ({
   duration,
   windowDuration,
   selectedIndex,
+  selectedIndices,
   secondarySelectedIndex,
+  secondarySelectedIndices,
   layout = 'split',
   audioStreams = [],
   selectedAudioIndex,
@@ -172,6 +168,8 @@ export const Timeline: FC<TimelineProps> = ({
   registerControls,
   onSelectCue,
   onClearCueSelection,
+  onDistributeCues,
+  distributeDisabledReason,
   onChangeCue,
   onMoveCueGroup,
   onSeek,
@@ -190,27 +188,14 @@ export const Timeline: FC<TimelineProps> = ({
    */
   const [panCenter, setPanCenter] = useState<Milliseconds>();
   const centerOnPlayhead = useCallback(() => setPanCenter(undefined), []);
-  const [cueMoveMode, setCueMoveMode] = useState<CueMoveMode>('single');
-  const canMoveCues = Boolean(onMoveCueGroup || onMoveSecondaryCueGroup);
   useEffect(
     () =>
       registerControls?.({
         center: centerOnPlayhead,
         zoomIn: canZoomIn ? onZoomIn : undefined,
         zoomOut: canZoomOut ? onZoomOut : undefined,
-        cycleCueMoveMode: (direction) => {
-          if (!canMoveCues) return;
-          setCueMoveMode((current) => {
-            const index = CUE_MOVE_MODES.findIndex(
-              ({ mode }) => mode === current
-            );
-            const count = CUE_MOVE_MODES.length;
-            return CUE_MOVE_MODES[(index + direction + count) % count]!.mode;
-          });
-        },
       }),
     [
-      canMoveCues,
       canZoomIn,
       canZoomOut,
       centerOnPlayhead,
@@ -269,29 +254,26 @@ export const Timeline: FC<TimelineProps> = ({
             onSelectCue={onSelectCue && jumpToPrimaryCue}
             onSelectSecondaryCue={onSelectSecondaryCue && jumpToSecondaryCue}
           />
-          {(onMoveCueGroup || onMoveSecondaryCueGroup) && (
+          {onDistributeCues && (
             <>
               <span aria-hidden="true" className="h-4 w-px shrink-0 bg-line" />
-              <div
-                role="group"
-                aria-label="Cue move mode"
-                className="flex gap-1"
+              <Tooltip
+                content={distributeDisabledReason ?? 'Distribute selected cues'}
+                className={
+                  distributeDisabledReason && '[&>button]:pointer-events-none'
+                }
+                focusable={distributeDisabledReason !== undefined}
               >
-                {CUE_MOVE_MODES.map(({ mode, label, filled }) => (
-                  <Tooltip key={mode} content={label}>
-                    <Button
-                      size="sm"
-                      square
-                      ariaLabel={label}
-                      ariaPressed={cueMoveMode === mode}
-                      variant={cueMoveMode === mode ? 'primary' : 'secondary'}
-                      onClick={() => setCueMoveMode(mode)}
-                    >
-                      <CueMoveIcon size={14} filled={filled} />
-                    </Button>
-                  </Tooltip>
-                ))}
-              </div>
+                <Button
+                  size="sm"
+                  square
+                  ariaLabel="Distribute selected cues"
+                  disabled={distributeDisabledReason !== undefined}
+                  onClick={() => onDistributeCues()}
+                >
+                  <DistributeCuesIcon size={14} />
+                </Button>
+              </Tooltip>
             </>
           )}
         </>
@@ -393,7 +375,9 @@ export const Timeline: FC<TimelineProps> = ({
         windowDuration={windowDuration}
         panCenter={panCenter}
         selectedIndex={selectedIndex}
+        selectedIndices={selectedIndices}
         secondarySelectedIndex={secondarySelectedIndex}
+        secondarySelectedIndices={secondarySelectedIndices}
         waveform={waveform}
         normalizeWaveform={normalizeWaveform}
         layout={layout}
@@ -403,7 +387,6 @@ export const Timeline: FC<TimelineProps> = ({
         onClearCueSelection={onClearCueSelection}
         onChangeCue={onChangeCue}
         onMoveCueGroup={onMoveCueGroup}
-        cueMoveMode={cueMoveMode}
         onSeek={onSeek}
       />
     </Card>

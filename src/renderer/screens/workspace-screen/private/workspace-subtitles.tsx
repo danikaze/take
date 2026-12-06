@@ -38,6 +38,7 @@ export const WorkspaceSubtitles: FC = memo(function WorkspaceSubtitles() {
           ? editing.readState.error.kind
           : undefined
       }
+      selectedIndices={editing.selectedIndices}
       selectedIndex={editing.selectedIndex}
       cueRevealRequest={editing.cueRevealRequest}
       search={editing.search}

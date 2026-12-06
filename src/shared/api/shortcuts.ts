@@ -16,6 +16,7 @@ export enum ShortcutCommand {
   OpenMedia = 'openMedia',
   CloseMedia = 'closeMedia',
   AddCueAtPlayhead = 'addCueAtPlayhead',
+  DistributeSelectedCues = 'distributeSelectedCues',
   FocusCueSearch = 'focusCueSearch',
   FindAndReplaceCues = 'findAndReplaceCues',
   ZoomTimelineIn = 'zoomTimelineIn',
@@ -30,8 +31,10 @@ export enum ShortcutCommand {
   ToggleSubtitles = 'toggleSubtitles',
   ToggleTimeline = 'toggleTimeline',
   CenterTimeline = 'centerTimeline',
-  NextCueMoveMode = 'nextCueMoveMode',
-  PreviousCueMoveMode = 'previousCueMoveMode',
+  SelectPreviousCues = 'selectPreviousCues',
+  DeselectPreviousCues = 'deselectPreviousCues',
+  SelectLaterCues = 'selectLaterCues',
+  DeselectLaterCues = 'deselectLaterCues',
   NextAudio = 'nextAudio',
   PreviousAudio = 'previousAudio',
   NextSubtitle = 'nextSubtitle',
@@ -247,6 +250,11 @@ export const SHORTCUT_DEFINITIONS: Record<ShortcutCommand, ShortcutDefinition> =
       name: 'Add cue at playhead',
       defaultKey: { key: 'N', modifiers: ShortcutModifier.None },
     },
+    [ShortcutCommand.DistributeSelectedCues]: {
+      group: 'Subtitle editing',
+      name: 'Distribute selected cues',
+      defaultKey: { key: 'D', modifiers: ShortcutModifier.CommandOrCtrl },
+    },
     [ShortcutCommand.FocusCueSearch]: {
       group: 'Subtitle editing',
       name: 'Focus cue search',
@@ -269,21 +277,41 @@ export const SHORTCUT_DEFINITIONS: Record<ShortcutCommand, ShortcutDefinition> =
       group: 'Timeline',
       name: 'Previous subtitle cue',
       defaultKey: { key: 'ArrowLeft', modifiers: ShortcutModifier.Shift },
+      allowRepeat: true,
     },
     [ShortcutCommand.NextCue]: {
       group: 'Timeline',
       name: 'Next subtitle cue',
       defaultKey: { key: 'ArrowRight', modifiers: ShortcutModifier.Shift },
+      allowRepeat: true,
     },
-    [ShortcutCommand.NextCueMoveMode]: {
+    [ShortcutCommand.SelectPreviousCues]: {
       group: 'Timeline',
-      name: 'Next cue move mode',
-      defaultKey: { key: 'Z', modifiers: ShortcutModifier.None },
+      name: 'Select previous cues',
+      defaultKey: { key: '[', modifiers: ShortcutModifier.None },
     },
-    [ShortcutCommand.PreviousCueMoveMode]: {
+    [ShortcutCommand.DeselectPreviousCues]: {
       group: 'Timeline',
-      name: 'Previous cue move mode',
-      defaultKey: { key: 'Z', modifiers: ShortcutModifier.Shift },
+      name: 'Deselect previous cues',
+      defaultKey: {
+        key: '[',
+        modifiers: ShortcutModifier.Shift,
+        code: 'BracketLeft',
+      },
+    },
+    [ShortcutCommand.SelectLaterCues]: {
+      group: 'Timeline',
+      name: 'Select later cues',
+      defaultKey: { key: ']', modifiers: ShortcutModifier.None },
+    },
+    [ShortcutCommand.DeselectLaterCues]: {
+      group: 'Timeline',
+      name: 'Deselect later cues',
+      defaultKey: {
+        key: ']',
+        modifiers: ShortcutModifier.Shift,
+        code: 'BracketRight',
+      },
     },
   };
 
