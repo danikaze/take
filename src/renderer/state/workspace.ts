@@ -35,6 +35,7 @@ import {
   WORKSPACE_LAYOUT_PRESETS,
 } from '@shared/api';
 import type {
+  DownloadedSubtitle,
   LayoutPresetName,
   LayoutPreset,
   WorkspaceLayout,
@@ -1071,6 +1072,9 @@ let playbackEndTimer: ReturnType<typeof setTimeout> | undefined;
  * do — the same path can be loaded twice.
  */
 let loadGeneration = 0;
+export const downloadedSubtitleRatesAtom = atom<ReadonlyMap<string, number>>(
+  new Map()
+);
 
 /**
  * Bumped whenever main is told to FORGET the open file (a close, the demo
@@ -1102,13 +1106,15 @@ function mediaDuration(): Milliseconds {
 }
 
 /** One frame of the loaded video, for the frame-step transport buttons. */
-function frameStepMs(): Milliseconds {
-  const video = store
-    .get(loadedMediaAtom)
-    ?.streams.find(
+export const mediaFrameRateAtom = atom(
+  (get) =>
+    get(loadedMediaAtom)?.streams.find(
       (stream): stream is VideoStreamDescriptor => stream.type === 'video'
-    );
-  return 1000 / (video?.frameRate ?? 24);
+    )?.frameRate
+);
+
+function frameStepMs(): Milliseconds {
+  return 1000 / (store.get(mediaFrameRateAtom) ?? 24);
 }
 
 /** The clock's live position right now, clamped to the media's range. */
@@ -1252,6 +1258,7 @@ function resetWorkspace(
   isDemo = false
 ): void {
   loadGeneration += 1;
+  store.set(downloadedSubtitleRatesAtom, new Map());
   store.set(selectedStreamsAtom, []);
   store.set(selectedStagedSubtitleJobAtom, undefined);
   discardStagedJobs();
@@ -2586,7 +2593,10 @@ function settledMedia(): Promise<LoadedMedia | undefined> {
  *
  * @param file - The external file being added.
  */
-async function stageAddition(file: FileDescriptor): Promise<boolean> {
+async function stageAddition(
+  file: FileDescriptor,
+  sourceFps?: number
+): Promise<boolean> {
   const generation = loadGeneration;
   const media = await settledMedia();
   if (!media || generation !== loadGeneration) return false;
@@ -2599,6 +2609,11 @@ async function stageAddition(file: FileDescriptor): Promise<boolean> {
   try {
     const job = await stageJob('add-stream', { source: media.file, file });
     discardIfOrphaned(job, media.file.path);
+    if (generation === loadGeneration && sourceFps !== undefined) {
+      store.set(downloadedSubtitleRatesAtom, (rates) =>
+        new Map(rates).set(job.id, sourceFps)
+      );
+    }
     if (
       store.get(loadedMediaAtom)?.file.path === media.file.path &&
       addedStreamType(file.name) === 'subtitle'
@@ -2643,12 +2658,12 @@ export function rememberSubtitleSearchLanguages(
 
 export async function stageDownloadedSubtitles(
   generation: number,
-  files: readonly FileDescriptor[]
+  files: readonly DownloadedSubtitle[]
 ): Promise<number> {
   let staged = 0;
-  for (const file of files) {
+  for (const { sourceFps, ...file } of files) {
     if (generation !== loadGeneration) break;
-    if (await stageAddition(file)) staged++;
+    if (await stageAddition(file, sourceFps)) staged++;
   }
   return staged;
 }

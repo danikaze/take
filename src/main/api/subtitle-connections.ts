@@ -458,7 +458,15 @@ export const subtitleConnectionHandlers: SubtitleConnectionsApi = {
           const name = `${stem || 'Subtitle'}.${tag}.srt`;
           const path = join(await mkdtemp(join(root, 'subtitle-')), name);
           await writeFile(path, content, { flag: 'wx' });
-          files.push({ name, path, container: 'srt' });
+          const fps = match.fps;
+          files.push({
+            name,
+            path,
+            container: 'srt',
+            ...(typeof fps === 'number' && Number.isFinite(fps) && fps > 0
+              ? { sourceFps: fps }
+              : {}),
+          });
           downloadedIds.push(match.id);
         } catch {
           // A failed write leaves the other selected subtitles eligible to stage.

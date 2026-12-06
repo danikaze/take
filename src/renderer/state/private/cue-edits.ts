@@ -24,11 +24,13 @@ export type CueTimeShift = {
  * sparse overlay over the pristine cues so the original is never overwritten
  * and the diff IS the state (nothing to compute). The edit space today:
  * the global offset, per-cue text and time overrides, and a replacement
- * cue list for insertions and removals.
+ * cue list for insertions, removals, and retiming.
  */
 export type CueEdits = {
-  /** Cue list after an insertion or removal, before subsequent overrides. */
+  /** Cue list after a whole-list edit, before subsequent overrides. */
   cueList?: readonly SubtitleCue[];
+  /** The target frame rate of the most recent conversion. */
+  frameRate?: number;
   /** Global time shift applied to every cue of the stream. */
   offset: Milliseconds;
   /** Replacement text per cue index (indexes into the pristine cue list). */

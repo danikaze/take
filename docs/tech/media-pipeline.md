@@ -20,6 +20,8 @@ After probing, use one queue for the embedded subtitle scan (10-minute timeout),
 
 The main-process subtitle connections API uses OpenSubtitles REST. It stores the account in main-owned settings with Electron credential encryption when available and Base64 fallback. A batch retries temporary failures up to three times per file, reusing a successfully issued download URL, and stops requesting new URLs when the allowance is exhausted. Downloaded SRT files use unique paths under a per-launch cache directory so the existing external stream jobs can stage and compare them.
 
+The download response carries any source FPS reported by OpenSubtitles. The renderer associates it with the staged job ID for the current media load. The cue edit overlay holds both the retimed cues and the last conversion’s target rate. Exports use the edited cue snapshot. The downloaded file keeps its original timings.
+
 ## Cache and audio proxies
 
 The take-media namespace lives under the configured cache folder. Key source directories by SHA-256 of device, inode, size, and modification time in nanoseconds. Same-volume renames can reuse an entry. No central index. Versioned records include media-info-v1.json, packet byte totals, waveform-v2-stream-<index>.bin (one channel-count byte followed by raw peaks), and audio-proxy-v1-<index>.<extension>. Cache the probe listing without cues or counts and remap it to the current path. Stream sizes use one ffprobe packet scan, report running per-stream totals, and use attachment payload size. See [cache settings](../specs/product.md#list-and-info).

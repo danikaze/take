@@ -688,6 +688,78 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     await expect(
       window.getByRole('button', { name: 'Run jobs', exact: true })
     ).toHaveCount(0);
+    const changeFps = panel.getByRole('button', {
+      name: 'Convert fps',
+    });
+    await changeFps.click();
+    const convertDialog = window.getByRole('dialog', { name: 'Convert fps' });
+    const fromRate = convertDialog.getByRole('button', {
+      name: 'From',
+      exact: true,
+    });
+    const toRate = convertDialog.getByRole('button', {
+      name: 'To',
+      exact: true,
+    });
+    const convert = convertDialog.getByRole('button', {
+      name: 'Convert',
+      exact: true,
+    });
+    await expect(fromRate).toHaveText('Select…');
+    await expect(toRate).toHaveText('25 fps');
+    await expect(convert).toBeDisabled();
+    await fromRate.click();
+    await window.getByRole('option', { name: '30 fps', exact: true }).click();
+    await convert.click();
+    await first.click();
+    await expect(panel.getByLabel('Start', { exact: true })).toHaveValue(
+      '00:00:00.600'
+    );
+    await expect(panel.getByLabel('End', { exact: true })).toHaveValue(
+      '00:00:02.400'
+    );
+    await changeFps.click();
+    await expect(fromRate).toHaveText('25 fps');
+    await expect(toRate).toHaveText('25 fps');
+    await expect(convert).toBeDisabled();
+    await toRate.click();
+    await expect(window.getByRole('option').last()).toHaveText('Custom');
+    await window.getByRole('option', { name: 'Custom', exact: true }).click();
+    const customTo = convertDialog.getByRole('textbox', {
+      name: 'To custom FPS',
+    });
+    await expect(customTo).toBeVisible();
+    await expect(customTo).toHaveAttribute('maxlength', '12');
+    await expect(convert).toBeDisabled();
+    await customTo.fill('0');
+    await expect(convert).toBeDisabled();
+    await customTo.fill('1000');
+    await expect(convert).toBeDisabled();
+    await customTo.fill('24.5');
+    await customTo.press('e');
+    await expect(customTo).toHaveValue('24.5');
+    await fromRate.click();
+    await window.getByRole('option', { name: 'Custom', exact: true }).click();
+    const customFrom = convertDialog.getByRole('textbox', {
+      name: 'From custom FPS',
+    });
+    await expect(customFrom).toHaveAttribute('maxlength', '12');
+    await expect(convert).toBeDisabled();
+    await customFrom.fill('24.50');
+    await expect(convert).toBeDisabled();
+    await customFrom.fill('25');
+    await convert.click();
+    await expect(panel.getByLabel('Start', { exact: true })).toHaveValue(
+      '00:00:00.612'
+    );
+    await changeFps.click();
+    await expect(fromRate).toHaveText('24.5 fps');
+    await convertDialog.getByRole('button', { name: 'Cancel' }).click();
+    await panel.getByRole('button', { name: 'Revert subtitle edits' }).click();
+    await window.getByRole('button', { name: 'Revert all edits' }).click();
+    await changeFps.click();
+    await expect(fromRate).toHaveText('Select…');
+    await convertDialog.getByRole('button', { name: 'Cancel' }).click();
     await first.hover();
     await first.getByRole('button', { name: 'Add cue after' }).click();
     await expect(details).toHaveValue('');

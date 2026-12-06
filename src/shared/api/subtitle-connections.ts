@@ -15,9 +15,11 @@ export type SubtitleSearch = {
 };
 export type SubtitleQuota = { remaining: number; resetAt?: string };
 
+export type DownloadedSubtitle = FileDescriptor & { sourceFps?: number };
+
 export type SubtitleDownload = {
   quota?: SubtitleQuota;
-  files: FileDescriptor[];
+  files: DownloadedSubtitle[];
   downloadedIds: number[];
   failed: number;
   quotaExhausted: boolean;

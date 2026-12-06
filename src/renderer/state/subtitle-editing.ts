@@ -4,6 +4,7 @@ import type { Getter } from 'jotai/vanilla';
 import { useCallback } from 'react';
 
 import { discardJob } from '@renderer/api';
+import { preserveCueKey } from '@renderer/shared/cue-identity';
 import type { MoveCueGroup } from '@renderer/shared/cue-move';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import { playbackPositionAt } from '@renderer/shared/playback';
@@ -44,8 +45,10 @@ import {
 } from './private/subtitle-editing-atoms';
 import {
   cueLanguageSourcesAtom,
+  downloadedSubtitleRatesAtom,
   extractStream,
   loadedMediaAtom,
+  mediaFrameRateAtom,
   overlayStagedSubtitleAtom,
   overlaySubtitleKeyAtom,
   playbackClockAtom,
@@ -266,6 +269,26 @@ const editedCuesAtom = atom((get) =>
     : get(primaryCuesAtom)
 );
 
+const subtitleConversionAtom = atom((get) => {
+  const key = get(editedCueKeyAtom);
+  if (
+    key === undefined ||
+    get(readOnlySubtitleAtom) ||
+    get(editedCuesAtom).length === 0
+  )
+    return undefined;
+
+  return {
+    key,
+    sourceFps:
+      get(cueEditsAtom).get(key)?.frameRate ??
+      (typeof key === 'string'
+        ? get(downloadedSubtitleRatesAtom).get(key)
+        : undefined),
+    mediaFps: get(mediaFrameRateAtom),
+  };
+});
+
 /** The cue selection, clamped: `undefined` when it outlived the cue list. */
 const clampedSelectedCueAtom = atom<number | undefined>((get) => {
   const index = get(selectedCueIndexAtom);
@@ -278,14 +301,21 @@ const clampedSelectedCueAtom = atom<number | undefined>((get) => {
 const hasUnsavedCueEditsAtom = atom((get) => {
   const key = get(editedCueKeyAtom);
   const edits = key === undefined ? undefined : get(cueEditsAtom).get(key);
-  return edits !== undefined && !isEmptyCueEdits(edits);
+  return (
+    edits !== undefined &&
+    (!isEmptyCueEdits(edits) || edits.frameRate !== undefined)
+  );
 });
 
 const hasPendingCueEditsAtom = atom((get) => {
   const key = get(editedCueKeyAtom);
   if (key === undefined) return false;
   const edits = get(cueEditsAtom).get(key);
-  return edits !== undefined && edits !== get(appliedCueEditsAtom).get(key);
+  return (
+    edits !== undefined &&
+    !isEmptyCueEdits(edits) &&
+    edits !== get(appliedCueEditsAtom).get(key)
+  );
 });
 
 const canRevertCuesAtom = atom((get) => {
@@ -386,8 +416,10 @@ function updateCueEdits(
   if (!original) return;
   const cues = applyCueEdits(original, next);
   const unchanged = isEmptyCueEdits(next) || haveSameCues(cues, original);
-  if (unchanged) edits.delete(key);
-  else edits.set(key, next);
+  if (unchanged) {
+    if (next.frameRate === undefined) edits.delete(key);
+    else edits.set(key, { ...EMPTY_CUE_EDITS, frameRate: next.frameRate });
+  } else edits.set(key, next);
   store.set(cueEditsAtom, edits);
   stageCueEdits(key, unchanged ? undefined : cues);
 }
@@ -565,8 +597,9 @@ function addCueAfter(index?: number): void {
     nextStart,
     duration > start ? duration : Infinity
   );
-  updateCueEdits(key, () => ({
+  updateCueEdits(key, (edits) => ({
     ...EMPTY_CUE_EDITS,
+    frameRate: edits.frameRate,
     cueList: cues.toSpliced(position, 0, { start, end, text: '' }),
   }));
   store.set(cueSearchAtom, '');
@@ -593,7 +626,11 @@ function removeCue(index: number): void {
       ? (order[position + 1] ?? order[position - 1])
       : selection;
   const cueList = cues.toSpliced(index, 1);
-  updateCueEdits(key, () => ({ ...EMPTY_CUE_EDITS, cueList }));
+  updateCueEdits(key, (edits) => ({
+    ...EMPTY_CUE_EDITS,
+    frameRate: edits.frameRate,
+    cueList,
+  }));
   if (selection !== undefined) {
     store.set(
       selectedCueIndexAtom,
@@ -616,6 +653,39 @@ export function offsetCues(delta: Milliseconds): void {
   updateCueEdits(key, (edits) => ({
     ...edits,
     offset: edits.offset + delta,
+  }));
+}
+
+function convertSubtitleRate(
+  key: number | string,
+  sourceFps: number,
+  targetFps: number
+): void {
+  if (
+    store.get(subtitleConversionAtom)?.key !== key ||
+    !Number.isFinite(sourceFps) ||
+    sourceFps <= 0 ||
+    !Number.isFinite(targetFps) ||
+    targetFps <= 0 ||
+    sourceFps === targetFps
+  )
+    return;
+
+  const ratio = sourceFps / targetFps;
+  const cueList = store.get(editedCuesAtom).map((cue) => {
+    const start = Math.round(cue.start * ratio);
+    const end = Math.max(
+      start + (cue.end > cue.start ? 1 : 0),
+      Math.round(cue.end * ratio)
+    );
+    const converted = { ...cue, start, end };
+    preserveCueKey(cue, converted);
+    return converted;
+  });
+  updateCueEdits(key, () => ({
+    ...EMPTY_CUE_EDITS,
+    cueList,
+    frameRate: targetFps,
   }));
 }
 
@@ -765,6 +835,9 @@ export type SubtitleEditing = {
   removeCue: (cueIndex: number) => void;
   /** Shifts all cues (see {@link offsetCues}). */
   offsetCues: (delta: Milliseconds) => void;
+  conversion:
+    { key: number | string; sourceFps?: number; mediaFps?: number } | undefined;
+  convertSubtitleRate: typeof convertSubtitleRate;
   /** Resets all cue edits on the current track. */
   revertCues: () => void;
   /** Stages an export of the edited stream (see {@link exportCues}). */
@@ -799,6 +872,8 @@ export function useSubtitleEditing(): SubtitleEditing {
     addCueAfter,
     removeCue,
     offsetCues,
+    conversion: useAtomValue(subtitleConversionAtom),
+    convertSubtitleRate,
     revertCues: revertCues,
     exportCues,
     canRevert: useAtomValue(canRevertCuesAtom),

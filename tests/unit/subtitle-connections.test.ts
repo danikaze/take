@@ -127,13 +127,13 @@ it('retries the issued file link without spending another download and skips lat
     await import('@main/api/subtitle-connections');
   const result = await provider.download(
     [
-      { id: 1, name: 'movie.srt', language: 'en' },
+      { id: 1, name: 'movie.srt', language: 'en', fps: 25 },
       { id: 2, name: 'movie.srt', language: 'ja' },
     ],
     'batch-1'
   );
   expect(result).toMatchObject({
-    files: [{ name: 'movie.eng.srt', container: 'srt' }],
+    files: [{ name: 'movie.eng.srt', container: 'srt', sourceFps: 25 }],
     downloadedIds: [1],
     failed: 1,
     quotaExhausted: true,
