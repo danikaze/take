@@ -680,18 +680,24 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     await expect(
       window.getByRole('button', { name: 'Run jobs', exact: true })
     ).toHaveCount(0);
+    const openSubtitleActions = () =>
+      panel.getByRole('button', { name: 'More subtitle actions' }).click();
     await details.fill('Revision to revert');
     await expect(window.getByText('1 job pending')).toBeVisible();
-    await panel.getByRole('button', { name: 'Revert subtitle edits' }).click();
+    await openSubtitleActions();
+    await window
+      .getByRole('menuitem', { name: 'Revert subtitle edits' })
+      .click();
     await window.getByRole('button', { name: 'Revert all edits' }).click();
     await expect(first).toBeVisible();
     await expect(
       window.getByRole('button', { name: 'Run jobs', exact: true })
     ).toHaveCount(0);
-    const changeFps = panel.getByRole('button', {
-      name: 'Convert fps',
-    });
-    await changeFps.click();
+    const openConvertFps = async () => {
+      await openSubtitleActions();
+      await window.getByRole('menuitem', { name: 'Convert fps' }).click();
+    };
+    await openConvertFps();
     const convertDialog = window.getByRole('dialog', { name: 'Convert fps' });
     const fromRate = convertDialog.getByRole('button', {
       name: 'From',
@@ -722,7 +728,7 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     await expect(panel.getByLabel('End', { exact: true })).toHaveValue(
       '00:00:02.400'
     );
-    await changeFps.click();
+    await openConvertFps();
     await expect(fromRate).toHaveText('25 fps');
     await expect(toRate).toHaveText('25 fps');
     await expect(convert).toBeDisabled();
@@ -756,12 +762,15 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     await expect(panel.getByLabel('Start', { exact: true })).toHaveValue(
       '00:00:00.612'
     );
-    await changeFps.click();
+    await openConvertFps();
     await expect(fromRate).toHaveText('24.5 fps');
     await convertDialog.getByRole('button', { name: 'Cancel' }).click();
-    await panel.getByRole('button', { name: 'Revert subtitle edits' }).click();
+    await openSubtitleActions();
+    await window
+      .getByRole('menuitem', { name: 'Revert subtitle edits' })
+      .click();
     await window.getByRole('button', { name: 'Revert all edits' }).click();
-    await changeFps.click();
+    await openConvertFps();
     await expect(fromRate).toHaveText('Select…');
     const distribute = convertDialog.getByRole('button', {
       name: 'Distribute',
@@ -781,7 +790,7 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     await startTime.fill('00:00:02.800');
     await lastCue.click();
     await startTime.fill('00:00:05.000');
-    await changeFps.click();
+    await openConvertFps();
     await expect(distribute).toBeDisabled();
     await distribute.locator('..').hover();
     await expect(window.getByRole('tooltip')).toHaveText(
@@ -796,7 +805,7 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     await details.fill('After anchors');
     const afterStart = await startTime.inputValue();
     const afterEnd = await endTime.inputValue();
-    await changeFps.click();
+    await openConvertFps();
     await distribute.click();
     await expect(startTime).toHaveValue(afterStart);
     await expect(endTime).toHaveValue(afterEnd);
@@ -812,14 +821,14 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     await first.click();
     await expect(startTime).toHaveValue('00:00:00.500');
     await expect(endTime).toHaveValue('00:00:02.000');
-    await changeFps.click();
+    await openConvertFps();
     await expect(distribute).toBeDisabled();
     await convertDialog.getByRole('button', { name: 'Cancel' }).click();
     await startTime.fill('00:00:00.600');
     const insideCue = panel.getByRole('row', { name: /Between anchors/ });
     await insideCue.click();
     await startTime.fill('00:00:04.750');
-    await changeFps.click();
+    await openConvertFps();
     await distribute.click();
     await expect(startTime).toHaveValue('00:00:04.750');
     await expect(endTime).toHaveValue('00:00:05.550');
@@ -829,7 +838,10 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     await lastCue.click();
     await expect(startTime).toHaveValue('00:00:05.000');
     await expect(endTime).toHaveValue('00:00:05.800');
-    await panel.getByRole('button', { name: 'Revert subtitle edits' }).click();
+    await openSubtitleActions();
+    await window
+      .getByRole('menuitem', { name: 'Revert subtitle edits' })
+      .click();
     await window.getByRole('button', { name: 'Revert all edits' }).click();
     await first.hover();
     await first.getByRole('button', { name: 'Add cue after' }).click();
@@ -972,11 +984,16 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
     .locator('../..');
   await expect(subtitles.getByText('مرحبًا.', { exact: true })).toBeVisible();
   await expect(subtitles.getByText('وداعًا.', { exact: true })).toBeVisible();
-  const revert = subtitles.getByRole('button', {
+  const subtitleActions = subtitles.getByRole('button', {
+    name: 'More subtitle actions',
+  });
+  await subtitleActions.click();
+  const revert = window.getByRole('menuitem', {
     name: 'Revert subtitle edits',
     exact: true,
   });
   await expect(revert).toBeDisabled();
+  await window.keyboard.press('Escape');
   const firstOverlayCue = previewPanel.getByText('مرحبًا.', { exact: true });
   const secondOverlayCue = previewPanel.getByText('وداعًا.', { exact: true });
   await subtitles.getByRole('cell', { name: 'وداعًا.', exact: true }).click();
@@ -1003,7 +1020,9 @@ test('adds streams through the picker and drop, then runs the subtitle add', asy
     previewPanel.getByText('مرحبًا بك.', { exact: true })
   ).toBeVisible();
   await subtitles.getByRole('button', { name: '+', exact: true }).click();
+  await subtitleActions.click();
   await expect(revert).toBeEnabled();
+  await window.keyboard.press('Escape');
   await expect(subtitleRow).toContainText('edited');
   await expect(window.getByText('1 job pending')).toBeVisible();
   expect(await readFile(subtitle, 'utf8')).toBe(arabicSrt);

@@ -1,8 +1,13 @@
 import { useState, type FC, type ReactNode } from 'react';
 
+import { ActionMenu } from '@renderer/components/ui/action-menu';
 import { Button } from '@renderer/components/ui/button';
 import { Dialog } from '@renderer/components/ui/dialog';
-import { FrameRateIcon } from '@renderer/components/ui/icons';
+import {
+  ExtractIcon,
+  FrameRateIcon,
+  RetryIcon,
+} from '@renderer/components/ui/icons';
 import { Input } from '@renderer/components/ui/input';
 import { Select } from '@renderer/components/ui/select';
 import { Tooltip } from '@renderer/components/ui/tooltip';
@@ -43,20 +48,24 @@ function selectableRate(fps: number | undefined): number | undefined {
   return COMMON_RATES.find((rate) => Math.abs(rate - fps) <= 0.005) ?? fps;
 }
 
-export const SubtitleConvertFps: FC<{
+export const SubtitleActions: FC<{
   sourceFps?: number;
   mediaFps?: number;
-  enabled: boolean;
+  canConvert: boolean;
   distributeDisabledReason?: string;
   onDistribute: () => void;
-  onConvert: (sourceFps: number, targetFps: number) => void;
+  onConvert?: (sourceFps: number, targetFps: number) => void;
+  onExport?: (start: boolean) => void;
+  onRevert?: () => void;
 }> = ({
   sourceFps,
   mediaFps,
-  enabled,
+  canConvert,
   distributeDisabledReason,
   onDistribute,
   onConvert,
+  onExport,
+  onRevert,
 }) => {
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState<string | null>(null);
@@ -89,26 +98,41 @@ export const SubtitleConvertFps: FC<{
 
   return (
     <>
-      <Tooltip content="Convert fps">
-        <Button
-          size="sm"
-          square
-          className="size-[23px]"
-          ariaLabel="Convert fps"
-          disabled={!enabled}
-          onClick={() => {
-            setFrom(source === undefined ? null : String(source));
-            setTo(target === undefined ? null : String(target));
-            setCustomFrom('');
-            setCustomTo('');
-            setOpen(true);
-          }}
-        >
-          <FrameRateIcon size={15} />
-        </Button>
-      </Tooltip>
+      <ActionMenu
+        label="More subtitle actions"
+        items={[
+          ...(onConvert
+            ? [
+                {
+                  label: 'Convert fps',
+                  icon: <FrameRateIcon size={15} />,
+                  disabled: !canConvert,
+                  onClick: () => {
+                    setFrom(source === undefined ? null : String(source));
+                    setTo(target === undefined ? null : String(target));
+                    setCustomFrom('');
+                    setCustomTo('');
+                    setOpen(true);
+                  },
+                },
+              ]
+            : []),
+          {
+            label: 'Export subtitle cues',
+            icon: <ExtractIcon size={15} />,
+            disabled: !onExport,
+            onClick: (event) => onExport?.(event.ctrlKey),
+          },
+          {
+            label: 'Revert subtitle edits',
+            icon: <RetryIcon size={15} className="-scale-x-100" />,
+            disabled: !onRevert,
+            onClick: () => onRevert?.(),
+          },
+        ]}
+      />
       <Dialog
-        open={open && enabled}
+        open={open && canConvert && !!onConvert}
         onClose={close}
         title="Convert fps"
         size="sm"
@@ -169,7 +193,7 @@ export const SubtitleConvertFps: FC<{
               disabled={convertDisabledReason !== undefined}
               onClick={() => {
                 if (fromRate === undefined || toRate === undefined) return;
-                onConvert(fromRate, toRate);
+                onConvert?.(fromRate, toRate);
                 close();
               }}
             >

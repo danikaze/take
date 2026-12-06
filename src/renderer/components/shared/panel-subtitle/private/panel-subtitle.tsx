@@ -4,15 +4,9 @@ import { CueTable } from '@renderer/components/shared/cue-table';
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
 import { useDialog } from '@renderer/components/ui/dialog';
-import {
-  AddIcon,
-  ExtractIcon,
-  LanguageFlag,
-  RetryIcon,
-} from '@renderer/components/ui/icons';
+import { AddIcon, LanguageFlag } from '@renderer/components/ui/icons';
 import { Input } from '@renderer/components/ui/input';
 import { Spinner } from '@renderer/components/ui/spinner';
-import { Tooltip } from '@renderer/components/ui/tooltip';
 import { cueTimingSource } from '@renderer/shared/cue-identity';
 import type { MediaQueryErrorKind, OverlapWarning } from '@shared/api';
 import { MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
@@ -22,7 +16,7 @@ import type { Milliseconds } from '@shared/types';
 import { formatCodec } from '@shared/utils/format';
 import { stripSubtitleMarkup } from '@shared/utils/subtitle-markup';
 
-import { SubtitleConvertFps } from './subtitle-convert-fps';
+import { SubtitleActions } from './subtitle-actions';
 import { SubtitleDetails } from './subtitle-details';
 import { SubtitleOffsetControls } from './subtitle-offset-controls';
 
@@ -238,51 +232,30 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
           />
           {!readOnly && (
             <>
-              {stream && onConvertRate && (
-                <SubtitleConvertFps
-                  key={conversion?.key}
-                  enabled={conversion !== undefined}
-                  sourceFps={conversion?.sourceFps}
-                  mediaFps={conversion?.mediaFps}
-                  distributeDisabledReason={distributeDisabledReason}
-                  onDistribute={() => {
-                    if (conversion) onDistribute?.(conversion.key);
-                  }}
-                  onConvert={(from, to) => {
-                    if (conversion) onConvertRate(conversion.key, from, to);
-                  }}
-                />
-              )}
               <SubtitleOffsetControls
                 cues={cues}
                 duration={duration}
                 onOffset={loading || readError ? undefined : onOffset}
               />
-              <Tooltip content="Export subtitle cues">
-                <Button
-                  size="sm"
-                  square
-                  ariaLabel="Export subtitle cues"
-                  disabled={!canExport || !onExport}
-                  onClick={(event) => onExport?.(event.ctrlKey)}
-                >
-                  <ExtractIcon size={13} />
-                </Button>
-              </Tooltip>
-              <Tooltip
-                align="end"
-                content="Revert all edits to this subtitle track"
-              >
-                <Button
-                  size="sm"
-                  square
-                  ariaLabel="Revert subtitle edits"
-                  disabled={!canRevert || !onRevert}
-                  onClick={showRevert}
-                >
-                  <RetryIcon size={13} className="-scale-x-100" />
-                </Button>
-              </Tooltip>
+              <SubtitleActions
+                key={conversion?.key}
+                canConvert={conversion !== undefined}
+                sourceFps={conversion?.sourceFps}
+                mediaFps={conversion?.mediaFps}
+                distributeDisabledReason={distributeDisabledReason}
+                onDistribute={() => {
+                  if (conversion) onDistribute?.(conversion.key);
+                }}
+                onConvert={
+                  stream && onConvertRate
+                    ? (from, to) => {
+                        if (conversion) onConvertRate(conversion.key, from, to);
+                      }
+                    : undefined
+                }
+                onExport={canExport ? onExport : undefined}
+                onRevert={canRevert && onRevert ? showRevert : undefined}
+              />
               <RevertDialog />
             </>
           )}
