@@ -569,6 +569,14 @@ function selectTimelineCue(
   store.set(cueRevealRequestAtom, (request) => request + 1);
 }
 
+/** Selects matching cues in search order and reveals the first match. */
+function selectMatchingCues(indices: readonly number[]): void {
+  const first = indices[0];
+  if (first === undefined) return;
+  selectTimelineCue(first);
+  store.set(selectedCueIndicesAtom, new Set(indices));
+}
+
 /**
  * Edits one cue — text and/or times — as overrides in the overlay, never in
  * the pristine cues. Restoring a cue's original text (or times) removes that
@@ -734,44 +742,66 @@ export function addCueAtPlayhead(): void {
   addCueAfter();
 }
 
-/** Deletes a row while keeping the selection on the same cue when possible. */
+/** Deletes a row using the same selection and staging rules as bulk removal. */
 function removeCue(index: number): void {
+  removeCues(new Set([index]));
+}
+
+/** Deletes the current selection from the active subtitle track. */
+export function removeSelectedCues(): void {
+  removeCues(store.get(selectedCueIndicesAtom));
+}
+
+function removeCues(indices: ReadonlySet<number>): void {
   const key = store.get(editedCueKeyAtom);
-  const cues = store.get(editedCuesAtom);
-  if (key === undefined || store.get(readOnlySubtitleAtom) || !cues[index])
+  if (
+    indices.size === 0 ||
+    key === undefined ||
+    store.get(readOnlySubtitleAtom)
+  )
     return;
-  const selection = store.get(clampedSelectedCueAtom);
-  const order = selection === index ? cueIndicesByStart(cues) : [];
-  const position = order.indexOf(index);
-  const nextSelection =
-    selection === index
-      ? (order[position + 1] ?? order[position - 1])
-      : selection;
-  const cueList = cues.toSpliced(index, 1);
+  const cues = store.get(editedCuesAtom);
+  const indexByOriginal = new Map<number, number>();
+  const cueList: SubtitleCue[] = [];
+  for (const [index, cue] of cues.entries()) {
+    if (indices.has(index)) continue;
+    indexByOriginal.set(index, cueList.length);
+    cueList.push(cue);
+  }
+  if (cueList.length === cues.length) return;
+
+  const anchor = store.get(clampedSelectedCueAtom);
+  let nextAnchor = anchor;
+  if (anchor !== undefined && indices.has(anchor)) {
+    const order = cueIndicesByStart(cues);
+    const position = order.indexOf(anchor);
+    nextAnchor =
+      order.slice(position + 1).find((index) => indexByOriginal.has(index)) ??
+      order.slice(0, position).findLast((index) => indexByOriginal.has(index));
+  }
+  const nextIndex =
+    nextAnchor === undefined ? undefined : indexByOriginal.get(nextAnchor);
+  const selected = store.get(selectedCueIndicesAtom);
+  const remaining = new Set<number>();
+  for (const index of selected) {
+    const newIndex = indexByOriginal.get(index);
+    if (newIndex !== undefined) remaining.add(newIndex);
+  }
+  if (
+    remaining.size === 0 &&
+    nextIndex !== undefined &&
+    [...selected].some((index) => indices.has(index))
+  )
+    remaining.add(nextIndex);
+
   updateCueEdits(key, (edits) => ({
     ...EMPTY_CUE_EDITS,
     frameRate: edits.frameRate,
     distributionSource: edits.distributionSource,
     cueList,
   }));
-  const selected = new Set(store.get(selectedCueIndicesAtom));
-  const removedSelection = selected.delete(index);
-  const remaining = new Set(
-    [...selected].map((selectedIndex) =>
-      selectedIndex > index ? selectedIndex - 1 : selectedIndex
-    )
-  );
-  if (removedSelection && remaining.size === 0 && nextSelection !== undefined)
-    remaining.add(nextSelection > index ? nextSelection - 1 : nextSelection);
   store.set(selectedCueIndicesAtom, remaining);
-  if (selection !== undefined) {
-    store.set(
-      selectedCueIndexAtom,
-      nextSelection !== undefined && nextSelection > index
-        ? nextSelection - 1
-        : nextSelection
-    );
-  }
+  store.set(selectedCueIndexAtom, nextIndex);
 }
 
 /**
@@ -1008,6 +1038,7 @@ export type SubtitleEditing = {
   changeCue: (cueIndex: number, cue: SubtitleCue) => void;
   replaceCueTexts: typeof replaceCueTexts;
   revealCue: typeof selectTimelineCue;
+  selectMatchingCues: typeof selectMatchingCues;
   addCueAfter: (cueIndex?: number) => void;
   removeCue: (cueIndex: number) => void;
   /** Shifts all cues (see {@link offsetCues}). */
@@ -1051,6 +1082,7 @@ export function useSubtitleEditing(): SubtitleEditing {
     changeCue,
     replaceCueTexts,
     revealCue: selectTimelineCue,
+    selectMatchingCues,
     addCueAfter,
     removeCue,
     offsetCues,

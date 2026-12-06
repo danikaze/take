@@ -4,6 +4,7 @@ import type { FC } from 'react';
 import { PanelSubtitle } from '@renderer/components/shared/panel-subtitle';
 import { useSetting } from '@renderer/state/settings';
 import {
+  centerTimeline,
   registerSubtitleFindReplace,
   registerSubtitleSearch,
 } from '@renderer/state/shortcuts';
@@ -48,6 +49,10 @@ export const WorkspaceSubtitles: FC = memo(function WorkspaceSubtitles() {
       onSearchChange={editing.setSearch}
       onSelectCue={editing.selectCue}
       onRevealCue={editing.revealCue}
+      onSelectMatchingCues={(indices) => {
+        editing.selectMatchingCues(indices);
+        centerTimeline();
+      }}
       onCueChange={editing.changeCue}
       onReplaceCueTexts={editing.replaceCueTexts}
       onAddCueAfter={editing.addCueAfter}

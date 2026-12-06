@@ -15,6 +15,7 @@ type SubtitleFindReplaceProps = {
   order: readonly number[];
   selectedIndex?: number;
   onSelect: (range: CueTextRange) => void;
+  onSelectAll?: (indices: readonly number[]) => void;
   onClearHighlight: () => void;
   onReplace: (
     updates: ReadonlyMap<number, string>,
@@ -29,6 +30,7 @@ export const SubtitleFindReplace: FC<SubtitleFindReplaceProps> = ({
   order,
   selectedIndex,
   onSelect,
+  onSelectAll,
   onClearHighlight,
   onReplace,
   onClose,
@@ -91,6 +93,19 @@ export const SubtitleFindReplace: FC<SubtitleFindReplaceProps> = ({
       return;
     }
     setStatus(direction === 1 ? 'No next match.' : 'No previous match.');
+  };
+
+  const selectAll = () => {
+    const expression = pattern();
+    const matches = order.filter(
+      (index) => cues[index]!.text.search(expression) !== -1
+    );
+    if (matches.length === 0) {
+      setStatus('No cues matched the given text.');
+      return;
+    }
+    resetSearch();
+    onSelectAll?.(matches);
   };
 
   const replace = () => {
@@ -168,6 +183,11 @@ export const SubtitleFindReplace: FC<SubtitleFindReplaceProps> = ({
         <Button size="md" disabled={!query} onClick={() => find(1)}>
           Find next
         </Button>
+        {onSelectAll && (
+          <Button size="md" disabled={!query} onClick={selectAll}>
+            Select all
+          </Button>
+        )}
         <Button
           size="md"
           disabled={!current || current.replaced}

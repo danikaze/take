@@ -635,6 +635,111 @@ test('adds the first cue to an empty SRT', async () => {
   }
 });
 
+test('deletes only the selected subtitle cues with Delete', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 1280, height: 800 });
+    test.skip(
+      !isFfmpegReady(await readFfmpegStatus(window)),
+      'no ffmpeg/ffprobe install detected'
+    );
+    const source = await copyAsset('sample-multitrack.mkv');
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      source
+    );
+    await streamRow(window, 3).click();
+    const panel = window
+      .getByRole('heading', { name: 'Subtitles' })
+      .locator('../..');
+    const first = panel.getByRole('row', { name: /Where are we/ });
+    const middle = panel.getByRole('row', { name: /Someone.s coming/ });
+    const last = panel.getByRole('row', { name: /Run!/ });
+    await expect(last).toBeVisible();
+
+    await window.keyboard.press('Delete');
+    await expect(first).toBeVisible();
+    await expect(middle).toBeVisible();
+    await expect(last).toBeVisible();
+    await expect(window.getByText('1 job pending')).toHaveCount(0);
+
+    await first.click();
+    await last.click({ modifiers: ['Control'] });
+    await expect(panel.getByRole('row', { selected: true })).toHaveCount(2);
+    await window.keyboard.press('Delete');
+    await expect(first).toHaveCount(0);
+    await expect(last).toHaveCount(0);
+    await expect(middle).toHaveAttribute('aria-selected', 'true');
+    await expect(window.getByText('1 job pending')).toBeVisible();
+  } finally {
+    await closeAppDiscardingEdits(app);
+  }
+});
+
+test('selects all cues matching Find and replace', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 1280, height: 800 });
+    test.skip(
+      !isFfmpegReady(await readFfmpegStatus(window)),
+      'no ffmpeg/ffprobe install detected'
+    );
+    const source = await copyAsset('sample-multitrack.mkv');
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      source
+    );
+    await streamRow(window, 3).click();
+    const panel = window
+      .getByRole('heading', { name: 'Subtitles' })
+      .locator('../..');
+    const firstBlock = window.getByRole('button', { name: 'Where are we?' });
+    const center = window.getByRole('button', { name: 'Center', exact: true });
+    await firstBlock.hover();
+    await window.mouse.wheel(0, 180);
+    await expect(center).toBeEnabled();
+
+    await panel.getByRole('button', { name: 'More subtitle actions' }).click();
+    await window.getByRole('menuitem', { name: 'Find and replace' }).click();
+    const dialog = window.getByRole('dialog', { name: 'Find and replace' });
+    const find = dialog.getByLabel('Find', { exact: true });
+    const selectAll = dialog.getByRole('button', { name: 'Select all' });
+    await expect(selectAll).toBeDisabled();
+
+    // Both "are" and "Quiet" contain a lowercase e. The first match is active.
+    await find.fill('E');
+    await selectAll.click();
+    await expect(panel.locator('textarea')).toHaveValue('Where are we?');
+
+    await dialog.getByRole('checkbox', { name: 'Match case' }).click();
+    await selectAll.click();
+    await expect(dialog.getByRole('status')).toHaveText(
+      'No cues matched the given text.'
+    );
+
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(panel.getByRole('row', { selected: true })).toHaveCount(2);
+    await expect(panel.getByRole('row', { name: /Run!/ })).toHaveAttribute(
+      'aria-selected',
+      'false'
+    );
+    await expect(firstBlock).toHaveAttribute('aria-pressed', 'true');
+    const seek = window.getByRole('slider', { name: 'Seek' });
+    await expect
+      .poll(async () => Number(await seek.getAttribute('aria-valuenow')))
+      .toBeCloseTo(500, 3);
+    await expect(center).toBeDisabled();
+  } finally {
+    await closeAppDiscardingEdits(app);
+  }
+});
+
 test('stages embedded subtitle edits from cue row actions', async () => {
   const app = await electron.launch({
     args: launchArgs(await createUserDataDir()),

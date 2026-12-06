@@ -22,6 +22,7 @@ import {
 import {
   addCueAtPlayhead,
   distributeSubtitleCues,
+  removeSelectedCues,
   selectCuesRelativeToAnchor,
 } from '@renderer/state/subtitle-editing';
 import {
@@ -80,6 +81,7 @@ const WORKSPACE_ACTIONS: Record<
   [ShortcutCommand.ZoomTimelineOut]: zoomTimelineOut,
   [ShortcutCommand.AddCueAtPlayhead]: addCueAtPlayhead,
   [ShortcutCommand.DistributeSelectedCues]: () => distributeSubtitleCues(),
+  [ShortcutCommand.DeleteSelectedCues]: removeSelectedCues,
   [ShortcutCommand.FocusCueSearch]: focusSubtitleSearch,
   [ShortcutCommand.FindAndReplaceCues]: openSubtitleFindReplace,
   [ShortcutCommand.SelectPreviousCues]: () =>

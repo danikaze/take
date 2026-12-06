@@ -17,6 +17,7 @@ export enum ShortcutCommand {
   CloseMedia = 'closeMedia',
   AddCueAtPlayhead = 'addCueAtPlayhead',
   DistributeSelectedCues = 'distributeSelectedCues',
+  DeleteSelectedCues = 'deleteSelectedCues',
   FocusCueSearch = 'focusCueSearch',
   FindAndReplaceCues = 'findAndReplaceCues',
   ZoomTimelineIn = 'zoomTimelineIn',
@@ -254,6 +255,11 @@ export const SHORTCUT_DEFINITIONS: Record<ShortcutCommand, ShortcutDefinition> =
       group: 'Subtitle editing',
       name: 'Distribute selected cues',
       defaultKey: { key: 'D', modifiers: ShortcutModifier.CommandOrCtrl },
+    },
+    [ShortcutCommand.DeleteSelectedCues]: {
+      group: 'Subtitle editing',
+      name: 'Delete selected cues',
+      defaultKey: { key: 'Delete', modifiers: ShortcutModifier.None },
     },
     [ShortcutCommand.FocusCueSearch]: {
       group: 'Subtitle editing',
