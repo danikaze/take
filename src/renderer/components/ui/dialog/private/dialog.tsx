@@ -50,6 +50,8 @@ export type DialogProps = {
   size?: DialogSize;
   /** Extra classes for the dialog panel. */
   className?: string;
+  /** Allows Workspace shortcuts while focus is on dialog controls. */
+  allowWorkspaceShortcuts?: boolean;
   /** The dialog body. */
   children: ReactNode;
 };
@@ -96,12 +98,18 @@ export const Dialog: FC<DialogProps> = ({
   hideCloseButton,
   size = 'md',
   className,
+  allowWorkspaceShortcuts,
   children,
 }) => {
   if (!open) return null;
 
   return (
-    <HeadlessDialog open={open} onClose={onClose} className="relative z-50">
+    <HeadlessDialog
+      open={open}
+      onClose={onClose}
+      className="relative z-50"
+      data-workspace-shortcuts={allowWorkspaceShortcuts ? '' : undefined}
+    >
       <div aria-hidden className="fixed inset-0 bg-black/45" />
       <div className="fixed inset-0 flex items-center justify-center p-4">
         <DialogPanel

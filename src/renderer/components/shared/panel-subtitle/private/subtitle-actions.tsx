@@ -1,8 +1,14 @@
 import { useState, type FC, type ReactNode } from 'react';
 
+import { ActionMenu } from '@renderer/components/ui/action-menu';
 import { Button } from '@renderer/components/ui/button';
 import { Dialog } from '@renderer/components/ui/dialog';
-import { FrameRateIcon } from '@renderer/components/ui/icons';
+import {
+  ExtractIcon,
+  FrameRateIcon,
+  RetryIcon,
+  SearchIcon,
+} from '@renderer/components/ui/icons';
 import { Input } from '@renderer/components/ui/input';
 import { Select } from '@renderer/components/ui/select';
 import { Tooltip } from '@renderer/components/ui/tooltip';
@@ -43,20 +49,26 @@ function selectableRate(fps: number | undefined): number | undefined {
   return COMMON_RATES.find((rate) => Math.abs(rate - fps) <= 0.005) ?? fps;
 }
 
-export const SubtitleConvertFps: FC<{
+export const SubtitleActions: FC<{
   sourceFps?: number;
   mediaFps?: number;
-  enabled: boolean;
+  canConvert: boolean;
   distributeDisabledReason?: string;
   onDistribute: () => void;
-  onConvert: (sourceFps: number, targetFps: number) => void;
+  onConvert?: (sourceFps: number, targetFps: number) => void;
+  onExport?: (start: boolean) => void;
+  onFindReplace?: () => void;
+  onRevert?: () => void;
 }> = ({
   sourceFps,
   mediaFps,
-  enabled,
+  canConvert,
   distributeDisabledReason,
   onDistribute,
   onConvert,
+  onExport,
+  onFindReplace,
+  onRevert,
 }) => {
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState<string | null>(null);
@@ -89,26 +101,47 @@ export const SubtitleConvertFps: FC<{
 
   return (
     <>
-      <Tooltip content="Convert fps">
-        <Button
-          size="sm"
-          square
-          className="size-[23px]"
-          ariaLabel="Convert fps"
-          disabled={!enabled}
-          onClick={() => {
-            setFrom(source === undefined ? null : String(source));
-            setTo(target === undefined ? null : String(target));
-            setCustomFrom('');
-            setCustomTo('');
-            setOpen(true);
-          }}
-        >
-          <FrameRateIcon size={15} />
-        </Button>
-      </Tooltip>
+      <ActionMenu
+        label="More subtitle actions"
+        items={[
+          ...(onConvert
+            ? [
+                {
+                  label: 'Convert fps',
+                  icon: <FrameRateIcon size={15} />,
+                  disabled: !canConvert,
+                  onClick: () => {
+                    setFrom(source === undefined ? null : String(source));
+                    setTo(target === undefined ? null : String(target));
+                    setCustomFrom('');
+                    setCustomTo('');
+                    setOpen(true);
+                  },
+                },
+              ]
+            : []),
+          {
+            label: 'Find and replace',
+            icon: <SearchIcon size={15} />,
+            disabled: !onFindReplace,
+            onClick: () => onFindReplace?.(),
+          },
+          {
+            label: 'Export subtitle cues',
+            icon: <ExtractIcon size={15} />,
+            disabled: !onExport,
+            onClick: (event) => onExport?.(event.ctrlKey),
+          },
+          {
+            label: 'Revert subtitle edits',
+            icon: <RetryIcon size={15} className="-scale-x-100" />,
+            disabled: !onRevert,
+            onClick: () => onRevert?.(),
+          },
+        ]}
+      />
       <Dialog
-        open={open && enabled}
+        open={open && canConvert && !!onConvert}
         onClose={close}
         title="Convert fps"
         size="sm"
@@ -169,7 +202,7 @@ export const SubtitleConvertFps: FC<{
               disabled={convertDisabledReason !== undefined}
               onClick={() => {
                 if (fromRate === undefined || toRate === undefined) return;
-                onConvert(fromRate, toRate);
+                onConvert?.(fromRate, toRate);
                 close();
               }}
             >
@@ -180,11 +213,10 @@ export const SubtitleConvertFps: FC<{
         <section className="mt-4 border-t border-line pt-4">
           <h3 className="mb-1 text-sm font-semibold">Distribute cues</h3>
           <p className="text-sm text-ink-soft">
-            Adjust the start times of two cues. The first and last cues with
-            edited timings become the anchors. Their start times set the spacing
-            and duration of the cues between them. Cues outside the range stay
-            in place. Each distribution sets the starting timings for the next
-            one.
+            Select at least three cues in the Subtitles panel or Timeline. The
+            first and last selected cues anchor the distribution. Their start
+            times set the spacing and duration of the other selected cues.
+            Adjust the anchors before distributing to change the spacing.
           </p>
           <svg
             viewBox="0 0 340 76"

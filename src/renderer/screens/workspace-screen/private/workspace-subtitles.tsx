@@ -3,7 +3,11 @@ import type { FC } from 'react';
 
 import { PanelSubtitle } from '@renderer/components/shared/panel-subtitle';
 import { useSetting } from '@renderer/state/settings';
-import { registerSubtitleSearch } from '@renderer/state/shortcuts';
+import {
+  centerTimeline,
+  registerSubtitleFindReplace,
+  registerSubtitleSearch,
+} from '@renderer/state/shortcuts';
 import { useSubtitleEditing } from '@renderer/state/subtitle-editing';
 import { useUnsupportedSubtitleKind } from '@renderer/state/workspace';
 
@@ -35,14 +39,22 @@ export const WorkspaceSubtitles: FC = memo(function WorkspaceSubtitles() {
           ? editing.readState.error.kind
           : undefined
       }
+      selectedIndices={editing.selectedIndices}
       selectedIndex={editing.selectedIndex}
       cueRevealRequest={editing.cueRevealRequest}
       search={editing.search}
       searchRef={registerSubtitleSearch}
+      registerFindReplace={registerSubtitleFindReplace}
       overlapWarning={overlapWarning}
       onSearchChange={editing.setSearch}
       onSelectCue={editing.selectCue}
+      onRevealCue={editing.revealCue}
+      onSelectMatchingCues={(indices) => {
+        editing.selectMatchingCues(indices);
+        centerTimeline();
+      }}
       onCueChange={editing.changeCue}
+      onReplaceCueTexts={editing.replaceCueTexts}
       onAddCueAfter={editing.addCueAfter}
       onRemoveCue={editing.removeCue}
       onOffset={editing.offsetCues}

@@ -553,6 +553,18 @@ export function sanitizeSettings(stored: unknown): AppSettings {
       : {};
   const settings: AppSettings = { ...SETTING_DEFAULTS };
   for (const key of SETTING_KEYS) assignIfValid(settings, key, source[key]);
+  const shortcuts = source.shortcuts;
+  if (shortcuts && typeof shortcuts === 'object' && !Array.isArray(shortcuts)) {
+    const current: Record<string, unknown> = { ...shortcuts };
+    if (
+      Object.hasOwn(current, 'nextCueMoveMode') ||
+      Object.hasOwn(current, 'previousCueMoveMode')
+    ) {
+      delete current.nextCueMoveMode;
+      delete current.previousCueMoveMode;
+      assignIfValid(settings, 'shortcuts', current);
+    }
+  }
   settings.recentFilePaths = settings.recentFilePaths.slice(
     0,
     settings.recentFileLimit

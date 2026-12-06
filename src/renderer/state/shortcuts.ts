@@ -34,7 +34,6 @@ type TimelineControls = {
   center: () => void;
   zoomIn?: () => void;
   zoomOut?: () => void;
-  cycleCueMoveMode: (direction: -1 | 1) => void;
 };
 
 let timelineControls: TimelineControls | undefined;
@@ -71,6 +70,15 @@ export function focusSubtitleSearch(): void {
   subtitleSearch?.focus();
 }
 
-export function cycleTimelineCueMoveMode(direction: -1 | 1): void {
-  timelineControls?.cycleCueMoveMode(direction);
+let subtitleFindReplace: (() => void) | undefined;
+
+export function registerSubtitleFindReplace(open: () => void): () => void {
+  subtitleFindReplace = open;
+  return () => {
+    if (subtitleFindReplace === open) subtitleFindReplace = undefined;
+  };
+}
+
+export function openSubtitleFindReplace(): void {
+  subtitleFindReplace?.();
 }

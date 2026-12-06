@@ -13,9 +13,8 @@ import type { FC, PointerEvent } from 'react';
 import { SubtitleText } from '@renderer/components/ui/subtitle-text';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { cueKey, cueTimingSource } from '@renderer/shared/cue-identity';
-import { cueMoveTargets } from '@renderer/shared/cue-move';
 import type {
-  CueMoveMode,
+  CueSelectionModifiers,
   CueMoveTarget,
   MoveCueGroup,
 } from '@renderer/shared/cue-move';
@@ -69,7 +68,10 @@ export type TimelineBodyProps = {
   cueLanguages?: CueLanguages;
   secondaryCueLanguages?: CueLanguages;
   /** Selects a cue in the lower lane. */
-  onSelectSecondaryCue?: (index: number) => void;
+  onSelectSecondaryCue?: (
+    index: number,
+    modifiers?: CueSelectionModifiers
+  ) => void;
   /** Edits the times of a cue in the lower lane. */
   onChangeSecondaryCue?: (index: number, cue: SubtitleCue) => void;
   onMoveSecondaryCueGroup?: MoveCueGroup;
@@ -87,8 +89,10 @@ export type TimelineBodyProps = {
   panCenter?: Milliseconds;
   /** Index (into `cues`) of the selected cue block, if any. */
   selectedIndex?: number;
+  selectedIndices?: ReadonlySet<number>;
   /** Index of the selected cue in the lower lane, if any. */
   secondarySelectedIndex?: number;
+  secondarySelectedIndices?: ReadonlySet<number>;
   /**
    * The selected audio track's waveform — drawn when ready, a pulsing
    * placeholder while loading, a flat lane with a note when failed; omitted
@@ -108,7 +112,7 @@ export type TimelineBodyProps = {
    */
   onZoomBy?: (factor: number) => void;
   /** Called with the cue index when a block is clicked. */
-  onSelectCue?: (index: number) => void;
+  onSelectCue?: (index: number, modifiers?: CueSelectionModifiers) => void;
   /** Clears the selected cue on a background click. */
   onClearCueSelection?: () => void;
   /**
@@ -118,7 +122,6 @@ export type TimelineBodyProps = {
    */
   onChangeCue?: (index: number, cue: SubtitleCue) => void;
   onMoveCueGroup?: MoveCueGroup;
-  cueMoveMode?: CueMoveMode;
   /** Called with the timestamp under the pointer while clicking or dragging the ruler (seek/scrub). */
   onSeek?: (position: Milliseconds) => void;
 };
@@ -235,7 +238,7 @@ function packCueRows(
 /** One cue-block drag in flight (a ref — the dragged cue renders via props). */
 type CueDrag = {
   /** The originating lane's handlers. */
-  selectCue?: (index: number) => void;
+  selectCue?: (index: number, modifiers?: CueSelectionModifiers) => void;
   changeCue: (index: number, cue: SubtitleCue) => void;
   /** What was grabbed: the body moves the cue, an edge resizes it. */
   mode: 'move' | 'start' | 'end';
@@ -284,7 +287,9 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   windowDuration,
   panCenter,
   selectedIndex,
+  selectedIndices,
   secondarySelectedIndex,
+  secondarySelectedIndices,
   waveform,
   normalizeWaveform,
   layout,
@@ -294,7 +299,6 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   onClearCueSelection,
   onChangeCue,
   onMoveCueGroup,
-  cueMoveMode = 'single',
   onSeek,
 }) => {
   const playhead = usePlaybackPosition(clock, duration);
@@ -317,7 +321,8 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   const cueGroupRef = useRef({
     cues,
     secondaryCues,
-    cueMoveMode,
+    selectedIndices,
+    secondarySelectedIndices,
     onMoveCueGroup,
     onMoveSecondaryCueGroup,
   });
@@ -325,14 +330,16 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
     cueGroupRef.current = {
       cues,
       secondaryCues,
-      cueMoveMode,
+      selectedIndices,
+      secondarySelectedIndices,
       onMoveCueGroup,
       onMoveSecondaryCueGroup,
     };
   }, [
     cues,
     secondaryCues,
-    cueMoveMode,
+    selectedIndices,
+    secondarySelectedIndices,
     onMoveCueGroup,
     onMoveSecondaryCueGroup,
   ]);
@@ -459,8 +466,17 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
         : model.onMoveCueGroup;
       const lane = secondary ? model.secondaryCues : model.cues;
       let group: CueDrag['group'];
-      if (mode === 'move' && model.cueMoveMode !== 'single' && move && lane) {
-        const targets = cueMoveTargets(lane, cue, model.cueMoveMode);
+      const selection = secondary
+        ? model.secondarySelectedIndices
+        : model.selectedIndices;
+      const keepSelection = selection?.has(index) ?? false;
+      if (mode === 'move' && move && lane && selection?.has(index)) {
+        const targets = [...selection].flatMap((index) => {
+          const target = lane[index];
+          return target
+            ? [{ index, start: target.start, end: target.end }]
+            : [];
+        });
         group = {
           targets,
           move,
@@ -479,7 +495,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
         };
       }
       dragRef.current = {
-        selectCue,
+        selectCue: keepSelection ? undefined : selectCue,
         changeCue,
         mode,
         group,
@@ -634,6 +650,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
           windowStart={windowStart}
           windowDuration={windowDuration}
           selectedIndex={selectedIndex}
+          selectedIndices={selectedIndices}
           selectCue={onSelectCue}
           changeCue={onChangeCue}
           beginDrag={beginBlockDrag}
@@ -650,6 +667,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
             windowStart={windowStart}
             windowDuration={windowDuration}
             selectedIndex={secondarySelectedIndex}
+            selectedIndices={secondarySelectedIndices}
             selectCue={onSelectSecondaryCue}
             changeCue={onChangeSecondaryCue}
             beginDrag={beginBlockDrag}
@@ -716,6 +734,7 @@ type TimelineCueLaneProps = Pick<
   windowStart: Milliseconds;
   windowDuration: Milliseconds;
   selectedIndex?: number;
+  selectedIndices?: ReadonlySet<number>;
   secondary?: boolean;
 };
 
@@ -726,6 +745,7 @@ const TimelineCueLane = memo(function TimelineCueLane({
   windowStart,
   windowDuration,
   selectedIndex,
+  selectedIndices,
   secondary = false,
   ...interactions
 }: TimelineCueLaneProps) {
@@ -752,7 +772,7 @@ const TimelineCueLane = memo(function TimelineCueLane({
             right={right}
             compact={group.count > 1 || laneCount > 1}
             secondary={secondary}
-            selected={index === selectedIndex}
+            selected={selectedIndices?.has(index) ?? index === selectedIndex}
             {...interactions}
           />
         );
@@ -784,6 +804,7 @@ const TimelineCueBlock = memo(function TimelineCueBlock({
     <button
       type="button"
       lang={language}
+      aria-pressed={selected}
       onPointerDown={(event) =>
         beginDrag(event, index, cue, selectCue, changeCue, secondary)
       }
@@ -796,7 +817,7 @@ const TimelineCueBlock = memo(function TimelineCueBlock({
           suppressClickRef.current = false;
           return;
         }
-        selectCue?.(index);
+        selectCue?.(index, event);
       }}
       style={{
         top: `calc(${top * 100}% + ${top * CUE_LANE_GAP}px)`,

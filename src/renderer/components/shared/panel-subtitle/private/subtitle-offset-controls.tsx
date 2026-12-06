@@ -63,7 +63,7 @@ export const SubtitleOffsetControls: FC<{
       className="flex items-center gap-1.5"
       onMouseEnter={(event) => setStep(offsetStep(event, isMac))}
     >
-      <Tooltip content={`Move all cues ${step.label} earlier`}>
+      <Tooltip content={`Move all cues ${step.label} earlier`} align="end">
         <Button
           size="sm"
           square
@@ -75,7 +75,7 @@ export const SubtitleOffsetControls: FC<{
           <MinusIcon size={13} className="shrink-0" />
         </Button>
       </Tooltip>
-      <Tooltip content={`Move all cues ${step.label} later`}>
+      <Tooltip content={`Move all cues ${step.label} later`} align="end">
         <Button
           size="sm"
           square

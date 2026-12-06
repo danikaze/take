@@ -1,9 +1,10 @@
 import { Textarea as HeadlessTextarea } from '@headlessui/react';
 import { clsx } from 'clsx';
-import type { FC } from 'react';
+import type { FC, Ref } from 'react';
 
 /** Props for {@link Textarea}. */
 export type TextareaProps = {
+  ref?: Ref<HTMLTextAreaElement>;
   /** Current text (controlled). */
   value: string;
   /** Called with the new text on every keystroke. */
@@ -26,6 +27,7 @@ export type TextareaProps = {
  * @returns The rendered textarea element.
  */
 export const Textarea: FC<TextareaProps> = ({
+  ref,
   value,
   onChange,
   placeholder,
@@ -35,6 +37,7 @@ export const Textarea: FC<TextareaProps> = ({
 }) => {
   return (
     <HeadlessTextarea
+      ref={ref}
       value={value}
       placeholder={placeholder}
       rows={rows}

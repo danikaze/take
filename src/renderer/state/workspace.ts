@@ -104,6 +104,7 @@ import {
   primarySubtitleIndexAtom,
   resetSubtitleEditingAtom,
   selectedCueIndexAtom,
+  selectedCueIndicesAtom,
 } from './private/subtitle-editing-atoms';
 import { readSetting, writeSetting } from './settings';
 
@@ -2101,6 +2102,7 @@ function updateStreamSelection(next: readonly SelectedStream[]): void {
     (previousSecondary !== secondary && store.get(editingSecondarySubtitleAtom))
   ) {
     store.set(selectedCueIndexAtom, undefined);
+    store.set(selectedCueIndicesAtom, new Set());
     store.set(editingSecondarySubtitleAtom, false);
   }
   store.set(selectedStreamsAtom, next);
@@ -2153,6 +2155,7 @@ function selectStagedSubtitle(jobId: string): void {
   if (store.get(selectedStagedSubtitleJobAtom) !== jobId) {
     store.set(primarySubtitleIndexAtom, undefined);
     store.set(selectedCueIndexAtom, undefined);
+    store.set(selectedCueIndicesAtom, new Set());
     store.set(selectedStagedSubtitleJobAtom, jobId);
   }
   if (store.get(layoutPresetAtom) === 'streams') {

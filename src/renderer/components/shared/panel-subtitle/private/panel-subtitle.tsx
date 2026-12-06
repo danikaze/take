@@ -1,19 +1,23 @@
-import { useMemo, type FC, type Ref } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FC,
+  type Ref,
+} from 'react';
 
 import { CueTable } from '@renderer/components/shared/cue-table';
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
 import { useDialog } from '@renderer/components/ui/dialog';
-import {
-  AddIcon,
-  ExtractIcon,
-  LanguageFlag,
-  RetryIcon,
-} from '@renderer/components/ui/icons';
+import { AddIcon, LanguageFlag } from '@renderer/components/ui/icons';
 import { Input } from '@renderer/components/ui/input';
 import { Spinner } from '@renderer/components/ui/spinner';
-import { Tooltip } from '@renderer/components/ui/tooltip';
 import { cueTimingSource } from '@renderer/shared/cue-identity';
+import type { CueSelectionModifiers } from '@renderer/shared/cue-move';
 import type { MediaQueryErrorKind, OverlapWarning } from '@shared/api';
 import { MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
 import type { SubtitleCue, SubtitleStreamDescriptor } from '@shared/media';
@@ -22,8 +26,12 @@ import type { Milliseconds } from '@shared/types';
 import { formatCodec } from '@shared/utils/format';
 import { stripSubtitleMarkup } from '@shared/utils/subtitle-markup';
 
-import { SubtitleConvertFps } from './subtitle-convert-fps';
+import { SubtitleActions } from './subtitle-actions';
 import { SubtitleDetails } from './subtitle-details';
+import {
+  SubtitleFindReplace,
+  type CueTextRange,
+} from './subtitle-find-replace';
 import { SubtitleOffsetControls } from './subtitle-offset-controls';
 
 /** Props for {@link PanelSubtitle}. */
@@ -46,20 +54,25 @@ export type PanelSubtitleProps = {
   readError?: MediaQueryErrorKind;
   /** Index (into `cues`) of the selected cue, if any. */
   selectedIndex?: number;
+  selectedIndices?: ReadonlySet<number>;
   cueRevealRequest?: number;
   /** Uses the Timeline's secondary track color for the selected cue. */
   secondaryTrack?: boolean;
   /** Text filter applied to the cue list (kept by the caller). */
   search?: string;
   searchRef?: Ref<HTMLInputElement>;
+  registerFindReplace?: (open: () => void) => () => void;
   /** Tint overlapping cues red (mirrors the setting). */
   overlapWarning?: OverlapWarning;
   /** Called with the new filter text on every keystroke. */
   onSearchChange?: (search: string) => void;
   /** Called with the cue index when a row is clicked. */
-  onSelectCue?: (index: number) => void;
+  onSelectCue?: (index: number, modifiers?: CueSelectionModifiers) => void;
+  onRevealCue?: (index: number) => void;
+  onSelectMatchingCues?: (indices: readonly number[]) => void;
   /** Called with the cue index and the updated cue on any edit (text/times). */
   onCueChange?: (index: number, cue: SubtitleCue) => void;
+  onReplaceCueTexts?: (updates: ReadonlyMap<number, string>) => void;
   onAddCueAfter?: (index?: number) => void;
   onRemoveCue?: (index: number) => void;
   /** Called with the signed step chosen by the header's − / + buttons. */
@@ -115,14 +128,19 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   loading,
   readError,
   selectedIndex,
+  selectedIndices,
   cueRevealRequest,
   secondaryTrack,
   search = '',
   searchRef,
+  registerFindReplace,
   overlapWarning,
   onSearchChange,
   onSelectCue,
+  onRevealCue,
+  onSelectMatchingCues,
   onCueChange,
+  onReplaceCueTexts,
   onAddCueAfter,
   onRemoveCue,
   onOffset,
@@ -136,6 +154,48 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   onExport,
   onRevert,
 }) => {
+  const [findTrack, setFindTrack] = useState<number | string>();
+  const [textRange, setTextRange] = useState<
+    CueTextRange & { trackKey?: number | string }
+  >();
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const trackKey = conversion?.key ?? stream?.index;
+  const cueIdentity = JSON.stringify([trackKey, selectedIndex]);
+  const previousCueIdentity = useRef(cueIdentity);
+  const canFindReplace =
+    trackKey !== undefined &&
+    !readOnly &&
+    !loading &&
+    !readError &&
+    !unsupportedKind &&
+    !!(onRevealCue ?? onSelectCue) &&
+    !!onReplaceCueTexts;
+  const findOpen = canFindReplace && trackKey === findTrack;
+  const openFindReplace = useCallback(() => {
+    setTextRange(undefined);
+    setFindTrack(trackKey);
+  }, [trackKey]);
+
+  useEffect(() => {
+    if (canFindReplace) return registerFindReplace?.(openFindReplace);
+  }, [canFindReplace, openFindReplace, registerFindReplace]);
+
+  const selectedRange =
+    textRange?.trackKey === trackKey && textRange?.index === selectedIndex
+      ? textRange
+      : undefined;
+
+  useLayoutEffect(() => {
+    const cueChanged = previousCueIdentity.current !== cueIdentity;
+    previousCueIdentity.current = cueIdentity;
+    if (selectedRange)
+      textarea.current?.setSelectionRange(
+        selectedRange.start,
+        selectedRange.end
+      );
+    else if (cueChanged) textarea.current?.setSelectionRange(0, 0);
+  }, [cueIdentity, selectedRange, cues]);
+
   const { show: showRevert, Dialog: RevertDialog } = useDialog({
     title: 'Revert subtitle edits?',
     children: <p>This restores the selected track’s original cues.</p>,
@@ -238,51 +298,31 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
           />
           {!readOnly && (
             <>
-              {stream && onConvertRate && (
-                <SubtitleConvertFps
-                  key={conversion?.key}
-                  enabled={conversion !== undefined}
-                  sourceFps={conversion?.sourceFps}
-                  mediaFps={conversion?.mediaFps}
-                  distributeDisabledReason={distributeDisabledReason}
-                  onDistribute={() => {
-                    if (conversion) onDistribute?.(conversion.key);
-                  }}
-                  onConvert={(from, to) => {
-                    if (conversion) onConvertRate(conversion.key, from, to);
-                  }}
-                />
-              )}
               <SubtitleOffsetControls
                 cues={cues}
                 duration={duration}
                 onOffset={loading || readError ? undefined : onOffset}
               />
-              <Tooltip content="Export subtitle cues">
-                <Button
-                  size="sm"
-                  square
-                  ariaLabel="Export subtitle cues"
-                  disabled={!canExport || !onExport}
-                  onClick={(event) => onExport?.(event.ctrlKey)}
-                >
-                  <ExtractIcon size={13} />
-                </Button>
-              </Tooltip>
-              <Tooltip
-                align="end"
-                content="Revert all edits to this subtitle track"
-              >
-                <Button
-                  size="sm"
-                  square
-                  ariaLabel="Revert subtitle edits"
-                  disabled={!canRevert || !onRevert}
-                  onClick={showRevert}
-                >
-                  <RetryIcon size={13} className="-scale-x-100" />
-                </Button>
-              </Tooltip>
+              <SubtitleActions
+                key={conversion?.key}
+                canConvert={conversion !== undefined}
+                sourceFps={conversion?.sourceFps}
+                mediaFps={conversion?.mediaFps}
+                distributeDisabledReason={distributeDisabledReason}
+                onDistribute={() => {
+                  if (conversion) onDistribute?.(conversion.key);
+                }}
+                onConvert={
+                  stream && onConvertRate
+                    ? (from, to) => {
+                        if (conversion) onConvertRate(conversion.key, from, to);
+                      }
+                    : undefined
+                }
+                onExport={canExport ? onExport : undefined}
+                onFindReplace={canFindReplace ? openFindReplace : undefined}
+                onRevert={canRevert && onRevert ? showRevert : undefined}
+              />
               <RevertDialog />
             </>
           )}
@@ -308,6 +348,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
           overlapWarning={overlapWarning}
           multilingual={stream?.language === MERGED_SUBTITLE_LANGUAGE}
           selectedIndex={selectedIndex}
+          selectedIndices={selectedIndices}
           revealRequest={cueRevealRequest}
           secondaryTrack={secondaryTrack}
           onSelectCue={onSelectCue}
@@ -317,11 +358,47 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
       )}
       {!readOnly && (
         <SubtitleDetails
-          key={selectedIndex}
+          cueIdentity={cueIdentity}
           cue={selectedCue}
+          textareaRef={textarea}
+          highlight={findOpen ? selectedRange : undefined}
           onChange={(cue) => {
             if (selectedIndex === undefined) return;
             onCueChange?.(selectedIndex, cue);
+          }}
+        />
+      )}
+      {findOpen && (
+        <SubtitleFindReplace
+          key={`find-replace-${trackKey}`}
+          cues={cues}
+          order={orderedIndices}
+          selectedIndex={selectedIndex}
+          onSelect={(range) => {
+            (onRevealCue ?? onSelectCue)?.(range.index);
+            setTextRange({ ...range, trackKey });
+          }}
+          onSelectAll={onSelectMatchingCues}
+          onClearHighlight={() => setTextRange(undefined)}
+          onReplace={(updates, range) => {
+            const element = textarea.current;
+            setTextRange(
+              range
+                ? { ...range, trackKey }
+                : element && selectedIndex !== undefined
+                  ? {
+                      trackKey,
+                      index: selectedIndex,
+                      start: element.selectionStart,
+                      end: element.selectionEnd,
+                    }
+                  : undefined
+            );
+            onReplaceCueTexts?.(updates);
+          }}
+          onClose={() => {
+            setFindTrack(undefined);
+            setTextRange(undefined);
           }}
         />
       )}

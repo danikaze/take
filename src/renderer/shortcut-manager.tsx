@@ -12,14 +12,19 @@ import { useNavigation } from '@renderer/state/navigation';
 import { readSetting } from '@renderer/state/settings';
 import {
   centerTimeline,
-  cycleTimelineCueMoveMode,
   focusSubtitleSearch,
   isShortcutCaptureActive,
   navigateTimelineCue,
+  openSubtitleFindReplace,
   zoomTimelineIn,
   zoomTimelineOut,
 } from '@renderer/state/shortcuts';
-import { addCueAtPlayhead } from '@renderer/state/subtitle-editing';
+import {
+  addCueAtPlayhead,
+  distributeSubtitleCues,
+  removeSelectedCues,
+  selectCuesRelativeToAnchor,
+} from '@renderer/state/subtitle-editing';
 import {
   adjustVolume,
   closeFile,
@@ -75,9 +80,17 @@ const WORKSPACE_ACTIONS: Record<
   [ShortcutCommand.ZoomTimelineIn]: zoomTimelineIn,
   [ShortcutCommand.ZoomTimelineOut]: zoomTimelineOut,
   [ShortcutCommand.AddCueAtPlayhead]: addCueAtPlayhead,
+  [ShortcutCommand.DistributeSelectedCues]: () => distributeSubtitleCues(),
+  [ShortcutCommand.DeleteSelectedCues]: removeSelectedCues,
   [ShortcutCommand.FocusCueSearch]: focusSubtitleSearch,
-  [ShortcutCommand.NextCueMoveMode]: () => cycleTimelineCueMoveMode(1),
-  [ShortcutCommand.PreviousCueMoveMode]: () => cycleTimelineCueMoveMode(-1),
+  [ShortcutCommand.FindAndReplaceCues]: openSubtitleFindReplace,
+  [ShortcutCommand.SelectPreviousCues]: () =>
+    selectCuesRelativeToAnchor(-1, true),
+  [ShortcutCommand.DeselectPreviousCues]: () =>
+    selectCuesRelativeToAnchor(-1, false),
+  [ShortcutCommand.SelectLaterCues]: () => selectCuesRelativeToAnchor(1, true),
+  [ShortcutCommand.DeselectLaterCues]: () =>
+    selectCuesRelativeToAnchor(1, false),
   [ShortcutCommand.NextAudio]: () => cycleAudio(1),
   [ShortcutCommand.PreviousAudio]: () => cycleAudio(-1),
   [ShortcutCommand.NextSubtitle]: () => cycleSubtitle(1),
@@ -118,6 +131,18 @@ function controlOwnsKey(event: KeyboardEvent): boolean {
   );
 }
 
+function allowsWorkspaceShortcut(event: KeyboardEvent): boolean {
+  if (!(event.target instanceof HTMLElement)) return false;
+  if (!event.target.closest('[data-workspace-shortcuts]')) return false;
+  if (event.key === ' ' || event.key === 'Enter' || event.key === 'Escape')
+    return false;
+  // Keep plain typing, selection, and text-editing keys in the input.
+  if (event.target.closest('input, textarea, [role="textbox"]')) {
+    return event.altKey || (event.shiftKey && event.key.startsWith('Arrow'));
+  }
+  return true;
+}
+
 /** Dispatches global shortcuts and limits Workspace actions to loaded media on that screen. */
 export const ShortcutManager: FC<{
   hasMedia: boolean;
@@ -135,8 +160,7 @@ export const ShortcutManager: FC<{
       if (
         event.defaultPrevented ||
         isShortcutCaptureActive() ||
-        ignoreShortcutEvent(event, isWindows, isMac) ||
-        controlOwnsKey(event)
+        ignoreShortcutEvent(event, isWindows, isMac)
       )
         return;
 
@@ -164,6 +188,21 @@ export const ShortcutManager: FC<{
             )
           : undefined);
       if (command === undefined) return;
+      const openFindFromEditor =
+        command === ShortcutCommand.FindAndReplaceCues &&
+        (isMac ? event.metaKey : event.ctrlKey) &&
+        event.target instanceof HTMLElement &&
+        event.target.closest('input, textarea, [role="textbox"]') !== null &&
+        event.target.closest('[role="menu"], [aria-modal="true"]') === null;
+      if (
+        controlOwnsKey(event) &&
+        !openFindFromEditor &&
+        !(
+          Object.hasOwn(WORKSPACE_ACTIONS, command) &&
+          allowsWorkspaceShortcut(event)
+        )
+      )
+        return;
 
       let action: () => void;
       if (isScreenShortcut(command)) {
