@@ -31,6 +31,7 @@ export { PlayIcon } from './private/play-icon';
 export { PauseIcon } from './private/pause-icon';
 export { PreviousFrameIcon } from './private/previous-frame-icon';
 export { NextFrameIcon } from './private/next-frame-icon';
+export { FrameRateIcon } from './private/frame-rate-icon';
 export { GoToBeginningIcon } from './private/go-to-beginning-icon';
 export { GoToEndIcon } from './private/go-to-end-icon';
 export { JumpBackIcon } from './private/jump-back-icon';

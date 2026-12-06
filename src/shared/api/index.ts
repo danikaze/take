@@ -44,6 +44,8 @@ import type {
 import { UPDATES_EVENT_NAMES, UPDATES_METHOD_NAMES } from './updates';
 import type { UpdatesApiEvents, UpdatesApiNamespace } from './updates';
 
+export type { DownloadedSubtitle } from './subtitle-connections';
+
 export * from './app';
 export * from './app-constants';
 export * from './app-files';

@@ -22,6 +22,7 @@ import type { Milliseconds } from '@shared/types';
 import { formatCodec } from '@shared/utils/format';
 import { stripSubtitleMarkup } from '@shared/utils/subtitle-markup';
 
+import { SubtitleConvertFps } from './subtitle-convert-fps';
 import { SubtitleDetails } from './subtitle-details';
 import { SubtitleOffsetControls } from './subtitle-offset-controls';
 
@@ -63,6 +64,14 @@ export type PanelSubtitleProps = {
   onRemoveCue?: (index: number) => void;
   /** Called with the signed step chosen by the header's − / + buttons. */
   onOffset?: (delta: Milliseconds) => void;
+  conversion?: { key: number | string; sourceFps?: number; mediaFps?: number };
+  distributeDisabledReason?: string;
+  onDistribute?: (key: number | string) => void;
+  onConvertRate?: (
+    key: number | string,
+    sourceFps: number,
+    targetFps: number
+  ) => void;
   /** Whether the selected track can be exported. */
   canExport?: boolean;
   canRevert?: boolean;
@@ -117,6 +126,10 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   onAddCueAfter,
   onRemoveCue,
   onOffset,
+  conversion,
+  distributeDisabledReason,
+  onDistribute,
+  onConvertRate,
   canExport = true,
   canRevert = true,
   edited,
@@ -225,6 +238,21 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
           />
           {!readOnly && (
             <>
+              {stream && onConvertRate && (
+                <SubtitleConvertFps
+                  key={conversion?.key}
+                  enabled={conversion !== undefined}
+                  sourceFps={conversion?.sourceFps}
+                  mediaFps={conversion?.mediaFps}
+                  distributeDisabledReason={distributeDisabledReason}
+                  onDistribute={() => {
+                    if (conversion) onDistribute?.(conversion.key);
+                  }}
+                  onConvert={(from, to) => {
+                    if (conversion) onConvertRate(conversion.key, from, to);
+                  }}
+                />
+              )}
               <SubtitleOffsetControls
                 cues={cues}
                 duration={duration}
