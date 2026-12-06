@@ -1,4 +1,4 @@
-import type { FC } from 'react';
+import { useLayoutEffect, useRef, type FC, type Ref } from 'react';
 
 import { NumberInput } from '@renderer/components/ui/number-input';
 import { Textarea } from '@renderer/components/ui/textarea';
@@ -7,10 +7,14 @@ import type { SubtitleCue } from '@shared/media';
 
 /** Props for {@link SubtitleDetails}. */
 export type SubtitleDetailsProps = {
+  /** Identity of the active stream and cue, used to reset timing drafts. */
+  cueIdentity: string;
   /** The selected cue, or `undefined` to show the "select a row" hint. */
   cue?: SubtitleCue;
   /** Called with the updated cue on any edit (text, start, end, duration). */
   onChange?: (cue: SubtitleCue) => void;
+  textareaRef?: Ref<HTMLTextAreaElement>;
+  highlight?: { start: number; end: number };
 };
 
 /**
@@ -24,14 +28,26 @@ export type SubtitleDetailsProps = {
  * @returns The rendered strip.
  */
 export const SubtitleDetails: FC<SubtitleDetailsProps> = ({
+  cueIdentity,
   cue,
   onChange,
+  textareaRef,
+  highlight,
 }) => {
+  const mirror = useRef<HTMLDivElement>(null);
+  const mark = useRef<HTMLElement>(null);
+  const showHighlight = highlight && highlight.end > highlight.start;
+
+  useLayoutEffect(() => {
+    if (!mirror.current || !mark.current) return;
+    mirror.current.scrollTop = Math.max(0, mark.current.offsetTop - 6);
+  }, [highlight, cue?.text]);
+
   return (
     <div className="flex flex-none items-start gap-2.5 border-t border-line px-2.5 py-2">
       {cue ? (
         <>
-          <div className="flex flex-none flex-col gap-1">
+          <div key={cueIdentity} className="flex flex-none flex-col gap-1">
             <label className="flex items-center gap-1.5 text-[11px] text-ink-soft">
               <span className="w-12 flex-none">Start</span>
               <TimecodeInput
@@ -69,12 +85,29 @@ export const SubtitleDetails: FC<SubtitleDetailsProps> = ({
               s
             </label>
           </div>
-          <Textarea
-            rows={4}
-            value={cue.text}
-            onChange={(text) => onChange?.({ ...cue, text })}
-            className="flex-1 text-xs"
-          />
+          <div className="relative flex min-w-0 flex-1">
+            <Textarea
+              ref={textareaRef}
+              rows={4}
+              value={cue.text}
+              onChange={(text) => onChange?.({ ...cue, text })}
+              className="min-w-0 flex-1 text-xs"
+            />
+            {showHighlight && (
+              <div
+                aria-hidden="true"
+                ref={mirror}
+                className="pointer-events-none absolute inset-0 overflow-hidden rounded-md border border-line bg-app px-2.5 py-1.5 text-xs wrap-break-word whitespace-pre-wrap text-ink"
+              >
+                {cue.text.slice(0, highlight.start)}
+                <mark ref={mark} className="bg-accent text-white">
+                  {cue.text.slice(highlight.start, highlight.end)}
+                </mark>
+                {cue.text.slice(highlight.end)}
+                {'\u200b'}
+              </div>
+            )}
+          </div>
         </>
       ) : (
         <p className="py-1 text-xs text-ink-soft">

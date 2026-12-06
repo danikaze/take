@@ -1,4 +1,13 @@
-import { useMemo, type FC, type Ref } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FC,
+  type Ref,
+} from 'react';
 
 import { CueTable } from '@renderer/components/shared/cue-table';
 import { Button } from '@renderer/components/ui/button';
@@ -18,6 +27,10 @@ import { stripSubtitleMarkup } from '@shared/utils/subtitle-markup';
 
 import { SubtitleActions } from './subtitle-actions';
 import { SubtitleDetails } from './subtitle-details';
+import {
+  SubtitleFindReplace,
+  type CueTextRange,
+} from './subtitle-find-replace';
 import { SubtitleOffsetControls } from './subtitle-offset-controls';
 
 /** Props for {@link PanelSubtitle}. */
@@ -46,14 +59,17 @@ export type PanelSubtitleProps = {
   /** Text filter applied to the cue list (kept by the caller). */
   search?: string;
   searchRef?: Ref<HTMLInputElement>;
+  registerFindReplace?: (open: () => void) => () => void;
   /** Tint overlapping cues red (mirrors the setting). */
   overlapWarning?: OverlapWarning;
   /** Called with the new filter text on every keystroke. */
   onSearchChange?: (search: string) => void;
   /** Called with the cue index when a row is clicked. */
   onSelectCue?: (index: number) => void;
+  onRevealCue?: (index: number) => void;
   /** Called with the cue index and the updated cue on any edit (text/times). */
   onCueChange?: (index: number, cue: SubtitleCue) => void;
+  onReplaceCueTexts?: (updates: ReadonlyMap<number, string>) => void;
   onAddCueAfter?: (index?: number) => void;
   onRemoveCue?: (index: number) => void;
   /** Called with the signed step chosen by the header's − / + buttons. */
@@ -113,10 +129,13 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   secondaryTrack,
   search = '',
   searchRef,
+  registerFindReplace,
   overlapWarning,
   onSearchChange,
   onSelectCue,
+  onRevealCue,
   onCueChange,
+  onReplaceCueTexts,
   onAddCueAfter,
   onRemoveCue,
   onOffset,
@@ -130,6 +149,48 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   onExport,
   onRevert,
 }) => {
+  const [findTrack, setFindTrack] = useState<number | string>();
+  const [textRange, setTextRange] = useState<
+    CueTextRange & { trackKey?: number | string }
+  >();
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const trackKey = conversion?.key ?? stream?.index;
+  const cueIdentity = JSON.stringify([trackKey, selectedIndex]);
+  const previousCueIdentity = useRef(cueIdentity);
+  const canFindReplace =
+    trackKey !== undefined &&
+    !readOnly &&
+    !loading &&
+    !readError &&
+    !unsupportedKind &&
+    !!(onRevealCue ?? onSelectCue) &&
+    !!onReplaceCueTexts;
+  const findOpen = canFindReplace && trackKey === findTrack;
+  const openFindReplace = useCallback(() => {
+    setTextRange(undefined);
+    setFindTrack(trackKey);
+  }, [trackKey]);
+
+  useEffect(() => {
+    if (canFindReplace) return registerFindReplace?.(openFindReplace);
+  }, [canFindReplace, openFindReplace, registerFindReplace]);
+
+  const selectedRange =
+    textRange?.trackKey === trackKey && textRange?.index === selectedIndex
+      ? textRange
+      : undefined;
+
+  useLayoutEffect(() => {
+    const cueChanged = previousCueIdentity.current !== cueIdentity;
+    previousCueIdentity.current = cueIdentity;
+    if (selectedRange)
+      textarea.current?.setSelectionRange(
+        selectedRange.start,
+        selectedRange.end
+      );
+    else if (cueChanged) textarea.current?.setSelectionRange(0, 0);
+  }, [cueIdentity, selectedRange, cues]);
+
   const { show: showRevert, Dialog: RevertDialog } = useDialog({
     title: 'Revert subtitle edits?',
     children: <p>This restores the selected track’s original cues.</p>,
@@ -254,6 +315,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
                     : undefined
                 }
                 onExport={canExport ? onExport : undefined}
+                onFindReplace={canFindReplace ? openFindReplace : undefined}
                 onRevert={canRevert && onRevert ? showRevert : undefined}
               />
               <RevertDialog />
@@ -290,11 +352,46 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
       )}
       {!readOnly && (
         <SubtitleDetails
-          key={selectedIndex}
+          cueIdentity={cueIdentity}
           cue={selectedCue}
+          textareaRef={textarea}
+          highlight={findOpen ? selectedRange : undefined}
           onChange={(cue) => {
             if (selectedIndex === undefined) return;
             onCueChange?.(selectedIndex, cue);
+          }}
+        />
+      )}
+      {findOpen && (
+        <SubtitleFindReplace
+          key={`find-replace-${trackKey}`}
+          cues={cues}
+          order={orderedIndices}
+          selectedIndex={selectedIndex}
+          onSelect={(range) => {
+            (onRevealCue ?? onSelectCue)?.(range.index);
+            setTextRange({ ...range, trackKey });
+          }}
+          onClearHighlight={() => setTextRange(undefined)}
+          onReplace={(updates, range) => {
+            const element = textarea.current;
+            setTextRange(
+              range
+                ? { ...range, trackKey }
+                : element && selectedIndex !== undefined
+                  ? {
+                      trackKey,
+                      index: selectedIndex,
+                      start: element.selectionStart,
+                      end: element.selectionEnd,
+                    }
+                  : undefined
+            );
+            onReplaceCueTexts?.(updates);
+          }}
+          onClose={() => {
+            setFindTrack(undefined);
+            setTextRange(undefined);
           }}
         />
       )}

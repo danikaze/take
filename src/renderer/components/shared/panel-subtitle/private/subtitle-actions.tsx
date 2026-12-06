@@ -7,6 +7,7 @@ import {
   ExtractIcon,
   FrameRateIcon,
   RetryIcon,
+  SearchIcon,
 } from '@renderer/components/ui/icons';
 import { Input } from '@renderer/components/ui/input';
 import { Select } from '@renderer/components/ui/select';
@@ -56,6 +57,7 @@ export const SubtitleActions: FC<{
   onDistribute: () => void;
   onConvert?: (sourceFps: number, targetFps: number) => void;
   onExport?: (start: boolean) => void;
+  onFindReplace?: () => void;
   onRevert?: () => void;
 }> = ({
   sourceFps,
@@ -65,6 +67,7 @@ export const SubtitleActions: FC<{
   onDistribute,
   onConvert,
   onExport,
+  onFindReplace,
   onRevert,
 }) => {
   const [open, setOpen] = useState(false);
@@ -117,6 +120,12 @@ export const SubtitleActions: FC<{
                 },
               ]
             : []),
+          {
+            label: 'Find and replace',
+            icon: <SearchIcon size={15} />,
+            disabled: !onFindReplace,
+            onClick: () => onFindReplace?.(),
+          },
           {
             label: 'Export subtitle cues',
             icon: <ExtractIcon size={15} />,

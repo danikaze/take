@@ -71,6 +71,19 @@ export function focusSubtitleSearch(): void {
   subtitleSearch?.focus();
 }
 
+let subtitleFindReplace: (() => void) | undefined;
+
+export function registerSubtitleFindReplace(open: () => void): () => void {
+  subtitleFindReplace = open;
+  return () => {
+    if (subtitleFindReplace === open) subtitleFindReplace = undefined;
+  };
+}
+
+export function openSubtitleFindReplace(): void {
+  subtitleFindReplace?.();
+}
+
 export function cycleTimelineCueMoveMode(direction: -1 | 1): void {
   timelineControls?.cycleCueMoveMode(direction);
 }

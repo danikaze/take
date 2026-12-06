@@ -17,6 +17,7 @@ export enum ShortcutCommand {
   CloseMedia = 'closeMedia',
   AddCueAtPlayhead = 'addCueAtPlayhead',
   FocusCueSearch = 'focusCueSearch',
+  FindAndReplaceCues = 'findAndReplaceCues',
   ZoomTimelineIn = 'zoomTimelineIn',
   ZoomTimelineOut = 'zoomTimelineOut',
   ShowWorkspace = 'showWorkspace',
@@ -249,6 +250,14 @@ export const SHORTCUT_DEFINITIONS: Record<ShortcutCommand, ShortcutDefinition> =
     [ShortcutCommand.FocusCueSearch]: {
       group: 'Subtitle editing',
       name: 'Focus cue search',
+      defaultKey: {
+        key: 'F',
+        modifiers: ShortcutModifier.CommandOrCtrl | ShortcutModifier.Shift,
+      },
+    },
+    [ShortcutCommand.FindAndReplaceCues]: {
+      group: 'Subtitle editing',
+      name: 'Find and replace',
       defaultKey: { key: 'F', modifiers: ShortcutModifier.CommandOrCtrl },
     },
     [ShortcutCommand.CenterTimeline]: {

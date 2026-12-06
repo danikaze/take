@@ -682,6 +682,69 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     ).toHaveCount(0);
     const openSubtitleActions = () =>
       panel.getByRole('button', { name: 'More subtitle actions' }).click();
+    await details.fill('Where where WHERE?');
+    // The fourth cue's zero-based index matches the stream index (3).
+    await unchangedRow.hover();
+    await unchangedRow.getByRole('button', { name: 'Add cue after' }).click();
+    await expect(details).toHaveValue('');
+    await details.evaluate((element) => {
+      (
+        element as unknown as {
+          setAttribute: (key: string, value: string) => void;
+        }
+      ).setAttribute('data-test-original-node', 'true');
+    });
+    await openSubtitleActions();
+    await window.getByRole('menuitem', { name: 'Find and replace' }).click();
+    const findReplace = window.getByRole('dialog', {
+      name: 'Find and replace',
+    });
+    await findReplace.getByLabel('Find', { exact: true }).fill('where');
+    const findNext = findReplace.getByRole('button', { name: 'Find next' });
+    const replaceMatch = findReplace.getByRole('button', {
+      name: 'Replace',
+      exact: true,
+    });
+    const expectSelection = async (start: number, end: number) => {
+      await expect(details).toHaveJSProperty('selectionStart', start);
+      await expect(details).toHaveJSProperty('selectionEnd', end);
+    };
+    await expect(replaceMatch).toBeDisabled();
+    const findPrevious = findReplace.getByRole('button', {
+      name: 'Find previous',
+    });
+    await findPrevious.click();
+    await expect(details).toHaveCount(1);
+    await expect(details).toHaveAttribute('data-test-original-node', 'true');
+    await expectSelection(12, 17);
+    await findPrevious.click();
+    await expectSelection(6, 11);
+    await findPrevious.click();
+    await expectSelection(0, 5);
+    await findReplace.getByLabel('Replace with').fill('there');
+    await replaceMatch.click();
+    await expect(details).toHaveValue('there where WHERE?');
+    await expectSelection(0, 5);
+    await findReplace.getByRole('checkbox', { name: 'Match case' }).click();
+    await findNext.click();
+    await expectSelection(6, 11);
+    await findReplace.getByRole('button', { name: 'Replace all' }).click();
+    await expect(details).toHaveValue('there there WHERE?');
+    await expectSelection(6, 11);
+    await findReplace.getByLabel('Find', { exact: true }).fill('WHERE');
+    await findReplace.getByLabel('Replace with').fill('');
+    await findNext.click();
+    await expectSelection(12, 17);
+    await expect(panel.locator('mark')).toHaveText('WHERE');
+    await replaceMatch.click();
+    await expect(details).toHaveValue('there there ?');
+    await expectSelection(12, 12);
+    await expect(panel.locator('mark')).toHaveCount(0);
+    await expect(replaceMatch).toBeDisabled();
+    await findReplace.getByRole('button', { name: 'Close' }).click();
+    await details.press('ControlOrMeta+f');
+    await expect(findReplace).toBeVisible();
+    await findReplace.getByRole('button', { name: 'Close' }).click();
     await details.fill('Revision to revert');
     await expect(window.getByText('1 job pending')).toBeVisible();
     await openSubtitleActions();

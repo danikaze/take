@@ -532,6 +532,26 @@ export function changeCue(cueIndex: number, cue: SubtitleCue): void {
   changeStreamCue(streamIndex, cueIndex, cue);
 }
 
+/** Applies multiple text replacements in one subtitle edit and staging update. */
+function replaceCueTexts(replacements: ReadonlyMap<number, string>): void {
+  const key = store.get(editedCueKeyAtom);
+  if (key === undefined || store.get(readOnlySubtitleAtom)) return;
+  const pristine = originalCues(store.get, key);
+  if (!pristine) return;
+
+  updateCueEdits(key, (edits) => {
+    const source = edits.cueList ?? pristine;
+    const textOverrides = new Map(edits.textOverrides);
+    for (const [index, text] of replacements) {
+      const original = source[index];
+      if (!original) continue;
+      if (text === original.text) textOverrides.delete(index);
+      else textOverrides.set(index, text);
+    }
+    return { ...edits, textOverrides };
+  });
+}
+
 /** Applies a cue override to its owning embedded stream. */
 function changeStreamCue(
   streamIndex: number,
@@ -910,6 +930,8 @@ export type SubtitleEditing = {
   selectCue: (cueIndex: number) => void;
   /** Edits a cue's text and/or times (see {@link changeCue}). */
   changeCue: (cueIndex: number, cue: SubtitleCue) => void;
+  replaceCueTexts: typeof replaceCueTexts;
+  revealCue: typeof selectTimelineCue;
   addCueAfter: (cueIndex?: number) => void;
   removeCue: (cueIndex: number) => void;
   /** Shifts all cues (see {@link offsetCues}). */
@@ -950,6 +972,8 @@ export function useSubtitleEditing(): SubtitleEditing {
     cueRevealRequest: useAtomValue(cueRevealRequestAtom),
     selectCue,
     changeCue,
+    replaceCueTexts,
+    revealCue: selectTimelineCue,
     addCueAfter,
     removeCue,
     offsetCues,
