@@ -293,6 +293,8 @@ type CueDrag = {
   pxPerMs: number;
   /** Whether the pointer crossed {@link DRAG_THRESHOLD} (else it's a click). */
   moved: boolean;
+  /** A cancelled gesture still owns the pointer until release. */
+  cancelled: boolean;
 };
 
 /**
@@ -577,6 +579,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
         cue,
         pxPerMs: width / windowDuration,
         moved: false,
+        cancelled: false,
       };
       setPinnedWindowStart(windowStart);
     },
@@ -643,7 +646,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   const moveBlockDrag = useCallback(
     (event: PointerEvent<HTMLButtonElement>): void => {
       const drag = dragRef.current;
-      if (!drag || event.buttons !== 1) return;
+      if (!drag || drag.cancelled || event.buttons !== 1) return;
       drag.deltaX = event.clientX - drag.originX;
       if (!drag.moved && Math.abs(drag.deltaX) < DRAG_THRESHOLD) return;
       if (!drag.moved) {
@@ -658,7 +661,13 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   useEffect(() => {
     const updateSnap = (event: KeyboardEvent): void => {
       const drag = dragRef.current;
-      if (event.key !== 'Shift' || event.repeat || !drag?.moved || !drag.snap)
+      if (
+        event.key !== 'Shift' ||
+        event.repeat ||
+        !drag?.moved ||
+        drag.cancelled ||
+        !drag.snap
+      )
         return;
       applyBlockDrag(drag, event.shiftKey);
     };
@@ -670,13 +679,47 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
     };
   }, [applyBlockDrag]);
 
+  useEffect(() => {
+    const cancelDrag = (event: KeyboardEvent | MouseEvent): void => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (drag.cancelled) return;
+      drag.cancelled = true;
+      onSnapInvertedChange(false);
+      if (!drag.moved) return;
+      if (drag.group) drag.group.move(drag.group.targets, 0);
+      else drag.changeCue(drag.index, drag.cue);
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') cancelDrag(event);
+    };
+    const onMouseDown = (event: MouseEvent): void => {
+      // Mouse events report the secondary press even while the primary is held.
+      if (event.button === 2) cancelDrag(event);
+    };
+    const onContextMenu = (event: MouseEvent): void => {
+      if (dragRef.current?.cancelled) event.preventDefault();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('mousedown', onMouseDown, true);
+    window.addEventListener('contextmenu', onContextMenu, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('mousedown', onMouseDown, true);
+      window.removeEventListener('contextmenu', onContextMenu, true);
+    };
+  }, [onSnapInvertedChange]);
+
   /**
    * Releases a block: un-pins the window; a real drag swallows the trailing
    * click so releasing a dragged cue does not seek.
    */
   const endBlockDrag = useCallback((): void => {
     if (!dragRef.current) return;
-    suppressClickRef.current = dragRef.current.moved;
+    suppressClickRef.current =
+      dragRef.current.moved || dragRef.current.cancelled;
     dragRef.current = undefined;
     onSnapInvertedChange(false);
     setPinnedWindowStart(undefined);

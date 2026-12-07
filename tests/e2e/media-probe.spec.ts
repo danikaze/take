@@ -445,6 +445,17 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await secondCue.click({ modifiers: ['Control'] });
   await expect(neighbor).toHaveAttribute('aria-pressed', 'true');
   await expect(secondCue).toHaveAttribute('aria-pressed', 'true');
+  const cancelledMove = await dragSecondCue('body', 24, async () => {
+    await expect.poll(() => neighbor.boundingBox()).not.toEqual(neighborBefore);
+    await window.keyboard.press('Escape');
+    await expect.poll(() => neighbor.boundingBox()).toEqual(neighborBefore);
+    await window.mouse.move(
+      movedAlone.x + movedAlone.width / 2 + 48,
+      movedAlone.y + movedAlone.height / 2
+    );
+    expect(await neighbor.boundingBox()).toEqual(neighborBefore);
+  });
+  expect(cancelledMove).toEqual(movedAlone);
   const moved = await dragSecondCue('body');
   const neighborMoved = (await neighbor.boundingBox())!;
   expect(moved.x).toBeGreaterThan(movedAlone.x);
@@ -453,6 +464,11 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
     0
   );
   expect(moved.width).toBeCloseTo(secondBlock.width, 0);
+  const cancelledTrim = await dragSecondCue('start', 24, async () => {
+    await expect.poll(() => secondCue.boundingBox()).not.toEqual(moved);
+    await window.keyboard.press('Escape');
+  });
+  expect(cancelledTrim).toEqual(moved);
   const trimmed = await dragSecondCue('start');
   expect(trimmed.x).toBeGreaterThan(moved.x);
   expect(trimmed.x + trimmed.width).toBeCloseTo(moved.x + moved.width, 0);
@@ -573,6 +589,16 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   expect(gap).toBeLessThan(1000);
   await window.keyboard.press('l');
   await expect(linkCueEdges).toHaveAttribute('aria-pressed', 'true');
+  const neighborBeforeLink = (await neighbor.boundingBox())!;
+  await dragSecondCue('end', -35, async () => {
+    await expect
+      .poll(() => neighbor.boundingBox())
+      .not.toEqual(neighborBeforeLink);
+    await window.mouse.down({ button: 'right' });
+    await window.mouse.up({ button: 'right' });
+    await expect.poll(() => neighbor.boundingBox()).toEqual(neighborBeforeLink);
+    await expect(cueEnd).toHaveValue(formatTimecode(unlinkedEnd));
+  });
   await dragSecondCue('end', -35);
   const newEnd = parseTimecode(await cueEnd.inputValue())!;
   expect(newEnd).toBeLessThan(unlinkedEnd);
