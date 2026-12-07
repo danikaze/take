@@ -7,6 +7,7 @@ import {
   AddIcon,
   DistributeCuesIcon,
   LanguageFlag,
+  LinkIcon,
   MagnetIcon,
   MinusIcon,
   NormalizeWaveformIcon,
@@ -95,8 +96,11 @@ export type TimelineProps = {
   onClearCueSelection?: () => void;
   onDistributeCues?: () => void;
   snapCues?: boolean;
+  linkCueEdges?: boolean;
+  onLinkCueEdgesChange?: (enabled: boolean) => void;
   onSnapCuesChange?: (enabled: boolean) => void;
   cueSnapThreshold?: Milliseconds;
+  cueLinkThreshold?: Milliseconds;
   distributeDisabledReason?: string;
   /**
    * Called with a cue's new times while its block is dragged: the body moves
@@ -171,8 +175,11 @@ export const Timeline: FC<TimelineProps> = ({
   onClearCueSelection,
   onDistributeCues,
   snapCues = false,
+  linkCueEdges = false,
+  onLinkCueEdgesChange,
   onSnapCuesChange,
   cueSnapThreshold,
+  cueLinkThreshold,
   distributeDisabledReason,
   onChangeCue,
   onMoveCueGroup,
@@ -267,7 +274,7 @@ export const Timeline: FC<TimelineProps> = ({
             onSelectCue={onSelectCue && jumpToPrimaryCue}
             onSelectSecondaryCue={onSelectSecondaryCue && jumpToSecondaryCue}
           />
-          {(onSnapCuesChange || onDistributeCues) && (
+          {(onSnapCuesChange || onLinkCueEdgesChange || onDistributeCues) && (
             <span aria-hidden="true" className="h-4 w-px shrink-0 bg-line" />
           )}
           {onSnapCuesChange && (
@@ -284,6 +291,24 @@ export const Timeline: FC<TimelineProps> = ({
                 <MagnetIcon size={14} />
               </Button>
             </Tooltip>
+          )}
+          {onLinkCueEdgesChange && (
+            <>
+              <Tooltip content="Link cue edges">
+                <Button
+                  size="sm"
+                  square
+                  className="size-[23px]"
+                  ariaLabel="Link cue edges"
+                  ariaPressed={linkCueEdges}
+                  variant={linkCueEdges ? 'primary' : 'secondary'}
+                  onClick={() => onLinkCueEdgesChange(!linkCueEdges)}
+                >
+                  <LinkIcon size={14} />
+                </Button>
+              </Tooltip>
+              <span aria-hidden="true" className="h-4 w-px shrink-0 bg-line" />
+            </>
           )}
           {onDistributeCues && (
             <Tooltip
@@ -409,8 +434,10 @@ export const Timeline: FC<TimelineProps> = ({
     >
       <TimelineBody
         snapCues={snapCues}
+        linkCueEdges={linkCueEdges}
         onSnapInvertedChange={setSnapInverted}
         cueSnapThreshold={cueSnapThreshold}
+        cueLinkThreshold={cueLinkThreshold}
         cues={cues}
         secondaryCues={secondaryCues}
         cueLanguages={cueLanguages}

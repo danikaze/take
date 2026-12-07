@@ -121,4 +121,6 @@ Preview and Timeline selector options derive from the edited Streams rows and ex
 
 Timeline cue snapping captures stationary edges on pointer-down. It searches the same track for the nearest opposing edge within the configured threshold and legal timing bounds. A move applies a single offset to the selection. A resize only considers and updates the grabbed edge.
 
+Linked resizing captures the pair on pointer-down and intersects both edges’ allowable shifts. The cue edit overlay applies the shared shift to both facing edges in a single update.
+
 Electron enables Blink `AudioVideoTracks`. Chromium lists only supported codecs, so select by position among decodable streams both on selection and loadedmetadata. The missing DOM type is represented structurally. Proxy audio follows video through play, pause, seek and stalls, catching up on load and reseeking beyond 0.15s drift. Proxy progress has a separate atom. Text-only cue edits preserve Timeline order and placement. The cue table and Timeline read the same active-track selection and selection anchor from subtitle editing state. Group drags capture cue indices and their timings at pointer-down to apply a common offset throughout the gesture. Stable identities and structural sharing keep neighboring memoized cue rows and blocks mounted.

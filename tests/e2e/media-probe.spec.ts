@@ -174,7 +174,12 @@ test('applies the stream size setting when opening dialogs and files', async () 
  */
 test("lists a dropped file's streams as ffprobe reports them", async () => {
   const app = await electron.launch({
-    args: launchArgs(await createUserDataDir({ timelineLayout: 'split' })),
+    args: launchArgs(
+      await createUserDataDir({
+        timelineLayout: 'split',
+        snapTimelineCues: false,
+      })
+    ),
   });
   const window = await app.firstWindow();
   await acceptQuitOnTeardown(app);
@@ -553,6 +558,30 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   ).toBeVisible();
   await expect(subtitles.getByText('ここはどこだ？')).toBeVisible();
   expect((await secondCue.boundingBox())!.width).toBeCloseTo(extended.width, 0);
+
+  const linkCueEdges = timeline.getByRole('button', { name: 'Link cue edges' });
+  await expect(linkCueEdges).toHaveAttribute('aria-pressed', 'false');
+  await snapCues.click();
+  await expect(snapCues).toHaveAttribute('aria-pressed', 'false');
+  await neighbor.click();
+  await expect(seekBar).toHaveAttribute('aria-valuenow', String(neighborStart));
+  const neighborEnd = await cueEnd.inputValue();
+  await dragSecondCue('end', -35);
+  const unlinkedEnd = parseTimecode(await cueEnd.inputValue())!;
+  const gap = neighborStart - unlinkedEnd;
+  expect(gap).toBeGreaterThan(100);
+  expect(gap).toBeLessThan(1000);
+  await window.keyboard.press('l');
+  await expect(linkCueEdges).toHaveAttribute('aria-pressed', 'true');
+  await dragSecondCue('end', -35);
+  const newEnd = parseTimecode(await cueEnd.inputValue())!;
+  expect(newEnd).toBeLessThan(unlinkedEnd);
+  await expect(cueStart).toHaveValue(startBeforeResize);
+  await neighbor.click();
+  await expect(cueStart).toHaveValue(formatTimecode(newEnd + gap));
+  await expect(cueEnd).toHaveValue(neighborEnd);
+  await linkCueEdges.click();
+  await expect(linkCueEdges).toHaveAttribute('aria-pressed', 'false');
 
   // The pre-selected audio track's waveform was decoded through ffmpeg
   // (`media.readWaveform`): the loading note is gone and the strip draws

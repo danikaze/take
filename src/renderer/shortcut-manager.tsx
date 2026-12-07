@@ -79,6 +79,8 @@ const WORKSPACE_ACTIONS: Record<
   [ShortcutCommand.CenterTimeline]: centerTimeline,
   [ShortcutCommand.ToggleCueSnap]: () =>
     writeSetting('snapTimelineCues', !readSetting('snapTimelineCues')),
+  [ShortcutCommand.ToggleLinkedCueEdges]: () =>
+    writeSetting('linkTimelineCueEdges', !readSetting('linkTimelineCueEdges')),
   [ShortcutCommand.ZoomTimelineIn]: zoomTimelineIn,
   [ShortcutCommand.ZoomTimelineOut]: zoomTimelineOut,
   [ShortcutCommand.AddCueAtPlayhead]: addCueAtPlayhead,

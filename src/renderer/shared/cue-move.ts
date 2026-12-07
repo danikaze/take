@@ -8,6 +8,8 @@ export type CueSelectionModifiers = {
 };
 export type CueMoveTarget = Pick<SubtitleCue, 'start' | 'end'> & {
   index: number;
+  /** When set, only this edge receives the shared shift. */
+  edge?: 'start' | 'end';
 };
 export type MoveCueGroup = (
   targets: readonly CueMoveTarget[],
@@ -15,6 +17,51 @@ export type MoveCueGroup = (
 ) => void;
 
 export type CueDragMode = 'move' | 'start' | 'end';
+
+/** Finds the nearest nonoverlapping cue on the grabbed side and locks in the gap. */
+export function findLinkedCueEdges(
+  lane: readonly Pick<SubtitleCue, 'start' | 'end'>[],
+  index: number,
+  edge: 'start' | 'end',
+  threshold: Milliseconds,
+  duration: Milliseconds,
+  minimumDuration: Milliseconds
+) {
+  const cue = lane[index];
+  if (!cue) return;
+  let neighborIndex: number | undefined;
+  let nearest = Infinity;
+  for (const [otherIndex, other] of lane.entries()) {
+    if (otherIndex === index) continue;
+    const gap =
+      edge === 'start' ? cue.start - other.end : other.start - cue.end;
+    if (gap >= 0 && gap <= threshold && gap < nearest) {
+      nearest = gap;
+      neighborIndex = otherIndex;
+    }
+  }
+  if (neighborIndex === undefined) return;
+  const neighbor = lane[neighborIndex]!;
+  const left = edge === 'start' ? neighbor : cue;
+  const right = edge === 'start' ? cue : neighbor;
+  const leftMinimum = Math.min(minimumDuration, left.end - left.start);
+  const rightMinimum = Math.min(minimumDuration, right.end - right.start);
+  const minShift = Math.max(-left.end, left.start + leftMinimum - left.end);
+  const maxShift = Math.min(
+    duration - right.start,
+    right.end - rightMinimum - right.start
+  );
+  if (minShift > maxShift) return;
+  const targets: CueMoveTarget[] = [
+    { ...cue, index, edge },
+    {
+      ...neighbor,
+      index: neighborIndex,
+      edge: edge === 'start' ? 'end' : 'start',
+    },
+  ];
+  return { targets, minShift, maxShift };
+}
 
 /** Captures same-track snap positions for the cue edges being dragged. */
 export function createCueSnap(

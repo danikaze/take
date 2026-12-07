@@ -44,6 +44,13 @@ describe('isMainOwnedSettingKey', () => {
 });
 
 describe('isSettingValue', () => {
+  it('enables snap and disables linked cue edges by default', () => {
+    expect(SETTING_DEFAULTS.snapTimelineCues).toBe(true);
+    expect(SETTING_DEFAULTS.linkTimelineCueEdges).toBe(false);
+    expect(SETTING_DEFAULTS.cueSnapThreshold).toBe(100);
+    expect(SETTING_DEFAULTS.cueLinkThreshold).toBe(1000);
+  });
+
   it('accepts every default', () => {
     for (const key of SETTING_KEYS) {
       expect(isSettingValue(key, SETTING_DEFAULTS[key])).toBe(true);

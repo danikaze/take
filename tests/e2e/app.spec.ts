@@ -233,6 +233,12 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
 
   await window.keyboard.press('3');
   await expect(window.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  await expect(
+    window.getByRole('checkbox', { name: 'Snap cues' })
+  ).toBeChecked();
+  await expect(
+    window.getByRole('checkbox', { name: 'Link cue edges' })
+  ).not.toBeChecked();
   const settingsIndex = (await window
     .getByRole('navigation', { name: 'Settings sections' })
     .locator('xpath=ancestor::section[1]')

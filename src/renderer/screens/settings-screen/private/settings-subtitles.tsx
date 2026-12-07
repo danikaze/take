@@ -25,7 +25,10 @@ const WARN_OVERLAPS_ROW =
 /** Displayed text of the timeline-layout row. */
 const TIMELINE_LAYOUT_ROW =
   'Timeline layout 50/50 split Taller cues Cues over waveform';
+const SNAP_CUES_ROW = 'Snap cues';
 const CUE_SNAP_THRESHOLD_ROW = 'Cue snap threshold milliseconds';
+const LINK_CUE_EDGES_ROW = 'Link cue edges';
+const CUE_LINK_THRESHOLD_ROW = 'Cue link threshold milliseconds';
 
 /** Displayed text of the waveform row. */
 const WAVEFORM_ROW = 'Waveform Stereo when available Mono';
@@ -64,6 +67,8 @@ export const SettingsSubtitles: FC<SettingsSectionProps> = ({ query }) => {
     'warnOverlappingCues'
   );
   const [timelineLayout, setTimelineLayout] = useSetting('timelineLayout');
+  const [snapCues, setSnapCues] = useSetting('snapTimelineCues');
+  const [linkCueEdges, setLinkCueEdges] = useSetting('linkTimelineCueEdges');
   const [waveformChannels, setWaveformChannels] =
     useSetting('waveformChannels');
   const [normalizeWaveform, setNormalizeWaveform] =
@@ -111,9 +116,74 @@ export const SettingsSubtitles: FC<SettingsSectionProps> = ({ query }) => {
           />
         </SettingsRow>
       )}
+      {rowMatches(query, SUBTITLES_SECTION, SNAP_CUES_ROW) && (
+        <SettingsRow
+          label={
+            <>
+              {SNAP_CUES_ROW}{' '}
+              <TooltipIcon align="start">
+                Keep neighboring cues close together when you move or resize a
+                cue in the same track.
+              </TooltipIcon>
+            </>
+          }
+        >
+          <Checkbox
+            ariaLabel={SNAP_CUES_ROW}
+            checked={snapCues}
+            onChange={setSnapCues}
+          />
+        </SettingsRow>
+      )}
       {rowMatches(query, SUBTITLES_SECTION, CUE_SNAP_THRESHOLD_ROW) && (
-        <SettingsRow label="Cue snap threshold" hint="milliseconds">
+        <SettingsRow
+          label={
+            <>
+              Cue snap threshold{' '}
+              <TooltipIcon align="start">
+                How close a dragged edge must get to a neighboring edge to snap.
+                The default is 100 ms.
+              </TooltipIcon>
+            </>
+          }
+          hint="milliseconds"
+        >
           <SettingNumberInput setting="cueSnapThreshold" min={1} step={1} />
+        </SettingsRow>
+      )}
+      {rowMatches(query, SUBTITLES_SECTION, LINK_CUE_EDGES_ROW) && (
+        <SettingsRow
+          label={
+            <>
+              {LINK_CUE_EDGES_ROW}{' '}
+              <TooltipIcon align="start">
+                Resize two neighboring cues together by dragging either facing
+                edge. The gap between them stays the same.
+              </TooltipIcon>
+            </>
+          }
+        >
+          <Checkbox
+            ariaLabel={LINK_CUE_EDGES_ROW}
+            checked={linkCueEdges}
+            onChange={setLinkCueEdges}
+          />
+        </SettingsRow>
+      )}
+      {rowMatches(query, SUBTITLES_SECTION, CUE_LINK_THRESHOLD_ROW) && (
+        <SettingsRow
+          label={
+            <>
+              Cue link threshold{' '}
+              <TooltipIcon align="start">
+                The largest gap that lets two cue edges link when you start
+                resizing. The default is 1,000 ms.
+              </TooltipIcon>
+            </>
+          }
+          hint="milliseconds"
+        >
+          <SettingNumberInput setting="cueLinkThreshold" min={1} step={1} />
         </SettingsRow>
       )}
       {rowMatches(query, SUBTITLES_SECTION, WAVEFORM_ROW) && (
@@ -167,7 +237,10 @@ export const SUBTITLES_SECTION = {
   rows: [
     WARN_OVERLAPS_ROW,
     TIMELINE_LAYOUT_ROW,
+    SNAP_CUES_ROW,
     CUE_SNAP_THRESHOLD_ROW,
+    LINK_CUE_EDGES_ROW,
+    CUE_LINK_THRESHOLD_ROW,
     WAVEFORM_ROW,
     NORMALIZE_WAVEFORM_ROW,
   ],

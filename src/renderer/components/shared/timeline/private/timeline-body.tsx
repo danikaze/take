@@ -13,7 +13,7 @@ import type { FC, PointerEvent } from 'react';
 import { SubtitleText } from '@renderer/components/ui/subtitle-text';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { cueKey, cueTimingSource } from '@renderer/shared/cue-identity';
-import { createCueSnap } from '@renderer/shared/cue-move';
+import { createCueSnap, findLinkedCueEdges } from '@renderer/shared/cue-move';
 import type {
   CueDragMode,
   CueSelectionModifiers,
@@ -108,9 +108,12 @@ export type TimelineBodyProps = {
   layout: TimelineLayout;
   /** Saved mode, inverted while Shift is held during a move. */
   snapCues: boolean;
+  linkCueEdges: boolean;
   onSnapInvertedChange: (inverted: boolean) => void;
   /** Maximum distance for snapping moved cues to adjacent cue edges. */
   cueSnapThreshold?: Milliseconds;
+  /** Maximum distance between edges when starting a linked resize. */
+  cueLinkThreshold?: Milliseconds;
   /** Called with the new window center while wheel/trackpad-panning. */
   onPan?: (center: Milliseconds) => void;
   /**
@@ -325,8 +328,10 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   normalizeWaveform,
   layout,
   snapCues,
+  linkCueEdges,
   onSnapInvertedChange,
   cueSnapThreshold,
+  cueLinkThreshold,
   onPan,
   onZoomBy,
   onSelectCue,
@@ -533,13 +538,29 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
               : Infinity,
         };
       }
+      const linked =
+        mode !== 'move' &&
+        linkCueEdges &&
+        move &&
+        lane &&
+        cueLinkThreshold !== undefined
+          ? findLinkedCueEdges(
+              lane,
+              index,
+              mode,
+              cueLinkThreshold,
+              duration,
+              MIN_CUE_DURATION
+            )
+          : undefined;
+      if (linked && move) group = { ...linked, move };
       dragRef.current = {
         selectCue: keepSelection ? undefined : selectCue,
         changeCue,
         mode,
         group,
         snap:
-          lane && cueSnapThreshold !== undefined
+          !linked && lane && cueSnapThreshold !== undefined
             ? createCueSnap(
                 lane,
                 group?.targets ?? [{ index, start: cue.start, end: cue.end }],
@@ -556,7 +577,14 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
       };
       setPinnedWindowStart(windowStart);
     },
-    [cueSnapThreshold, duration, windowDuration, windowStart]
+    [
+      cueLinkThreshold,
+      cueSnapThreshold,
+      duration,
+      linkCueEdges,
+      windowDuration,
+      windowStart,
+    ]
   );
 
   /**

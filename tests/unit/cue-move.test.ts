@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { createCueSnap } from '../../src/renderer/shared/cue-move';
+import {
+  createCueSnap,
+  findLinkedCueEdges,
+} from '../../src/renderer/shared/cue-move';
 
 describe('cue snapping', () => {
   const lane = [
@@ -38,5 +41,36 @@ describe('cue snapping', () => {
     expect(snapEnd(350, -100, 1000)).toBe(399);
     expect(snapEnd(-200, -700, 1000)).toBeUndefined();
     expect(snapEnd(350, -100, 380)).toBeUndefined();
+  });
+});
+
+describe('linked cue edges', () => {
+  const lane = [
+    { start: 0, end: 500 },
+    { start: 550, end: 1000 },
+    { start: 590, end: 1100 },
+    { start: 480, end: 900 },
+  ];
+
+  it('locks the closest facing edges and respects both minimum durations', () => {
+    const expected = {
+      targets: [
+        { index: 0, start: 0, end: 500, edge: 'end' },
+        { index: 1, start: 550, end: 1000, edge: 'start' },
+      ],
+      minShift: -300,
+      maxShift: 250,
+    };
+    expect(findLinkedCueEdges(lane, 0, 'end', 100, 2000, 200)).toEqual(
+      expected
+    );
+    expect(findLinkedCueEdges(lane, 1, 'start', 100, 2000, 200)).toEqual({
+      ...expected,
+      targets: expected.targets.toReversed(),
+    });
+    expect(findLinkedCueEdges(lane, 0, 'end', 49, 2000, 200)).toBeUndefined();
+    expect(
+      findLinkedCueEdges(lane, 0, 'start', 100, 2000, 200)
+    ).toBeUndefined();
   });
 });

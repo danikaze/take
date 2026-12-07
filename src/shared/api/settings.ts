@@ -194,7 +194,9 @@ export type AppSettings = {
   /** How the Timeline strip divides its height (see {@link TimelineLayout}). */
   timelineLayout: TimelineLayout;
   snapTimelineCues: boolean;
+  linkTimelineCueEdges: boolean;
   cueSnapThreshold: Milliseconds;
+  cueLinkThreshold: Milliseconds;
   /** How the Timeline's waveform is displayed (see {@link WaveformChannelMode}). */
   waveformChannels: WaveformChannelMode;
   /** Scale the Timeline waveform to the selected track's 99th-percentile peak. */
@@ -263,8 +265,10 @@ export const SETTING_DEFAULTS: AppSettings = {
   convertPreviewAudio: true,
   warnOverlappingCues: 'same-language',
   timelineLayout: 'overlay',
-  snapTimelineCues: false,
+  snapTimelineCues: true,
+  linkTimelineCueEdges: false,
   cueSnapThreshold: 100,
+  cueLinkThreshold: 1000,
   waveformChannels: 'stereo',
   normalizeWaveform: true,
   preferredLanguageOrder: [],
@@ -448,7 +452,9 @@ const SETTING_VALIDATORS: {
   warnOverlappingCues: isOneOf(OVERLAP_WARNINGS),
   timelineLayout: isOneOf(TIMELINE_LAYOUTS),
   snapTimelineCues: isBoolean,
+  linkTimelineCueEdges: isBoolean,
   cueSnapThreshold: isPositiveInteger,
+  cueLinkThreshold: isPositiveInteger,
   waveformChannels: isOneOf(WAVEFORM_CHANNEL_MODES),
   normalizeWaveform: isBoolean,
   preferredLanguageOrder: (value): value is string[] =>
