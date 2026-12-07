@@ -35,6 +35,8 @@ export type TimelineWaveformState =
 
 /** Props for {@link TimelineWaveform}. */
 export type TimelineWaveformProps = {
+  /** ID used to reuse the waveform path inside selected cue bars. */
+  pathId: string;
   /** Timestamp at the window's left edge. */
   windowStart: Milliseconds;
   /** Width of the visible time window. */
@@ -55,6 +57,8 @@ const BARS = 600;
 
 /** Half the viewBox height — bars grow up to ±this around the middle. */
 const HALF_HEIGHT = 32;
+
+export const WAVEFORM_VIEW_BOX = `0 0 ${BARS} ${HALF_HEIGHT * 2}`;
 
 /**
  * The loudest peak of `channel` among the buckets a bar covers — `0` past
@@ -97,6 +101,7 @@ function barPeak(
  */
 export const TimelineWaveform: FC<TimelineWaveformProps> = memo(
   function TimelineWaveform({
+    pathId,
     windowStart,
     windowDuration,
     waveform,
@@ -138,11 +143,11 @@ export const TimelineWaveform: FC<TimelineWaveformProps> = memo(
     return (
       <svg
         aria-hidden
-        viewBox={`0 0 ${BARS} ${HALF_HEIGHT * 2}`}
+        viewBox={WAVEFORM_VIEW_BOX}
         preserveAspectRatio="none"
-        className="h-full w-full"
+        className="h-full w-full fill-wave"
       >
-        <path className="fill-wave" d={bars.join('')} />
+        <path id={pathId} d={bars.join('')} />
       </svg>
     );
   }

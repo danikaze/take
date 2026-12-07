@@ -593,7 +593,7 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await firstWaveformBatch.dispose();
   await expect(timeline.getByText('reading waveform…')).toHaveCount(0);
   await expect(timeline.getByText('no waveform')).toHaveCount(0);
-  const bars = await timeline.locator('svg path.fill-wave').getAttribute('d');
+  const bars = await timeline.locator('svg.fill-wave path').getAttribute('d');
   expect(bars?.length ?? 0).toBeGreaterThan(5_000);
   expect(bars).toMatch(/v1\.00h/);
   expect(bars).toMatch(/v3\d\.\d\dh/);

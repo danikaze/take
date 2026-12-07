@@ -424,9 +424,29 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await window.keyboard.press('BracketLeft');
   await expect(firstCueRow).toHaveAttribute('aria-selected', 'true');
   await expect(firstTimelineCue).toHaveAttribute('aria-pressed', 'true');
+  await expect(firstTimelineCue).toHaveClass(/\bbg-accent(?:\s|$)/);
+  const waveform = window.locator('svg.fill-wave');
+  const waveformId = await waveform.locator('path').getAttribute('id');
+  expect(waveformId).toBeTruthy();
+  const cueWaveform = firstTimelineCue.locator('svg:has(use)');
+  await expect(cueWaveform.locator('use')).toHaveAttribute(
+    'href',
+    `#${waveformId}`
+  );
+  await expect(cueWaveform).toHaveClass(/\bfill-white\/20\b/);
+  const waveBox = (await waveform.boundingBox())!;
+  const cueWaveBox = (await cueWaveform.boundingBox())!;
+  expect(cueWaveBox.x).toBeCloseTo(waveBox.x, 0);
+  expect(cueWaveBox.y).toBeCloseTo(waveBox.y, 0);
+  expect(cueWaveBox.width).toBeCloseTo(waveBox.width, 0);
+  expect(cueWaveBox.height).toBeCloseTo(waveBox.height, 0);
+  const selectedCueText = firstTimelineCue.locator(':scope > span').first();
+  await expect(selectedCueText).toHaveCSS('-webkit-text-stroke-width', '0px');
   await window.keyboard.press('Shift+BracketLeft');
   await expect(firstCueRow).toHaveAttribute('aria-selected', 'false');
   await expect(firstTimelineCue).toHaveAttribute('aria-pressed', 'false');
+  await expect(firstTimelineCue).toHaveClass(/\bbg-accent-soft\/80\b/);
+  await expect(cueWaveform).toHaveCount(0);
   await window.keyboard.press('BracketRight');
   await expect(thirdCueRow).toHaveAttribute('aria-selected', 'true');
   await window.keyboard.press('Shift+BracketRight');

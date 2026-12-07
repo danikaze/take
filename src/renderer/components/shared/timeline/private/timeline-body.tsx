@@ -3,12 +3,13 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import type { FC, PointerEvent } from 'react';
+import type { FC, PointerEvent, RefObject } from 'react';
 
 import { SubtitleText } from '@renderer/components/ui/subtitle-text';
 import { Tooltip } from '@renderer/components/ui/tooltip';
@@ -28,7 +29,7 @@ import type { SubtitleCue } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 import { formatTimecode } from '@shared/utils/format';
 
-import { TimelineWaveform } from './timeline-waveform';
+import { TimelineWaveform, WAVEFORM_VIEW_BOX } from './timeline-waveform';
 import type { TimelineWaveformState } from './timeline-waveform';
 
 /**
@@ -355,6 +356,8 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
     [secondaryTiming, secondaryCueLanguages]
   );
   const stripRef = useRef<HTMLDivElement>(null);
+  const waveformRef = useRef<HTMLDivElement>(null);
+  const waveformPathId = useId();
   const dragRef = useRef<CueDrag | undefined>(undefined);
   const suppressClickRef = useRef(false);
   const cueGroupRef = useRef({
@@ -679,6 +682,10 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
     setPinnedWindowStart(undefined);
   }, [onSnapInvertedChange]);
 
+  const peaks = waveform?.status === 'failed' ? undefined : waveform?.waveform;
+  const overlayWaveformId =
+    layout === 'overlay' && peaks ? waveformPathId : undefined;
+
   return (
     // The strip fills the panel body (min-h keeps it usable where the parent
     // doesn't constrain it, e.g. Storybook docs); below the ruler, the
@@ -723,6 +730,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
         ))}
       </div>
       <div
+        ref={waveformRef}
         className={clsx(
           'relative bg-line-soft/40',
           LAYOUT_CLASSES[layout].waveform,
@@ -731,12 +739,13 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
             'animate-pulse'
         )}
       >
-        {waveform && waveform.status !== 'failed' && waveform.waveform ? (
+        {peaks ? (
           <TimelineWaveform
+            pathId={waveformPathId}
             windowStart={windowStart}
             windowDuration={windowDuration}
-            waveform={waveform.waveform}
-            normalize={normalizeWaveform && waveform.status === 'ready'}
+            waveform={peaks}
+            normalize={normalizeWaveform && waveform?.status === 'ready'}
           />
         ) : (
           <span className="absolute inset-x-0 top-1/2 border-t border-line-soft" />
@@ -776,6 +785,8 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
           endDrag={endBlockDrag}
           suppressClickRef={suppressClickRef}
           overlay={layout === 'overlay'}
+          waveformPathId={overlayWaveformId}
+          waveformRef={waveformRef}
         />
         {secondaryCues && (
           <TimelineCueLane
@@ -793,6 +804,8 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
             endDrag={endBlockDrag}
             suppressClickRef={suppressClickRef}
             overlay={layout === 'overlay'}
+            waveformPathId={overlayWaveformId}
+            waveformRef={waveformRef}
             secondary
           />
         )}
@@ -821,6 +834,13 @@ type TimelineCueBlockProps = {
   secondary: boolean;
   overlay: boolean;
   selected: boolean;
+  waveformPathId?: string;
+  waveformGeometry?: {
+    width: number;
+    height: number;
+    offsetY: number;
+    laneHeight: number;
+  };
   selectCue: CueDrag['selectCue'];
   changeCue?: CueDrag['changeCue'];
   beginDrag: (
@@ -854,6 +874,8 @@ type TimelineCueLaneProps = Pick<
   selectedIndex?: number;
   selectedIndices?: ReadonlySet<number>;
   secondary?: boolean;
+  waveformPathId?: string;
+  waveformRef: RefObject<HTMLDivElement | null>;
 };
 
 const TimelineCueLane = memo(function TimelineCueLane({
@@ -865,16 +887,47 @@ const TimelineCueLane = memo(function TimelineCueLane({
   selectedIndex,
   selectedIndices,
   secondary = false,
+  waveformPathId,
+  waveformRef,
   ...interactions
 }: TimelineCueLaneProps) {
+  const laneRef = useRef<HTMLDivElement>(null);
+  const [waveformGeometry, setWaveformGeometry] =
+    useState<TimelineCueBlockProps['waveformGeometry']>();
+
+  useLayoutEffect(() => {
+    const lane = laneRef.current;
+    const waveform = waveformRef.current;
+    if (!waveformPathId || !lane || !waveform) return;
+    const measure = (): void => {
+      const waveBounds = waveform.getBoundingClientRect();
+      const laneBounds = lane.getBoundingClientRect();
+      setWaveformGeometry({
+        width: waveBounds.width,
+        height: waveBounds.height,
+        offsetY: waveBounds.top - laneBounds.top,
+        laneHeight: laneBounds.height,
+      });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(waveform);
+    observer.observe(lane);
+    return () => observer.disconnect();
+  }, [waveformPathId, waveformRef]);
+
   return (
-    <div className="relative min-h-0 flex-1 basis-0 overflow-hidden">
+    <div
+      ref={laneRef}
+      className="relative min-h-0 flex-1 basis-0 overflow-hidden"
+    >
       {cues.map((cue, index) => {
         const left = (cue.start - windowStart) / windowDuration;
         const right = (cue.end - windowStart) / windowDuration;
         const placement = rows[index];
         if (!placement || right < 0 || left > 1) return null;
         const { row, group, lane, laneCount } = placement;
+        const selected = selectedIndices?.has(index) ?? index === selectedIndex;
         return (
           <TimelineCueBlock
             key={cueKey(cue)}
@@ -890,7 +943,9 @@ const TimelineCueLane = memo(function TimelineCueLane({
             right={right}
             compact={group.count > 1 || laneCount > 1}
             secondary={secondary}
-            selected={selectedIndices?.has(index) ?? index === selectedIndex}
+            selected={selected}
+            waveformPathId={selected ? waveformPathId : undefined}
+            waveformGeometry={selected ? waveformGeometry : undefined}
             {...interactions}
           />
         );
@@ -911,6 +966,8 @@ const TimelineCueBlock = memo(function TimelineCueBlock({
   secondary,
   overlay,
   selected,
+  waveformPathId,
+  waveformGeometry,
   selectCue,
   changeCue,
   beginDrag,
@@ -918,6 +975,34 @@ const TimelineCueBlock = memo(function TimelineCueBlock({
   endDrag,
   suppressClickRef,
 }: TimelineCueBlockProps) {
+  const densityClass = compact ? 'leading-tight' : 'py-1';
+  const dragClass = changeCue && 'cursor-grab';
+  const trackClasses = secondary
+    ? {
+        border: 'border-secondary-track',
+        selectedFill: 'bg-secondary-track',
+        unselectedFill: 'bg-secondary-track-soft',
+        unselectedOverlay: 'bg-secondary-track-soft/80',
+      }
+    : {
+        border: 'border-accent',
+        selectedFill: 'bg-accent',
+        unselectedFill: 'bg-accent-soft',
+        unselectedOverlay: 'bg-accent-soft/80',
+      };
+  const selectedClasses = clsx('z-10 text-white', trackClasses.selectedFill);
+  const unselectedClasses = clsx(
+    'text-ink hover:brightness-105',
+    overlay ? trackClasses.unselectedOverlay : trackClasses.unselectedFill
+  );
+  const buttonClasses = clsx(
+    'absolute flex items-start overflow-hidden rounded border px-2 text-left text-xs whitespace-pre-line outline-none',
+    densityClass,
+    trackClasses.border,
+    dragClass,
+    selected ? selectedClasses : unselectedClasses
+  );
+
   return (
     <button
       type="button"
@@ -949,29 +1034,29 @@ const TimelineCueBlock = memo(function TimelineCueBlock({
         left: `${left * 100}%`,
         width: `${(right - left) * 100}%`,
       }}
-      className={clsx(
-        'absolute flex items-start overflow-hidden rounded border px-2 text-left text-xs whitespace-pre-line outline-none',
-        compact ? 'leading-tight' : 'py-1',
-        secondary ? 'border-secondary-track' : 'border-accent',
-        changeCue && 'cursor-grab',
-        selected
-          ? clsx(
-              'z-10 text-white',
-              secondary ? 'bg-secondary-track' : 'bg-accent'
-            )
-          : clsx(
-              'text-ink hover:brightness-105',
-              secondary
-                ? overlay
-                  ? 'bg-secondary-track-soft/80'
-                  : 'bg-secondary-track-soft'
-                : overlay
-                  ? 'bg-accent-soft/80'
-                  : 'bg-accent-soft'
-            )
-      )}
+      className={buttonClasses}
     >
-      <SubtitleText text={cue.text} className="min-w-0" />
+      {waveformPathId && waveformGeometry && (
+        <svg
+          aria-hidden="true"
+          viewBox={WAVEFORM_VIEW_BOX}
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute fill-white/20"
+          style={{
+            width: waveformGeometry.width,
+            height: waveformGeometry.height,
+            // Absolute children are positioned one pixel inside the cue border.
+            left: -left * waveformGeometry.width - 1,
+            top:
+              waveformGeometry.offsetY -
+              top * (waveformGeometry.laneHeight + CUE_LANE_GAP) -
+              1,
+          }}
+        >
+          <use href={`#${waveformPathId}`} />
+        </svg>
+      )}
+      <SubtitleText text={cue.text} className="relative min-w-0" />
       {changeCue && (
         <>
           <span

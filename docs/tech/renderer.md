@@ -123,4 +123,6 @@ Timeline cue snapping captures stationary edges on pointer-down. It searches the
 
 Linked resizing captures the pair on pointer-down and intersects both edges’ allowable shifts. The cue edit overlay applies the shared shift to both facing edges in a single update.
 
+In Cues over waveform, selected cues reference the main SVG waveform path. Lane measurements align the white waveform layer to the main waveform, and each cue clips it at its borders.
+
 Electron enables Blink `AudioVideoTracks`. Chromium lists only supported codecs, so select by position among decodable streams both on selection and loadedmetadata. The missing DOM type is represented structurally. Proxy audio follows video through play, pause, seek and stalls, catching up on load and reseeking beyond 0.15s drift. Proxy progress has a separate atom. Text-only cue edits preserve Timeline order and placement. The cue table and Timeline read the same active-track selection and selection anchor from subtitle editing state. Group drags capture cue indices and their timings at pointer-down to apply a common offset throughout the gesture. Stable identities and structural sharing keep neighboring memoized cue rows and blocks mounted.
