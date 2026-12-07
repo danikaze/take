@@ -363,6 +363,10 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(extractSelected).toBeEnabled();
   await expect(firstCue).toBeVisible();
   await expect(secondCue).toBeVisible();
+  await expect(firstCue).toHaveAttribute('tabindex', '-1');
+  await expect(secondCue).toHaveAttribute('tabindex', '-1');
+  await expect(firstCue).toHaveCSS('border-top-width', '1px');
+  await expect(secondCue).toHaveCSS('border-top-width', '1px');
   await expect(firstCue).toHaveClass(/\bbg-accent-soft\b/);
   await expect(secondCue).toHaveClass(/\bbg-secondary-track-soft\b/);
   const secondaryRow = streamRow(window, 4);
@@ -455,6 +459,7 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(cueText).toHaveValue('静かに。誰か来る。');
 
   await firstCue.focus();
+  await expect(firstCue).toHaveCSS('outline-style', 'none');
   await window.keyboard.press('Space');
   await expect(
     window.getByRole('button', { name: 'Pause', exact: true })
@@ -510,6 +515,17 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
     }
   );
   await expect(cueEnd).toHaveValue(snappedEnd);
+
+  const cueStart = subtitles.getByLabel('Start', { exact: true });
+  const startBeforeResize = await cueStart.inputValue();
+  const shortened = await dragSecondCue('end', -35);
+  await expect(cueEnd).not.toHaveValue(snappedEnd);
+  await dragSecondCue(
+    'end',
+    neighborMoved.x - shortened.x - shortened.width - 5
+  );
+  await expect(cueEnd).toHaveValue(snappedEnd);
+  await expect(cueStart).toHaveValue(startBeforeResize);
 
   await streamRow(window, 2).click({ modifiers: ['Control'] });
   await streamRow(window, 5).click({ modifiers: ['Control'] });

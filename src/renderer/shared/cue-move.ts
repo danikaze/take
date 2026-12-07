@@ -14,11 +14,14 @@ export type MoveCueGroup = (
   shift: Milliseconds
 ) => void;
 
-/** Captures same-track snap positions for a cue-body drag. */
+export type CueDragMode = 'move' | 'start' | 'end';
+
+/** Captures same-track snap positions for the cue edges being dragged. */
 export function createCueSnap(
   lane: readonly Pick<SubtitleCue, 'start' | 'end'>[],
   targets: readonly CueMoveTarget[],
-  threshold: Milliseconds
+  threshold: Milliseconds,
+  mode: CueDragMode = 'move'
 ) {
   const moving = new Set(targets.map(({ index }) => index));
   const stationary = lane.filter((_, index) => !moving.has(index));
@@ -64,8 +67,8 @@ export function createCueSnap(
     };
 
     for (const { start, end } of targets) {
-      consider(start, afterEnds);
-      consider(end, beforeStarts);
+      if (mode !== 'end') consider(start, afterEnds);
+      if (mode !== 'start') consider(end, beforeStarts);
     }
     return bestShift;
   };

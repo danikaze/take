@@ -15,6 +15,7 @@ import { Tooltip } from '@renderer/components/ui/tooltip';
 import { cueKey, cueTimingSource } from '@renderer/shared/cue-identity';
 import { createCueSnap } from '@renderer/shared/cue-move';
 import type {
+  CueDragMode,
   CueSelectionModifiers,
   CueMoveTarget,
   MoveCueGroup,
@@ -269,7 +270,7 @@ type CueDrag = {
   selectCue: TimelineBodyProps['onSelectCue'];
   changeCue: (index: number, cue: SubtitleCue) => void;
   /** What was grabbed: the body moves the cue, an edge resizes it. */
-  mode: 'move' | 'start' | 'end';
+  mode: CueDragMode;
   group?: {
     targets: readonly CueMoveTarget[];
     move: MoveCueGroup;
@@ -538,11 +539,12 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
         mode,
         group,
         snap:
-          mode === 'move' && lane && cueSnapThreshold !== undefined
+          lane && cueSnapThreshold !== undefined
             ? createCueSnap(
                 lane,
                 group?.targets ?? [{ index, start: cue.start, end: cue.end }],
-                cueSnapThreshold
+                cueSnapThreshold,
+                mode
               )
             : undefined,
         index,
@@ -588,12 +590,19 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
         start += shift;
         end += shift;
       } else if (drag.mode === 'start') {
-        start = Math.min(end - MIN_CUE_DURATION, Math.max(0, start + delta));
+        const maxStart = end - MIN_CUE_DURATION;
+        const shift = snap?.(rawDelta, -start, maxStart - start);
+        start =
+          shift === undefined
+            ? Math.min(maxStart, Math.max(0, start + delta))
+            : start + shift;
       } else {
-        end = Math.max(
-          start + MIN_CUE_DURATION,
-          Math.min(duration, end + delta)
-        );
+        const minEnd = start + MIN_CUE_DURATION;
+        const shift = snap?.(rawDelta, minEnd - end, duration - end);
+        end =
+          shift === undefined
+            ? Math.max(minEnd, Math.min(duration, end + delta))
+            : end + shift;
       }
       drag.changeCue(drag.index, { ...drag.cue, start, end });
     },
@@ -884,6 +893,7 @@ const TimelineCueBlock = memo(function TimelineCueBlock({
   return (
     <button
       type="button"
+      tabIndex={-1}
       lang={language}
       aria-pressed={selected}
       data-timeline-cue
@@ -912,7 +922,7 @@ const TimelineCueBlock = memo(function TimelineCueBlock({
         width: `${(right - left) * 100}%`,
       }}
       className={clsx(
-        'absolute flex items-start overflow-hidden rounded border px-2 text-left text-xs whitespace-pre-line',
+        'absolute flex items-start overflow-hidden rounded border px-2 text-left text-xs whitespace-pre-line outline-none',
         compact ? 'leading-tight' : 'py-1',
         secondary ? 'border-secondary-track' : 'border-accent',
         changeCue && 'cursor-grab',
