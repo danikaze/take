@@ -4,24 +4,26 @@ import type { FC } from 'react';
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
 import {
+  AddIcon,
   DistributeCuesIcon,
   LanguageFlag,
+  LinkIcon,
+  MagnetIcon,
+  MinusIcon,
   NormalizeWaveformIcon,
 } from '@renderer/components/ui/icons';
 import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { useAppConstants } from '@renderer/shared/app-constants';
-import type {
-  CueSelectionModifiers,
-  MoveCueGroup,
-} from '@renderer/shared/cue-move';
+import type { MoveCueGroup } from '@renderer/shared/cue-move';
+import { playbackPositionAt } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import type { CueLanguages } from '@renderer/shared/subtitle-cue-languages';
 import type { AudioStreamDescriptor, SubtitleCue } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 
-import { TimelineBody } from './timeline-body';
-import type { TimelineLayout } from './timeline-body';
+import { followingWindowStart, TimelineBody } from './timeline-body';
+import type { TimelineBodyProps, TimelineLayout } from './timeline-body';
 import { TimelineCueNavigation } from './timeline-cue-navigation';
 import type { RegisterCueNavigation } from './timeline-cue-navigation';
 import type { TimelineWaveformState } from './timeline-waveform';
@@ -36,10 +38,7 @@ export type TimelineProps = {
   cueLanguages?: CueLanguages;
   secondaryCueLanguages?: CueLanguages;
   /** Selects a cue in the lower lane. */
-  onSelectSecondaryCue?: (
-    index: number,
-    modifiers?: CueSelectionModifiers
-  ) => void;
+  onSelectSecondaryCue?: TimelineBodyProps['onSelectSecondaryCue'];
   /** Edits the times of a cue in the lower lane. */
   onChangeSecondaryCue?: (index: number, cue: SubtitleCue) => void;
   onMoveSecondaryCueGroup?: MoveCueGroup;
@@ -91,11 +90,17 @@ export type TimelineProps = {
     zoomIn?: () => void;
     zoomOut?: () => void;
   }) => () => void;
-  /** Called with the cue index when a block is clicked. */
-  onSelectCue?: (index: number, modifiers?: CueSelectionModifiers) => void;
+  /** Selects a cue and optionally seeks to its start. */
+  onSelectCue?: TimelineBodyProps['onSelectCue'];
   /** Clears the selected cue on a background click. */
   onClearCueSelection?: () => void;
   onDistributeCues?: () => void;
+  snapCues?: boolean;
+  linkCueEdges?: boolean;
+  onLinkCueEdgesChange?: (enabled: boolean) => void;
+  onSnapCuesChange?: (enabled: boolean) => void;
+  cueSnapThreshold?: Milliseconds;
+  cueLinkThreshold?: Milliseconds;
   distributeDisabledReason?: string;
   /**
    * Called with a cue's new times while its block is dragged: the body moves
@@ -169,6 +174,12 @@ export const Timeline: FC<TimelineProps> = ({
   onSelectCue,
   onClearCueSelection,
   onDistributeCues,
+  snapCues = false,
+  linkCueEdges = false,
+  onLinkCueEdgesChange,
+  onSnapCuesChange,
+  cueSnapThreshold,
+  cueLinkThreshold,
   distributeDisabledReason,
   onChangeCue,
   onMoveCueGroup,
@@ -187,7 +198,24 @@ export const Timeline: FC<TimelineProps> = ({
    * `state/subtitle-editing.ts`.
    */
   const [panCenter, setPanCenter] = useState<Milliseconds>();
+  const [snapInverted, setSnapInverted] = useState(false);
+  const effectiveSnap = snapCues !== snapInverted;
   const centerOnPlayhead = useCallback(() => setPanCenter(undefined), []);
+  const following = panCenter === undefined;
+  const toggleFollow = (): void => {
+    if (!following) {
+      centerOnPlayhead();
+      return;
+    }
+    const playhead = Math.min(
+      Math.max(0, playbackPositionAt(clock, performance.now())),
+      duration
+    );
+    setPanCenter(
+      followingWindowStart(playhead, duration, windowDuration) +
+        windowDuration / 2
+    );
+  };
   useEffect(
     () =>
       registerControls?.({
@@ -219,14 +247,6 @@ export const Timeline: FC<TimelineProps> = ({
     [onSelectSecondaryCue]
   );
   const { cmdOrControlKeySymbol } = useAppConstants();
-  /** Pans the window to a new center, kept inside the media's range. */
-  const pan = (center: Milliseconds): void => {
-    const half = windowDuration / 2;
-    setPanCenter(
-      Math.min(Math.max(half, center), Math.max(half, duration - half))
-    );
-  };
-
   const soleAudio = audioStreams.length === 1 ? audioStreams[0] : undefined;
   const audioOptions: SelectOption[] = audioStreams.map((stream) => ({
     value: String(stream.index),
@@ -254,27 +274,61 @@ export const Timeline: FC<TimelineProps> = ({
             onSelectCue={onSelectCue && jumpToPrimaryCue}
             onSelectSecondaryCue={onSelectSecondaryCue && jumpToSecondaryCue}
           />
-          {onDistributeCues && (
-            <>
-              <span aria-hidden="true" className="h-4 w-px shrink-0 bg-line" />
-              <Tooltip
-                content={distributeDisabledReason ?? 'Distribute selected cues'}
-                className={
-                  distributeDisabledReason && '[&>button]:pointer-events-none'
-                }
-                focusable={distributeDisabledReason !== undefined}
+          {(onSnapCuesChange || onLinkCueEdgesChange || onDistributeCues) && (
+            <span aria-hidden="true" className="h-4 w-px shrink-0 bg-line" />
+          )}
+          {onSnapCuesChange && (
+            <Tooltip content="Snap cues">
+              <Button
+                size="sm"
+                square
+                className="size-[23px]"
+                ariaLabel="Snap cues"
+                ariaPressed={effectiveSnap}
+                variant={effectiveSnap ? 'primary' : 'secondary'}
+                onClick={() => onSnapCuesChange(!snapCues)}
               >
+                <MagnetIcon size={14} />
+              </Button>
+            </Tooltip>
+          )}
+          {onLinkCueEdgesChange && (
+            <>
+              <Tooltip content="Link cue edges">
                 <Button
                   size="sm"
                   square
-                  ariaLabel="Distribute selected cues"
-                  disabled={distributeDisabledReason !== undefined}
-                  onClick={() => onDistributeCues()}
+                  className="size-[23px]"
+                  ariaLabel="Link cue edges"
+                  ariaPressed={linkCueEdges}
+                  variant={linkCueEdges ? 'primary' : 'secondary'}
+                  onClick={() => onLinkCueEdgesChange(!linkCueEdges)}
                 >
-                  <DistributeCuesIcon size={14} />
+                  <LinkIcon size={14} />
                 </Button>
               </Tooltip>
+              <span aria-hidden="true" className="h-4 w-px shrink-0 bg-line" />
             </>
+          )}
+          {onDistributeCues && (
+            <Tooltip
+              content={distributeDisabledReason ?? 'Distribute selected cues'}
+              className={
+                distributeDisabledReason && '[&>button]:pointer-events-none'
+              }
+              focusable={distributeDisabledReason !== undefined}
+            >
+              <Button
+                size="sm"
+                square
+                className="size-[23px]"
+                ariaLabel="Distribute selected cues"
+                disabled={distributeDisabledReason !== undefined}
+                onClick={() => onDistributeCues()}
+              >
+                <DistributeCuesIcon size={14} />
+              </Button>
+            </Tooltip>
           )}
         </>
       }
@@ -286,6 +340,7 @@ export const Timeline: FC<TimelineProps> = ({
               <Button
                 size="sm"
                 square
+                className="size-[23px]"
                 ariaLabel="Normalize waveform"
                 ariaPressed={normalizeWaveform}
                 variant={normalizeWaveform ? 'primary' : 'secondary'}
@@ -297,15 +352,16 @@ export const Timeline: FC<TimelineProps> = ({
           )}
           <Tooltip
             content={
-              panCenter === undefined
-                ? 'The window is following the playhead — scroll the strip to pan away'
-                : 'Bring the window back to the playhead (resumes following it)'
+              following
+                ? 'Stop following the playhead'
+                : 'Center the window on the playhead and follow it'
             }
           >
             <Button
               size="sm"
-              disabled={panCenter === undefined}
-              onClick={centerOnPlayhead}
+              ariaPressed={following}
+              variant={following ? 'primary' : 'secondary'}
+              onClick={toggleFollow}
             >
               Center
             </Button>
@@ -318,8 +374,15 @@ export const Timeline: FC<TimelineProps> = ({
                 : `Zoom out (wider window) — or scroll the strip holding ${cmdOrControlKeySymbol}`
             }
           >
-            <Button size="sm" disabled={!canZoomOut} onClick={onZoomOut}>
-              −
+            <Button
+              size="sm"
+              square
+              className="size-[23px]"
+              ariaLabel="−"
+              disabled={!canZoomOut}
+              onClick={onZoomOut}
+            >
+              <MinusIcon size={13} className="shrink-0" />
             </Button>
           </Tooltip>
           <Tooltip
@@ -329,8 +392,15 @@ export const Timeline: FC<TimelineProps> = ({
                 : `Zoom in (narrower window) — or scroll the strip holding ${cmdOrControlKeySymbol}`
             }
           >
-            <Button size="sm" disabled={!canZoomIn} onClick={onZoomIn}>
-              +
+            <Button
+              size="sm"
+              square
+              className="size-[23px]"
+              ariaLabel="+"
+              disabled={!canZoomIn}
+              onClick={onZoomIn}
+            >
+              <AddIcon size={13} className="shrink-0" />
             </Button>
           </Tooltip>
           {audioStreams.length > 0 && (
@@ -363,6 +433,11 @@ export const Timeline: FC<TimelineProps> = ({
       }
     >
       <TimelineBody
+        snapCues={snapCues}
+        linkCueEdges={linkCueEdges}
+        onSnapInvertedChange={setSnapInverted}
+        cueSnapThreshold={cueSnapThreshold}
+        cueLinkThreshold={cueLinkThreshold}
         cues={cues}
         secondaryCues={secondaryCues}
         cueLanguages={cueLanguages}
@@ -381,7 +456,7 @@ export const Timeline: FC<TimelineProps> = ({
         waveform={waveform}
         normalizeWaveform={normalizeWaveform}
         layout={layout}
-        onPan={pan}
+        onPan={setPanCenter}
         onZoomBy={onZoomBy}
         onSelectCue={onSelectCue}
         onClearCueSelection={onClearCueSelection}

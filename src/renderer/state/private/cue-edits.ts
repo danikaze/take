@@ -61,8 +61,16 @@ export function withCueGroupShift(
   for (const target of targets) {
     const original = base[target.index];
     if (!original) continue;
-    const start = target.start + shift - original.start - edits.offset;
-    const end = target.end + shift - original.end - edits.offset;
+    const start =
+      target.start +
+      (target.edge === 'end' ? 0 : shift) -
+      original.start -
+      edits.offset;
+    const end =
+      target.end +
+      (target.edge === 'start' ? 0 : shift) -
+      original.end -
+      edits.offset;
     const previous = timeShifts.get(target.index);
     if (start === (previous?.start ?? 0) && end === (previous?.end ?? 0))
       continue;

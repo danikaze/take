@@ -22,7 +22,7 @@ test('syncs the Timeline waveform normalization toggle with Settings', async () 
   const nav = window.getByRole('navigation', { name: 'Screens' });
   const toggle = window.getByRole('button', { name: 'Normalize waveform' });
   const setting = window.getByRole('checkbox', { name: 'Normalize waveform' });
-  const wave = window.locator('svg path.fill-wave');
+  const wave = window.locator('svg.fill-wave path');
 
   try {
     await dropAsset(dropZone(window), ASSET);
@@ -62,7 +62,7 @@ test('shows and plays staged audio before remuxing', async () => {
     audioPath,
   ]);
   await dropAsset(dropZone(window), 'sample-multitrack.mkv');
-  const wave = window.locator('svg path.fill-wave');
+  const wave = window.locator('svg.fill-wave path');
   await expect(wave).toBeVisible();
   const embeddedWave = await wave.getAttribute('d');
   await stubOpenDialog(app, audioPath);

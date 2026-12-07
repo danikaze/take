@@ -32,6 +32,8 @@ export enum ShortcutCommand {
   ToggleSubtitles = 'toggleSubtitles',
   ToggleTimeline = 'toggleTimeline',
   CenterTimeline = 'centerTimeline',
+  ToggleCueSnap = 'toggleCueSnap',
+  ToggleLinkedCueEdges = 'toggleLinkedCueEdges',
   SelectPreviousCues = 'selectPreviousCues',
   DeselectPreviousCues = 'deselectPreviousCues',
   SelectLaterCues = 'selectLaterCues',
@@ -290,6 +292,16 @@ export const SHORTCUT_DEFINITIONS: Record<ShortcutCommand, ShortcutDefinition> =
       name: 'Next subtitle cue',
       defaultKey: { key: 'ArrowRight', modifiers: ShortcutModifier.Shift },
       allowRepeat: true,
+    },
+    [ShortcutCommand.ToggleCueSnap]: {
+      group: 'Timeline',
+      name: 'Toggle Snap cues',
+      defaultKey: { key: 'G', modifiers: ShortcutModifier.None },
+    },
+    [ShortcutCommand.ToggleLinkedCueEdges]: {
+      group: 'Timeline',
+      name: 'Toggle Link cue edges',
+      defaultKey: { key: 'L', modifiers: ShortcutModifier.None },
     },
     [ShortcutCommand.SelectPreviousCues]: {
       group: 'Timeline',

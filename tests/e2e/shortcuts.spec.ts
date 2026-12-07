@@ -110,6 +110,13 @@ test('dispatches playback shortcuts and persists edited and disabled bindings', 
     await expect(shortcutTable.locator('th[scope="rowgroup"]')).toHaveText(
       groupNames
     );
+    await commandFilter.fill('Snap cues');
+    await expect(shortcutTable.locator('th[scope="rowgroup"]')).toHaveText([
+      'Timeline',
+    ]);
+    await expect(
+      shortcutTable.getByRole('button', { name: 'Toggle Snap cues: G' })
+    ).toBeVisible();
     await commandFilter.fill('Screen selection');
     await expect(shortcutTable.locator('th[scope="rowgroup"]')).toHaveText([
       'Screen selection',

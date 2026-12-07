@@ -701,9 +701,8 @@ test('selects all cues matching Find and replace', async () => {
       .locator('../..');
     const firstBlock = window.getByRole('button', { name: 'Where are we?' });
     const center = window.getByRole('button', { name: 'Center', exact: true });
-    await firstBlock.hover();
-    await window.mouse.wheel(0, 180);
-    await expect(center).toBeEnabled();
+    await center.click();
+    await expect(center).toHaveAttribute('aria-pressed', 'false');
 
     await panel.getByRole('button', { name: 'More subtitle actions' }).click();
     await window.getByRole('menuitem', { name: 'Find and replace' }).click();
@@ -734,7 +733,7 @@ test('selects all cues matching Find and replace', async () => {
     await expect
       .poll(async () => Number(await seek.getAttribute('aria-valuenow')))
       .toBeCloseTo(500, 3);
-    await expect(center).toBeDisabled();
+    await expect(center).toHaveAttribute('aria-pressed', 'true');
   } finally {
     await closeAppDiscardingEdits(app);
   }

@@ -7,6 +7,7 @@ import type { Page } from '@playwright/test';
 import { mediaFileKey } from '@main/media-cache';
 import { isFfmpegReady } from '@shared/api';
 import type { AppApi, AppBridge, FfmpegStatus } from '@shared/api';
+import { formatTimecode, parseTimecode } from '@shared/utils/format';
 
 import { acceptQuitOnTeardown } from './dialogs';
 import { assetPath, dropAsset } from './drop';
@@ -173,7 +174,12 @@ test('applies the stream size setting when opening dialogs and files', async () 
  */
 test("lists a dropped file's streams as ffprobe reports them", async () => {
   const app = await electron.launch({
-    args: launchArgs(await createUserDataDir({ timelineLayout: 'split' })),
+    args: launchArgs(
+      await createUserDataDir({
+        timelineLayout: 'split',
+        snapTimelineCues: false,
+      })
+    ),
   });
   const window = await app.firstWindow();
   await acceptQuitOnTeardown(app);
@@ -342,6 +348,11 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(timeline.getByText('00:00:06.000')).toBeVisible();
   await expect(timeline.getByText('00:00:10.000')).toHaveCount(0);
   await expect(timeline.getByRole('button', { name: '−' })).toBeDisabled();
+  const center = timeline.getByRole('button', { name: 'Center', exact: true });
+  await expect(center).toHaveAttribute('aria-pressed', 'true');
+  await timeline.getByText('00:00:06.000').locator('..').hover();
+  await window.mouse.wheel(0, 180);
+  await expect(center).toHaveAttribute('aria-pressed', 'true');
 
   await streamRow(window, 4).click();
   const firstCue = timeline.getByRole('button', { name: 'Where are we?' });
@@ -357,6 +368,10 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(extractSelected).toBeEnabled();
   await expect(firstCue).toBeVisible();
   await expect(secondCue).toBeVisible();
+  await expect(firstCue).toHaveAttribute('tabindex', '-1');
+  await expect(secondCue).toHaveAttribute('tabindex', '-1');
+  await expect(firstCue).toHaveCSS('border-top-width', '1px');
+  await expect(secondCue).toHaveCSS('border-top-width', '1px');
   await expect(firstCue).toHaveClass(/\bbg-accent-soft\b/);
   await expect(secondCue).toHaveClass(/\bbg-secondary-track-soft\b/);
   const secondaryRow = streamRow(window, 4);
@@ -372,7 +387,13 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   expect(secondBlock.y - (firstBlock.y + firstBlock.height)).toBe(4);
   await expect(subtitles.getByText('ここはどこだ？')).toHaveCount(0);
 
-  await secondCue.click();
+  const seekBar = window.getByRole('slider', { name: 'Seek' });
+  const beforeClick = (await seekBar.getAttribute('aria-valuenow'))!;
+  await secondCue.hover();
+  await window.mouse.down();
+  await expect(seekBar).toHaveAttribute('aria-valuenow', beforeClick);
+  await window.mouse.up();
+  await expect(seekBar).not.toHaveAttribute('aria-valuenow', beforeClick);
   const cueText = subtitles.locator('textarea');
   await expect(cueText).toHaveValue('ここはどこだ？');
   await expect(secondCue).toHaveClass(/\bbg-secondary-track(?:\s|$)/);
@@ -386,11 +407,19 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(cueText).toHaveCount(0);
   await expect(subtitles.getByText('ここはどこだ？')).toBeVisible();
   await expect(secondCue).not.toHaveClass(/\bbg-secondary-track(?:\s|$)/);
+  await secondCue.click({ modifiers: ['Shift'] });
+  await expect(secondCue).toHaveAttribute('aria-pressed', 'true');
+  await expect(cueText).toHaveValue('ここはどこだ？');
   await firstCue.click();
   await expect(cueText).toHaveValue('Where are we?');
   await expect(secondCue).toBeVisible();
 
-  const dragSecondCue = async (part: 'body' | 'start' | 'end') => {
+  const dragSecondCue = async (
+    part: 'body' | 'start' | 'end',
+    dx = 24,
+    whileDragging?: () => Promise<void>
+  ) => {
+    const playhead = (await seekBar.getAttribute('aria-valuenow'))!;
     const target =
       part === 'body'
         ? secondCue
@@ -398,8 +427,11 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
     const { x, y, width, height } = (await target.boundingBox())!;
     await window.mouse.move(x + width / 2, y + height / 2);
     await window.mouse.down();
-    await window.mouse.move(x + width / 2 + 24, y + height / 2);
+    await window.mouse.move(x + width / 2 + dx, y + height / 2);
+    await whileDragging?.();
+    await expect(seekBar).toHaveAttribute('aria-valuenow', playhead);
     await window.mouse.up();
+    await expect(seekBar).toHaveAttribute('aria-valuenow', playhead);
     return (await secondCue.boundingBox())!;
   };
 
@@ -413,6 +445,22 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await secondCue.click({ modifiers: ['Control'] });
   await expect(neighbor).toHaveAttribute('aria-pressed', 'true');
   await expect(secondCue).toHaveAttribute('aria-pressed', 'true');
+  const beforeRulerClick = (await seekBar.getAttribute('aria-valuenow'))!;
+  await timeline.getByText('00:00:04.000', { exact: true }).click();
+  await expect(seekBar).not.toHaveAttribute('aria-valuenow', beforeRulerClick);
+  await expect(neighbor).toHaveAttribute('aria-pressed', 'true');
+  await expect(secondCue).toHaveAttribute('aria-pressed', 'true');
+  const cancelledMove = await dragSecondCue('body', 24, async () => {
+    await expect.poll(() => neighbor.boundingBox()).not.toEqual(neighborBefore);
+    await window.keyboard.press('Escape');
+    await expect.poll(() => neighbor.boundingBox()).toEqual(neighborBefore);
+    await window.mouse.move(
+      movedAlone.x + movedAlone.width / 2 + 48,
+      movedAlone.y + movedAlone.height / 2
+    );
+    expect(await neighbor.boundingBox()).toEqual(neighborBefore);
+  });
+  expect(cancelledMove).toEqual(movedAlone);
   const moved = await dragSecondCue('body');
   const neighborMoved = (await neighbor.boundingBox())!;
   expect(moved.x).toBeGreaterThan(movedAlone.x);
@@ -421,6 +469,11 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
     0
   );
   expect(moved.width).toBeCloseTo(secondBlock.width, 0);
+  const cancelledTrim = await dragSecondCue('start', 24, async () => {
+    await expect.poll(() => secondCue.boundingBox()).not.toEqual(moved);
+    await window.keyboard.press('Escape');
+  });
+  expect(cancelledTrim).toEqual(moved);
   const trimmed = await dragSecondCue('start');
   expect(trimmed.x).toBeGreaterThan(moved.x);
   expect(trimmed.x + trimmed.width).toBeCloseTo(moved.x + moved.width, 0);
@@ -429,7 +482,106 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   expect(extended.width).toBeGreaterThan(trimmed.width);
   expect(await neighbor.boundingBox()).toEqual(neighborMoved);
   expect(await firstCue.boundingBox()).toEqual(firstBlock);
-  await expect(cueText).toHaveValue('ここはどこだ？');
+  await expect(cueText).toHaveValue('静かに。誰か来る。');
+
+  await firstCue.focus();
+  await expect(firstCue).toHaveCSS('outline-style', 'none');
+  await window.keyboard.press('Space');
+  await expect(
+    window.getByRole('button', { name: 'Pause', exact: true })
+  ).toBeVisible();
+  await window.keyboard.press('Space');
+  await expect(
+    window.getByRole('button', { name: 'Play', exact: true })
+  ).toBeVisible();
+  await expect(firstCue).toHaveAttribute('aria-pressed', 'false');
+
+  const snapCues = timeline.getByRole('button', { name: 'Snap cues' });
+  await expect(snapCues).toHaveAttribute('aria-pressed', 'false');
+  await window.keyboard.press('g');
+  await expect(snapCues).toHaveAttribute('aria-pressed', 'true');
+  await snapCues.click();
+  await window.keyboard.press('Shift');
+  await expect(snapCues).toHaveAttribute('aria-pressed', 'false');
+  await neighbor.click();
+  const neighborStart = parseTimecode(
+    await subtitles.getByLabel('Start', { exact: true }).inputValue()
+  )!;
+  await expect(seekBar).toHaveAttribute('aria-valuenow', String(neighborStart));
+  const cueEnd = subtitles.getByLabel('End', { exact: true });
+  const snappedEnd = formatTimecode(neighborStart - 1);
+  const nearNeighbor = neighborMoved.x - extended.x - extended.width - 2;
+  await dragSecondCue('body', nearNeighbor, async () => {
+    await expect(cueEnd).not.toHaveValue(snappedEnd);
+    await window.keyboard.down('Shift');
+    await expect(cueEnd).toHaveValue(snappedEnd);
+    await expect(snapCues).toHaveAttribute('aria-pressed', 'true');
+    await window.keyboard.up('Shift');
+    await expect(cueEnd).not.toHaveValue(snappedEnd);
+    await expect(snapCues).toHaveAttribute('aria-pressed', 'false');
+    await window.keyboard.down('Shift');
+    await expect(snapCues).toHaveAttribute('aria-pressed', 'true');
+  });
+  await expect(snapCues).toHaveAttribute('aria-pressed', 'false');
+  await window.keyboard.up('Shift');
+  await window.keyboard.press('g');
+  await expect(snapCues).toHaveAttribute('aria-pressed', 'true');
+  const snapped = (await secondCue.boundingBox())!;
+  await dragSecondCue(
+    'body',
+    neighborMoved.x - snapped.x - snapped.width - 6,
+    async () => {
+      await expect(cueEnd).toHaveValue(snappedEnd);
+      await window.keyboard.down('Shift');
+      await expect(cueEnd).not.toHaveValue(snappedEnd);
+      await expect(snapCues).toHaveAttribute('aria-pressed', 'false');
+      await window.keyboard.up('Shift');
+      await expect(cueEnd).toHaveValue(snappedEnd);
+      await expect(snapCues).toHaveAttribute('aria-pressed', 'true');
+    }
+  );
+  await expect(cueEnd).toHaveValue(snappedEnd);
+
+  const cueStart = subtitles.getByLabel('Start', { exact: true });
+  const startBeforeResize = await cueStart.inputValue();
+  const shortened = await dragSecondCue('end', -35);
+  await expect(cueEnd).not.toHaveValue(snappedEnd);
+  await dragSecondCue(
+    'end',
+    neighborMoved.x - shortened.x - shortened.width - 5
+  );
+  await expect(cueEnd).toHaveValue(snappedEnd);
+  await expect(cueStart).toHaveValue(startBeforeResize);
+
+  const primaryCueBox = (await firstCue.boundingBox())!;
+  const secondaryCueBox = (await secondCue.boundingBox())!;
+  const crossTrackResize =
+    primaryCueBox.x +
+    primaryCueBox.width -
+    (secondaryCueBox.x + secondaryCueBox.width) +
+    3;
+  await dragSecondCue('end', crossTrackResize, async () => {
+    await expect(cueEnd).toHaveValue('00:00:02.000');
+    await expect(cueStart).toHaveValue(startBeforeResize);
+    await window.keyboard.press('Escape');
+  });
+  await expect(cueEnd).toHaveValue(snappedEnd);
+
+  const linkCueEdges = timeline.getByRole('button', { name: 'Link cue edges' });
+  await linkCueEdges.click();
+  await expect(linkCueEdges).toHaveAttribute('aria-pressed', 'true');
+  const neighborRow = subtitles.getByRole('row', {
+    name: /静かに。誰か来る。/,
+  });
+  await dragSecondCue('end', crossTrackResize, async () => {
+    await expect(cueEnd).toHaveValue('00:00:02.000');
+    await expect(
+      neighborRow.getByRole('cell', { name: '00:00:02.001', exact: true })
+    ).toBeVisible();
+    await window.keyboard.press('Escape');
+  });
+  await expect(cueEnd).toHaveValue(snappedEnd);
+  await linkCueEdges.click();
 
   await streamRow(window, 2).click({ modifiers: ['Control'] });
   await streamRow(window, 5).click({ modifiers: ['Control'] });
@@ -458,6 +610,39 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(subtitles.getByText('ここはどこだ？')).toBeVisible();
   expect((await secondCue.boundingBox())!.width).toBeCloseTo(extended.width, 0);
 
+  await expect(linkCueEdges).toHaveAttribute('aria-pressed', 'false');
+  await snapCues.click();
+  await expect(snapCues).toHaveAttribute('aria-pressed', 'false');
+  await neighbor.click();
+  await expect(seekBar).toHaveAttribute('aria-valuenow', String(neighborStart));
+  const neighborEnd = await cueEnd.inputValue();
+  await dragSecondCue('end', -35);
+  const unlinkedEnd = parseTimecode(await cueEnd.inputValue())!;
+  const gap = neighborStart - unlinkedEnd;
+  expect(gap).toBeGreaterThan(100);
+  expect(gap).toBeLessThan(1000);
+  await window.keyboard.press('l');
+  await expect(linkCueEdges).toHaveAttribute('aria-pressed', 'true');
+  const neighborBeforeLink = (await neighbor.boundingBox())!;
+  await dragSecondCue('end', -35, async () => {
+    await expect
+      .poll(() => neighbor.boundingBox())
+      .not.toEqual(neighborBeforeLink);
+    await window.mouse.down({ button: 'right' });
+    await window.mouse.up({ button: 'right' });
+    await expect.poll(() => neighbor.boundingBox()).toEqual(neighborBeforeLink);
+    await expect(cueEnd).toHaveValue(formatTimecode(unlinkedEnd));
+  });
+  await dragSecondCue('end', -35);
+  const newEnd = parseTimecode(await cueEnd.inputValue())!;
+  expect(newEnd).toBeLessThan(unlinkedEnd);
+  await expect(cueStart).toHaveValue(startBeforeResize);
+  await neighbor.click();
+  await expect(cueStart).toHaveValue(formatTimecode(newEnd + gap));
+  await expect(cueEnd).toHaveValue(neighborEnd);
+  await linkCueEdges.click();
+  await expect(linkCueEdges).toHaveAttribute('aria-pressed', 'false');
+
   // The pre-selected audio track's waveform was decoded through ffmpeg
   // (`media.readWaveform`): the loading note is gone and the strip draws
   // bars from real peaks — the track is a 440 Hz beep 1 s on / 0.5 s off,
@@ -468,7 +653,7 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await firstWaveformBatch.dispose();
   await expect(timeline.getByText('reading waveform…')).toHaveCount(0);
   await expect(timeline.getByText('no waveform')).toHaveCount(0);
-  const bars = await timeline.locator('svg path.fill-wave').getAttribute('d');
+  const bars = await timeline.locator('svg.fill-wave path').getAttribute('d');
   expect(bars?.length ?? 0).toBeGreaterThan(5_000);
   expect(bars).toMatch(/v1\.00h/);
   expect(bars).toMatch(/v3\d\.\d\dh/);

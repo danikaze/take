@@ -3,17 +3,20 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import type { FC, PointerEvent } from 'react';
+import type { FC, PointerEvent, RefObject } from 'react';
 
 import { SubtitleText } from '@renderer/components/ui/subtitle-text';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { cueKey, cueTimingSource } from '@renderer/shared/cue-identity';
+import { createCueSnap, findLinkedCueEdges } from '@renderer/shared/cue-move';
 import type {
+  CueDragMode,
   CueSelectionModifiers,
   CueMoveTarget,
   MoveCueGroup,
@@ -26,7 +29,7 @@ import type { SubtitleCue } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 import { formatTimecode } from '@shared/utils/format';
 
-import { TimelineWaveform } from './timeline-waveform';
+import { TimelineWaveform, WAVEFORM_VIEW_BOX } from './timeline-waveform';
 import type { TimelineWaveformState } from './timeline-waveform';
 
 /**
@@ -46,15 +49,15 @@ const LAYOUT_CLASSES: Record<
 > = {
   split: {
     waveform: 'min-h-0 flex-1 basis-0',
-    lane: 'relative my-1 min-h-0 flex-1 basis-0',
+    lane: 'relative min-h-0 flex-1 basis-0',
   },
   cues: {
     waveform: 'h-11 flex-none',
-    lane: 'relative my-1 min-h-0 flex-1',
+    lane: 'relative min-h-0 flex-1',
   },
   overlay: {
     waveform: 'min-h-0 flex-1',
-    lane: 'absolute inset-x-0 top-5 bottom-1',
+    lane: 'absolute inset-x-0 top-4 bottom-0',
   },
 };
 
@@ -70,7 +73,8 @@ export type TimelineBodyProps = {
   /** Selects a cue in the lower lane. */
   onSelectSecondaryCue?: (
     index: number,
-    modifiers?: CueSelectionModifiers
+    modifiers?: CueSelectionModifiers,
+    seekToStart?: boolean
   ) => void;
   /** Edits the times of a cue in the lower lane. */
   onChangeSecondaryCue?: (index: number, cue: SubtitleCue) => void;
@@ -103,6 +107,14 @@ export type TimelineBodyProps = {
   normalizeWaveform: boolean;
   /** How the strip divides its height (see {@link TimelineLayout}). */
   layout: TimelineLayout;
+  /** Saved mode, inverted while Shift is held during a move. */
+  snapCues: boolean;
+  linkCueEdges: boolean;
+  onSnapInvertedChange: (inverted: boolean) => void;
+  /** Maximum distance for snapping moved cues to adjacent cue edges. */
+  cueSnapThreshold?: Milliseconds;
+  /** Maximum distance between edges when starting a linked resize. */
+  cueLinkThreshold?: Milliseconds;
   /** Called with the new window center while wheel/trackpad-panning. */
   onPan?: (center: Milliseconds) => void;
   /**
@@ -111,8 +123,8 @@ export type TimelineBodyProps = {
    * The caller clamps and applies it.
    */
   onZoomBy?: (factor: number) => void;
-  /** Called with the cue index when a block is clicked. */
-  onSelectCue?: (index: number, modifiers?: CueSelectionModifiers) => void;
+  /** Selects a cue. Drag and keyboard selection pass false to preserve playback position. */
+  onSelectCue?: TimelineBodyProps['onSelectSecondaryCue'];
   /** Clears the selected cue on a background click. */
   onClearCueSelection?: () => void;
   /**
@@ -128,6 +140,27 @@ export type TimelineBodyProps = {
 
 /** Fraction of the window kept behind the playhead while following it. */
 const PLAYHEAD_WINDOW_FRACTION = 0.35;
+
+function clampWindowStart(
+  start: Milliseconds,
+  duration: Milliseconds,
+  windowDuration: Milliseconds
+): Milliseconds {
+  return Math.min(Math.max(0, start), Math.max(0, duration - windowDuration));
+}
+
+/** Start of the window when it follows the playhead. */
+export function followingWindowStart(
+  playhead: Milliseconds,
+  duration: Milliseconds,
+  windowDuration: Milliseconds
+): Milliseconds {
+  return clampWindowStart(
+    playhead - windowDuration * PLAYHEAD_WINDOW_FRACTION,
+    duration,
+    windowDuration
+  );
+}
 
 /** Shortest a cue can get while an edge is dragged. */
 const MIN_CUE_DURATION: Milliseconds = 200;
@@ -238,26 +271,30 @@ function packCueRows(
 /** One cue-block drag in flight (a ref — the dragged cue renders via props). */
 type CueDrag = {
   /** The originating lane's handlers. */
-  selectCue?: (index: number, modifiers?: CueSelectionModifiers) => void;
+  selectCue: TimelineBodyProps['onSelectCue'];
   changeCue: (index: number, cue: SubtitleCue) => void;
   /** What was grabbed: the body moves the cue, an edge resizes it. */
-  mode: 'move' | 'start' | 'end';
+  mode: CueDragMode;
   group?: {
     targets: readonly CueMoveTarget[];
     move: MoveCueGroup;
     minShift: number;
     maxShift: number;
   };
+  snap?: ReturnType<typeof createCueSnap>;
   /** Index of the dragged cue. */
   index: number;
   /** Pointer X when grabbed. */
   originX: number;
+  deltaX: number;
   /** The cue as it was when grabbed — deltas apply to it, cumulatively. */
   cue: SubtitleCue;
   /** Pixels per millisecond when grabbed (constant: the window is pinned). */
   pxPerMs: number;
   /** Whether the pointer crossed {@link DRAG_THRESHOLD} (else it's a click). */
   moved: boolean;
+  /** A cancelled gesture still owns the pointer until release. */
+  cancelled: boolean;
 };
 
 /**
@@ -293,6 +330,11 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   waveform,
   normalizeWaveform,
   layout,
+  snapCues,
+  linkCueEdges,
+  onSnapInvertedChange,
+  cueSnapThreshold,
+  cueLinkThreshold,
   onPan,
   onZoomBy,
   onSelectCue,
@@ -316,6 +358,8 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
     [secondaryTiming, secondaryCueLanguages]
   );
   const stripRef = useRef<HTMLDivElement>(null);
+  const waveformRef = useRef<HTMLDivElement>(null);
+  const waveformPathId = useId();
   const dragRef = useRef<CueDrag | undefined>(undefined);
   const suppressClickRef = useRef(false);
   const cueGroupRef = useRef({
@@ -354,15 +398,15 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
    */
   const [pinnedWindowStart, setPinnedWindowStart] = useState<Milliseconds>();
 
-  /** Clamps a window start into the media's range. */
-  const clampWindowStart = (start: Milliseconds): Milliseconds =>
-    Math.min(Math.max(0, start), Math.max(0, duration - windowDuration));
-
   const windowStart =
     pinnedWindowStart ??
     (panCenter !== undefined
-      ? clampWindowStart(panCenter - windowDuration / 2)
-      : clampWindowStart(playhead - windowDuration * PLAYHEAD_WINDOW_FRACTION));
+      ? clampWindowStart(
+          panCenter - windowDuration / 2,
+          duration,
+          windowDuration
+        )
+      : followingWindowStart(playhead, duration, windowDuration));
 
   /** Horizontal position relative to the window, with 0 and 1 at its edges. */
   const fraction = (time: Milliseconds): number =>
@@ -408,7 +452,12 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
       Math.abs(event.deltaX) > Math.abs(event.deltaY)
         ? event.deltaX
         : event.deltaY;
-    onPan(windowStart + windowDuration / 2 + (delta / width) * windowDuration);
+    const nextStart = clampWindowStart(
+      windowStart + (delta / width) * windowDuration,
+      duration,
+      windowDuration
+    );
+    if (nextStart !== windowStart) onPan(nextStart + windowDuration / 2);
   };
 
   /**
@@ -465,6 +514,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
         ? model.onMoveSecondaryCueGroup
         : model.onMoveCueGroup;
       const lane = secondary ? model.secondaryCues : model.cues;
+      const otherLane = secondary ? model.cues : model.secondaryCues;
       let group: CueDrag['group'];
       const selection = secondary
         ? model.secondarySelectedIndices
@@ -494,20 +544,58 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
               : Infinity,
         };
       }
+      const linked =
+        mode !== 'move' &&
+        linkCueEdges &&
+        move &&
+        lane &&
+        cueLinkThreshold !== undefined
+          ? findLinkedCueEdges(
+              lane,
+              index,
+              mode,
+              cueLinkThreshold,
+              duration,
+              MIN_CUE_DURATION
+            )
+          : undefined;
+      if (linked && move) group = { ...linked, move };
+      const draggedCue = { index, start: cue.start, end: cue.end };
       dragRef.current = {
         selectCue: keepSelection ? undefined : selectCue,
         changeCue,
         mode,
         group,
+        snap:
+          lane &&
+          cueSnapThreshold !== undefined &&
+          (!linked || otherLane?.length)
+            ? createCueSnap(
+                linked ? [] : lane,
+                linked ? [draggedCue] : (group?.targets ?? [draggedCue]),
+                cueSnapThreshold,
+                mode,
+                otherLane
+              )
+            : undefined,
         index,
         originX: event.clientX,
+        deltaX: 0,
         cue,
         pxPerMs: width / windowDuration,
         moved: false,
+        cancelled: false,
       };
       setPinnedWindowStart(windowStart);
     },
-    [duration, windowDuration, windowStart]
+    [
+      cueLinkThreshold,
+      cueSnapThreshold,
+      duration,
+      linkCueEdges,
+      windowDuration,
+      windowStart,
+    ]
   );
 
   /**
@@ -516,50 +604,135 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
    * inside the media. The first real movement also selects the cue, so the
    * table and details strip track the drag live.
    */
-  const moveBlockDrag = useCallback(
-    (event: PointerEvent<HTMLButtonElement>): void => {
-      const drag = dragRef.current;
-      if (!drag || event.buttons !== 1) return;
-      const deltaX = event.clientX - drag.originX;
-      if (!drag.moved && Math.abs(deltaX) < DRAG_THRESHOLD) return;
-      if (!drag.moved) {
-        drag.moved = true;
-        drag.selectCue?.(drag.index);
-      }
-      const delta = Math.round(deltaX / drag.pxPerMs / DRAG_SNAP) * DRAG_SNAP;
+  const applyBlockDrag = useCallback(
+    (drag: CueDrag, shiftHeld: boolean): void => {
+      const rawDelta = drag.deltaX / drag.pxPerMs;
+      const delta = Math.round(rawDelta / DRAG_SNAP) * DRAG_SNAP;
+      const snapInverted = shiftHeld && drag.snap !== undefined;
+      onSnapInvertedChange(snapInverted);
+      const snap = snapCues !== snapInverted ? drag.snap : undefined;
       if (drag.group) {
         const { targets, move, minShift, maxShift } = drag.group;
-        move(targets, Math.min(Math.max(delta, minShift), maxShift));
+        const shift =
+          snap?.(rawDelta, minShift, maxShift) ??
+          Math.min(Math.max(delta, minShift), maxShift);
+        move(targets, shift);
         return;
       }
       let { start, end } = drag.cue;
       if (drag.mode === 'move') {
-        const shift = Math.min(Math.max(delta, -start), duration - end);
+        const minShift = -start;
+        const maxShift = duration - end;
+        const shift =
+          snap?.(rawDelta, minShift, maxShift) ??
+          Math.min(Math.max(delta, minShift), maxShift);
         start += shift;
         end += shift;
       } else if (drag.mode === 'start') {
-        start = Math.min(end - MIN_CUE_DURATION, Math.max(0, start + delta));
+        const maxStart = end - MIN_CUE_DURATION;
+        const shift = snap?.(rawDelta, -start, maxStart - start);
+        start =
+          shift === undefined
+            ? Math.min(maxStart, Math.max(0, start + delta))
+            : start + shift;
       } else {
-        end = Math.max(
-          start + MIN_CUE_DURATION,
-          Math.min(duration, end + delta)
-        );
+        const minEnd = start + MIN_CUE_DURATION;
+        const shift = snap?.(rawDelta, minEnd - end, duration - end);
+        end =
+          shift === undefined
+            ? Math.max(minEnd, Math.min(duration, end + delta))
+            : end + shift;
       }
       drag.changeCue(drag.index, { ...drag.cue, start, end });
     },
-    [duration]
+    [duration, onSnapInvertedChange, snapCues]
   );
+
+  const moveBlockDrag = useCallback(
+    (event: PointerEvent<HTMLButtonElement>): void => {
+      const drag = dragRef.current;
+      if (!drag || drag.cancelled || event.buttons !== 1) return;
+      drag.deltaX = event.clientX - drag.originX;
+      if (!drag.moved && Math.abs(drag.deltaX) < DRAG_THRESHOLD) return;
+      if (!drag.moved) {
+        drag.moved = true;
+        drag.selectCue?.(drag.index, undefined, false);
+      }
+      applyBlockDrag(drag, event.shiftKey);
+    },
+    [applyBlockDrag]
+  );
+
+  useEffect(() => {
+    const updateSnap = (event: KeyboardEvent): void => {
+      const drag = dragRef.current;
+      if (
+        event.key !== 'Shift' ||
+        event.repeat ||
+        !drag?.moved ||
+        drag.cancelled ||
+        !drag.snap
+      )
+        return;
+      applyBlockDrag(drag, event.shiftKey);
+    };
+    window.addEventListener('keydown', updateSnap);
+    window.addEventListener('keyup', updateSnap);
+    return () => {
+      window.removeEventListener('keydown', updateSnap);
+      window.removeEventListener('keyup', updateSnap);
+    };
+  }, [applyBlockDrag]);
+
+  useEffect(() => {
+    const cancelDrag = (event: KeyboardEvent | MouseEvent): void => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (drag.cancelled) return;
+      drag.cancelled = true;
+      onSnapInvertedChange(false);
+      if (!drag.moved) return;
+      if (drag.group) drag.group.move(drag.group.targets, 0);
+      else drag.changeCue(drag.index, drag.cue);
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') cancelDrag(event);
+    };
+    const onMouseDown = (event: MouseEvent): void => {
+      // Mouse events report the secondary press even while the primary is held.
+      if (event.button === 2) cancelDrag(event);
+    };
+    const onContextMenu = (event: MouseEvent): void => {
+      if (dragRef.current?.cancelled) event.preventDefault();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('mousedown', onMouseDown, true);
+    window.addEventListener('contextmenu', onContextMenu, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('mousedown', onMouseDown, true);
+      window.removeEventListener('contextmenu', onContextMenu, true);
+    };
+  }, [onSnapInvertedChange]);
 
   /**
    * Releases a block: un-pins the window; a real drag swallows the trailing
-   * click (the drag already selected — re-selecting would seek again).
+   * click so releasing a dragged cue does not seek.
    */
   const endBlockDrag = useCallback((): void => {
     if (!dragRef.current) return;
-    suppressClickRef.current = dragRef.current.moved;
+    suppressClickRef.current =
+      dragRef.current.moved || dragRef.current.cancelled;
     dragRef.current = undefined;
+    onSnapInvertedChange(false);
     setPinnedWindowStart(undefined);
-  }, []);
+  }, [onSnapInvertedChange]);
+
+  const peaks = waveform?.status === 'failed' ? undefined : waveform?.waveform;
+  const overlayWaveformId =
+    layout === 'overlay' && peaks ? waveformPathId : undefined;
 
   return (
     // The strip fills the panel body (min-h keeps it usable where the parent
@@ -568,7 +741,6 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
     // TimelineLayout and LAYOUT_CLASSES).
     <div
       ref={stripRef}
-      onClick={onClearCueSelection}
       className="relative flex min-h-24 flex-1 flex-col overflow-hidden select-none"
     >
       {/* ruler — a seek surface like the preview's bar: click to jump,
@@ -605,6 +777,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
         ))}
       </div>
       <div
+        ref={waveformRef}
         className={clsx(
           'relative bg-line-soft/40',
           LAYOUT_CLASSES[layout].waveform,
@@ -613,12 +786,13 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
             'animate-pulse'
         )}
       >
-        {waveform && waveform.status !== 'failed' && waveform.waveform ? (
+        {peaks ? (
           <TimelineWaveform
+            pathId={waveformPathId}
             windowStart={windowStart}
             windowDuration={windowDuration}
-            waveform={waveform.waveform}
-            normalize={normalizeWaveform && waveform.status === 'ready'}
+            waveform={peaks}
+            normalize={normalizeWaveform && waveform?.status === 'ready'}
           />
         ) : (
           <span className="absolute inset-x-0 top-1/2 border-t border-line-soft" />
@@ -640,8 +814,9 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
           moves the cue along time (duration preserved) and dragging an
           edge handle moves just that bound */}
       <div
-        className={clsx(LAYOUT_CLASSES[layout].lane, 'flex flex-col')}
+        className={clsx(LAYOUT_CLASSES[layout].lane, 'flex flex-col py-1')}
         style={{ gap: CUE_LANE_GAP }}
+        onClick={onClearCueSelection}
       >
         <TimelineCueLane
           cues={cues}
@@ -658,6 +833,8 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
           endDrag={endBlockDrag}
           suppressClickRef={suppressClickRef}
           overlay={layout === 'overlay'}
+          waveformPathId={overlayWaveformId}
+          waveformRef={waveformRef}
         />
         {secondaryCues && (
           <TimelineCueLane
@@ -675,6 +852,8 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
             endDrag={endBlockDrag}
             suppressClickRef={suppressClickRef}
             overlay={layout === 'overlay'}
+            waveformPathId={overlayWaveformId}
+            waveformRef={waveformRef}
             secondary
           />
         )}
@@ -703,6 +882,13 @@ type TimelineCueBlockProps = {
   secondary: boolean;
   overlay: boolean;
   selected: boolean;
+  waveformPathId?: string;
+  waveformGeometry?: {
+    width: number;
+    height: number;
+    offsetY: number;
+    laneHeight: number;
+  };
   selectCue: CueDrag['selectCue'];
   changeCue?: CueDrag['changeCue'];
   beginDrag: (
@@ -736,6 +922,8 @@ type TimelineCueLaneProps = Pick<
   selectedIndex?: number;
   selectedIndices?: ReadonlySet<number>;
   secondary?: boolean;
+  waveformPathId?: string;
+  waveformRef: RefObject<HTMLDivElement | null>;
 };
 
 const TimelineCueLane = memo(function TimelineCueLane({
@@ -747,16 +935,47 @@ const TimelineCueLane = memo(function TimelineCueLane({
   selectedIndex,
   selectedIndices,
   secondary = false,
+  waveformPathId,
+  waveformRef,
   ...interactions
 }: TimelineCueLaneProps) {
+  const laneRef = useRef<HTMLDivElement>(null);
+  const [waveformGeometry, setWaveformGeometry] =
+    useState<TimelineCueBlockProps['waveformGeometry']>();
+
+  useLayoutEffect(() => {
+    const lane = laneRef.current;
+    const waveform = waveformRef.current;
+    if (!waveformPathId || !lane || !waveform) return;
+    const measure = (): void => {
+      const waveBounds = waveform.getBoundingClientRect();
+      const laneBounds = lane.getBoundingClientRect();
+      setWaveformGeometry({
+        width: waveBounds.width,
+        height: waveBounds.height,
+        offsetY: waveBounds.top - laneBounds.top,
+        laneHeight: laneBounds.height,
+      });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(waveform);
+    observer.observe(lane);
+    return () => observer.disconnect();
+  }, [waveformPathId, waveformRef]);
+
   return (
-    <div className="relative min-h-0 flex-1 basis-0 overflow-hidden">
+    <div
+      ref={laneRef}
+      className="relative min-h-0 flex-1 basis-0 overflow-hidden"
+    >
       {cues.map((cue, index) => {
         const left = (cue.start - windowStart) / windowDuration;
         const right = (cue.end - windowStart) / windowDuration;
         const placement = rows[index];
         if (!placement || right < 0 || left > 1) return null;
         const { row, group, lane, laneCount } = placement;
+        const selected = selectedIndices?.has(index) ?? index === selectedIndex;
         return (
           <TimelineCueBlock
             key={cueKey(cue)}
@@ -772,7 +991,9 @@ const TimelineCueLane = memo(function TimelineCueLane({
             right={right}
             compact={group.count > 1 || laneCount > 1}
             secondary={secondary}
-            selected={selectedIndices?.has(index) ?? index === selectedIndex}
+            selected={selected}
+            waveformPathId={selected ? waveformPathId : undefined}
+            waveformGeometry={selected ? waveformGeometry : undefined}
             {...interactions}
           />
         );
@@ -793,6 +1014,8 @@ const TimelineCueBlock = memo(function TimelineCueBlock({
   secondary,
   overlay,
   selected,
+  waveformPathId,
+  waveformGeometry,
   selectCue,
   changeCue,
   beginDrag,
@@ -800,24 +1023,58 @@ const TimelineCueBlock = memo(function TimelineCueBlock({
   endDrag,
   suppressClickRef,
 }: TimelineCueBlockProps) {
+  const densityClass = compact ? 'leading-tight' : 'pt-1';
+  const dragClass = changeCue && 'cursor-grab';
+  const trackClasses = secondary
+    ? {
+        border: 'border-secondary-track',
+        selectedFill: 'bg-secondary-track',
+        unselectedFill: 'bg-secondary-track-soft',
+        unselectedOverlay: 'bg-secondary-track-soft/80',
+      }
+    : {
+        border: 'border-accent',
+        selectedFill: 'bg-accent',
+        unselectedFill: 'bg-accent-soft',
+        unselectedOverlay: 'bg-accent-soft/80',
+      };
+  const selectedClasses = clsx('z-10 text-white', trackClasses.selectedFill);
+  const unselectedClasses = clsx(
+    'text-ink hover:brightness-105',
+    overlay ? trackClasses.unselectedOverlay : trackClasses.unselectedFill
+  );
+  const buttonClasses = clsx(
+    'absolute flex items-start overflow-hidden rounded border px-2 text-left text-xs whitespace-pre-line outline-none',
+    densityClass,
+    trackClasses.border,
+    dragClass,
+    selected ? selectedClasses : unselectedClasses
+  );
+
   return (
     <button
       type="button"
+      tabIndex={-1}
       lang={language}
       aria-pressed={selected}
+      data-timeline-cue
       onPointerDown={(event) =>
         beginDrag(event, index, cue, selectCue, changeCue, secondary)
       }
       onPointerMove={moveDrag}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
+      onLostPointerCapture={endDrag}
+      onKeyUp={(event) => {
+        if (event.key === ' ') event.preventDefault();
+      }}
       onClick={(event) => {
         event.stopPropagation();
-        if (suppressClickRef.current) {
+        if (event.detail > 0 && suppressClickRef.current) {
           suppressClickRef.current = false;
           return;
         }
-        selectCue?.(index, event);
+        selectCue?.(index, event, event.detail > 0);
       }}
       style={{
         top: `calc(${top * 100}% + ${top * CUE_LANE_GAP}px)`,
@@ -825,29 +1082,32 @@ const TimelineCueBlock = memo(function TimelineCueBlock({
         left: `${left * 100}%`,
         width: `${(right - left) * 100}%`,
       }}
-      className={clsx(
-        'absolute flex items-start overflow-hidden rounded border px-2 text-left text-xs whitespace-pre-line',
-        compact ? 'leading-tight' : 'py-1',
-        secondary ? 'border-secondary-track' : 'border-accent',
-        changeCue && 'cursor-grab',
-        selected
-          ? clsx(
-              'z-10 text-white',
-              secondary ? 'bg-secondary-track' : 'bg-accent'
-            )
-          : clsx(
-              'text-ink hover:brightness-105',
-              secondary
-                ? overlay
-                  ? 'bg-secondary-track-soft/80'
-                  : 'bg-secondary-track-soft'
-                : overlay
-                  ? 'bg-accent-soft/80'
-                  : 'bg-accent-soft'
-            )
-      )}
+      className={buttonClasses}
     >
-      <SubtitleText text={cue.text} className="min-w-0" />
+      {waveformPathId && waveformGeometry && (
+        <svg
+          aria-hidden="true"
+          viewBox={WAVEFORM_VIEW_BOX}
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute fill-white/20"
+          style={{
+            width: waveformGeometry.width,
+            height: waveformGeometry.height,
+            // Absolute children are positioned one pixel inside the cue border.
+            left: -left * waveformGeometry.width - 1,
+            top:
+              waveformGeometry.offsetY -
+              top * (waveformGeometry.laneHeight + CUE_LANE_GAP) -
+              1,
+          }}
+        >
+          <use href={`#${waveformPathId}`} />
+        </svg>
+      )}
+      <SubtitleText
+        text={cue.text}
+        className="relative max-h-full min-w-0 overflow-hidden"
+      />
       {changeCue && (
         <>
           <span

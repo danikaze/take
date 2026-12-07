@@ -9,7 +9,7 @@ import {
 } from '@renderer/shared/shortcuts';
 import { runAllJobs, useHasPlannedRuns } from '@renderer/state/jobs';
 import { useNavigation } from '@renderer/state/navigation';
-import { readSetting } from '@renderer/state/settings';
+import { readSetting, writeSetting } from '@renderer/state/settings';
 import {
   centerTimeline,
   focusSubtitleSearch,
@@ -77,6 +77,10 @@ const WORKSPACE_ACTIONS: Record<
   [ShortcutCommand.ToggleSubtitles]: () => toggleWorkspacePanel('subs'),
   [ShortcutCommand.ToggleTimeline]: () => toggleWorkspacePanel('timeline'),
   [ShortcutCommand.CenterTimeline]: centerTimeline,
+  [ShortcutCommand.ToggleCueSnap]: () =>
+    writeSetting('snapTimelineCues', !readSetting('snapTimelineCues')),
+  [ShortcutCommand.ToggleLinkedCueEdges]: () =>
+    writeSetting('linkTimelineCueEdges', !readSetting('linkTimelineCueEdges')),
   [ShortcutCommand.ZoomTimelineIn]: zoomTimelineIn,
   [ShortcutCommand.ZoomTimelineOut]: zoomTimelineOut,
   [ShortcutCommand.AddCueAtPlayhead]: addCueAtPlayhead,
@@ -123,6 +127,7 @@ function controlOwnsKey(event: KeyboardEvent): boolean {
         'input, textarea, select, [role="textbox"], [role="combobox"], [role="slider"], [role="listbox"], [role="menu"], [aria-modal="true"]'
       ) !== null ||
       ((event.key === ' ' || event.key === 'Enter') &&
+        !(event.key === ' ' && target.closest('[data-timeline-cue]')) &&
         !event.altKey &&
         !event.ctrlKey &&
         !event.metaKey &&

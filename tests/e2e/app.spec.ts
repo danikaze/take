@@ -233,6 +233,12 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
 
   await window.keyboard.press('3');
   await expect(window.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  await expect(
+    window.getByRole('checkbox', { name: 'Snap cues' })
+  ).toBeChecked();
+  await expect(
+    window.getByRole('checkbox', { name: 'Link cue edges' })
+  ).not.toBeChecked();
   const settingsIndex = (await window
     .getByRole('navigation', { name: 'Settings sections' })
     .locator('xpath=ancestor::section[1]')
@@ -337,7 +343,7 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   // renders the same cue text as the table row).
   await expect(window.getByText('ここはどこだ？').first()).toBeVisible();
 
-  await window.keyboard.press('ControlOrMeta+f');
+  await window.keyboard.press('ControlOrMeta+Shift+f');
   const cueSearch = window.getByPlaceholder('Search…', { exact: true });
   await expect(cueSearch).toBeFocused();
   await window.getByRole('heading', { name: 'Timeline' }).click();
@@ -373,12 +379,19 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await expect(cueText).toHaveValue('ここはどこだ？');
 
   const center = window.getByRole('button', { name: 'Center', exact: true });
-  await expect(center).toBeDisabled();
+  await expect(center).toBeEnabled();
+  await expect(center).toHaveAttribute('aria-pressed', 'true');
   const firstTimelineCue = window.getByRole('button', {
     name: 'ここはどこだ？',
   });
   await window.getByRole('heading', { name: 'Timeline' }).click();
   const originalCueWidth = (await firstTimelineCue.boundingBox())!.width;
+  const originalCueX = (await firstTimelineCue.boundingBox())!.x;
+  await center.click();
+  await expect(center).toHaveAttribute('aria-pressed', 'false');
+  expect((await firstTimelineCue.boundingBox())!.x).toBeCloseTo(originalCueX);
+  await center.click();
+  await expect(center).toHaveAttribute('aria-pressed', 'true');
   await window.keyboard.press('=');
   await expect
     .poll(async () => (await firstTimelineCue.boundingBox())!.width)
@@ -389,10 +402,10 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
     .toBeCloseTo(originalCueWidth);
   await firstTimelineCue.hover();
   await window.mouse.wheel(0, 180);
-  await expect(center).toBeEnabled();
+  await expect(center).toHaveAttribute('aria-pressed', 'false');
   await window.getByRole('heading', { name: 'Timeline' }).click();
   await window.keyboard.press('c');
-  await expect(center).toBeDisabled();
+  await expect(center).toHaveAttribute('aria-pressed', 'true');
 
   const cueRows = window
     .getByRole('table')
@@ -411,30 +424,81 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await window.keyboard.press('BracketLeft');
   await expect(firstCueRow).toHaveAttribute('aria-selected', 'true');
   await expect(firstTimelineCue).toHaveAttribute('aria-pressed', 'true');
+  await expect(firstTimelineCue).toHaveClass(/\bbg-accent(?:\s|$)/);
+  const waveform = window.locator('svg.fill-wave');
+  const waveformId = await waveform.locator('path').getAttribute('id');
+  expect(waveformId).toBeTruthy();
+  const cueWaveform = firstTimelineCue.locator('svg:has(use)');
+  await expect(cueWaveform.locator('use')).toHaveAttribute(
+    'href',
+    `#${waveformId}`
+  );
+  await expect(cueWaveform).toHaveClass(/\bfill-white\/20\b/);
+  const waveBox = (await waveform.boundingBox())!;
+  const cueWaveBox = (await cueWaveform.boundingBox())!;
+  expect(cueWaveBox.x).toBeCloseTo(waveBox.x, 0);
+  expect(cueWaveBox.y).toBeCloseTo(waveBox.y, 0);
+  expect(cueWaveBox.width).toBeCloseTo(waveBox.width, 0);
+  expect(cueWaveBox.height).toBeCloseTo(waveBox.height, 0);
+  const selectedCueText = firstTimelineCue.locator(':scope > span').first();
+  await expect(selectedCueText).toHaveCSS('-webkit-text-stroke-width', '0px');
+  const clippedText = await selectedCueText.evaluate((text) => {
+    const cue = text.parentElement!;
+    const previousStyle = cue.style.cssText;
+    try {
+      cue.style.width = '34px';
+      cue.style.top = '0';
+      cue.style.bottom = 'calc(100% - 54px)';
+      const view = text.ownerDocument.defaultView!;
+      const lineHeight = parseFloat(view.getComputedStyle(text).lineHeight);
+      const borderBottom = parseFloat(
+        view.getComputedStyle(cue).borderBottomWidth
+      );
+      const textBounds = text.getBoundingClientRect();
+      return {
+        visibleLines: textBounds.height / lineHeight,
+        totalLines: text.scrollHeight / lineHeight,
+        bottomGap:
+          cue.getBoundingClientRect().bottom - borderBottom - textBounds.bottom,
+      };
+    } finally {
+      cue.style.cssText = previousStyle;
+    }
+  });
+  expect(clippedText.visibleLines).toBe(3);
+  expect(clippedText.totalLines).toBeGreaterThan(clippedText.visibleLines);
+  expect(clippedText.bottomGap).toBeCloseTo(0);
   await window.keyboard.press('Shift+BracketLeft');
   await expect(firstCueRow).toHaveAttribute('aria-selected', 'false');
   await expect(firstTimelineCue).toHaveAttribute('aria-pressed', 'false');
+  await expect(firstTimelineCue).toHaveClass(/\bbg-accent-soft\/80\b/);
+  await expect(cueWaveform).toHaveCount(0);
   await window.keyboard.press('BracketRight');
   await expect(thirdCueRow).toHaveAttribute('aria-selected', 'true');
   await window.keyboard.press('Shift+BracketRight');
   await expect(selectedRows).toHaveCount(1);
 
   const seekBar = window.getByRole('slider', { name: 'Seek' });
-  const selectionPlayhead = (await seekBar.getAttribute('aria-valuenow'))!;
-  await thirdCueRow.click({ modifiers: ['Control'] });
-  await expect(selectedRows).toHaveCount(2);
-  await expect(seekBar).toHaveAttribute('aria-valuenow', selectionPlayhead);
-  await thirdCueRow.click({ modifiers: ['Control'] });
+  const previousPlayhead = (await seekBar.getAttribute('aria-valuenow'))!;
+  await thirdCueRow.click();
   await expect(selectedRows).toHaveCount(1);
+  await expect(seekBar).not.toHaveAttribute('aria-valuenow', previousPlayhead);
+  const selectionPlayhead = (await seekBar.getAttribute('aria-valuenow'))!;
   await firstCueRow.click({ modifiers: ['Shift'] });
   await expect(selectedRows).toHaveCount(3);
   await expect(seekBar).toHaveAttribute('aria-valuenow', selectionPlayhead);
+  await secondCueRow.click({ modifiers: ['Shift'] });
+  await expect(selectedRows).toHaveCount(2);
+  await expect(firstCueRow).toHaveAttribute('aria-selected', 'false');
+  await secondCueRow.click({ modifiers: ['Shift'] });
+  await expect(selectedRows).toHaveCount(2);
   await firstCueRow.click({ modifiers: ['Shift'] });
-  await expect(selectedRows).toHaveCount(0);
-  await window.keyboard.press('BracketLeft');
-  await expect(firstCueRow).toHaveAttribute('aria-selected', 'true');
-  await expect(secondCueRow).toHaveAttribute('aria-selected', 'true');
-  await expect(thirdCueRow).toHaveAttribute('aria-selected', 'false');
+  await secondCueRow.click({ modifiers: ['Control'] });
+  await expect(selectedRows).toHaveCount(2);
+  await expect(secondCueRow).toHaveAttribute('aria-selected', 'false');
+  await expect(seekBar).toHaveAttribute('aria-valuenow', selectionPlayhead);
+  await firstCueRow.click({ modifiers: ['Shift'] });
+  await expect(selectedRows).toHaveCount(3);
 
   // Keep the cue list short enough to exercise scrolling at this viewport.
   const cueViewport = window.getByRole('table').locator('..');

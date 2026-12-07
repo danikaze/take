@@ -466,45 +466,42 @@ function updateCueEdits(
 
 /**
  * Selects a cue (table row or timeline block — they share this selection)
- * and seeks playback to its start on an unmodified click.
+ * and normally seeks playback to its start on an unmodified click.
  *
  * @param cueIndex - Index into the full cue list.
+ * @param modifiers - Keys held during selection.
+ * @param seekToStart - Whether selection may seek to the cue start.
  */
 export function selectCue(
   cueIndex: number,
-  modifiers?: CueSelectionModifiers
+  modifiers?: CueSelectionModifiers,
+  seekToStart = true
 ): void {
   const cues = store.get(editedCuesAtom);
   const cue = cues[cueIndex];
   if (!cue) return;
   const anchor = store.get(selectedCueIndexAtom);
-  const selected = new Set(store.get(selectedCueIndicesAtom));
-  const remove = selected.has(cueIndex);
-  if (modifiers?.shiftKey && anchor !== undefined && cues[anchor]) {
-    // Keep the anchor even if this range removes it from the selection.
+  const hasAnchor = anchor !== undefined && cues[anchor] !== undefined;
+  if (modifiers?.shiftKey && hasAnchor) {
     const order = cueIndicesByStart(cues);
     const start = order.indexOf(anchor);
     const end = order.indexOf(cueIndex);
-    for (const index of order.slice(
-      Math.min(start, end),
-      Math.max(start, end) + 1
-    )) {
-      if (remove) selected.delete(index);
-      else selected.add(index);
-    }
-  } else {
-    store.set(selectedCueIndexAtom, cueIndex);
-    if (modifiers?.ctrlKey || modifiers?.metaKey) {
-      if (remove) selected.delete(cueIndex);
-      else selected.add(cueIndex);
-    } else {
-      selected.clear();
-      selected.add(cueIndex);
-    }
+    store.set(
+      selectedCueIndicesAtom,
+      new Set(order.slice(Math.min(start, end), Math.max(start, end) + 1))
+    );
+    return;
   }
-  store.set(selectedCueIndicesAtom, selected);
-  if (!modifiers?.ctrlKey && !modifiers?.metaKey && !modifiers?.shiftKey)
-    seek(cue.start);
+  if (!modifiers?.shiftKey && (modifiers?.ctrlKey || modifiers?.metaKey)) {
+    const selected = new Set(store.get(selectedCueIndicesAtom));
+    if (!selected.delete(cueIndex)) selected.add(cueIndex);
+    if (!hasAnchor) store.set(selectedCueIndexAtom, cueIndex);
+    store.set(selectedCueIndicesAtom, selected);
+    return;
+  }
+  store.set(selectedCueIndexAtom, cueIndex);
+  store.set(selectedCueIndicesAtom, new Set([cueIndex]));
+  if (seekToStart && !modifiers?.shiftKey) seek(cue.start);
 }
 
 /** Updates selection strictly before or after its anchor. */
@@ -534,27 +531,30 @@ function clearCueSelection(): void {
 /** Opens the upper lane's cue in the editor. */
 function selectPrimaryTimelineCue(
   cueIndex: number,
-  modifiers?: CueSelectionModifiers
+  modifiers?: CueSelectionModifiers,
+  seekToStart?: boolean
 ): void {
   if (store.get(editingSecondarySubtitleAtom)) clearCueSelection();
   store.set(editingSecondarySubtitleAtom, false);
-  selectTimelineCue(cueIndex, modifiers);
+  selectTimelineCue(cueIndex, modifiers, seekToStart);
 }
 
 /** Opens the lower lane's cue in the editor. */
 function selectSecondaryTimelineCue(
   cueIndex: number,
-  modifiers?: CueSelectionModifiers
+  modifiers?: CueSelectionModifiers,
+  seekToStart?: boolean
 ): void {
   if (!store.get(editingSecondarySubtitleAtom)) clearCueSelection();
   store.set(editingSecondarySubtitleAtom, true);
-  selectTimelineCue(cueIndex, modifiers);
+  selectTimelineCue(cueIndex, modifiers, seekToStart);
 }
 
 /** Selects the row even when a search currently excludes it. */
 function selectTimelineCue(
   cueIndex: number,
-  modifiers?: CueSelectionModifiers
+  modifiers?: CueSelectionModifiers,
+  seekToStart?: boolean
 ): void {
   const cue = store.get(editedCuesAtom)[cueIndex];
   const query = store.get(cueSearchAtom).trim().toLowerCase();
@@ -565,7 +565,7 @@ function selectTimelineCue(
   ) {
     store.set(cueSearchAtom, '');
   }
-  selectCue(cueIndex, modifiers);
+  selectCue(cueIndex, modifiers, seekToStart);
   store.set(cueRevealRequestAtom, (request) => request + 1);
 }
 
