@@ -116,6 +116,7 @@ export const TimelineCueNavigation = memo(function TimelineCueNavigation({
         <Button
           size="sm"
           square
+          className="size-[23px]"
           ariaLabel="Previous subtitle cue"
           disabled={!previous}
           onClick={() => previous?.select(previous.index)}
@@ -127,6 +128,7 @@ export const TimelineCueNavigation = memo(function TimelineCueNavigation({
         <Button
           size="sm"
           square
+          className="size-[23px]"
           ariaLabel="Next subtitle cue"
           disabled={!next}
           onClick={() => next?.select(next.index)}

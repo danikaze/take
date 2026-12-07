@@ -4,9 +4,11 @@ import type { FC } from 'react';
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
 import {
+  AddIcon,
   DistributeCuesIcon,
   LanguageFlag,
   MagnetIcon,
+  MinusIcon,
   NormalizeWaveformIcon,
 } from '@renderer/components/ui/icons';
 import { Select, type SelectOption } from '@renderer/components/ui/select';
@@ -265,6 +267,7 @@ export const Timeline: FC<TimelineProps> = ({
               <Button
                 size="sm"
                 square
+                className="size-[23px]"
                 ariaLabel="Snap cues"
                 ariaPressed={effectiveSnap}
                 variant={effectiveSnap ? 'primary' : 'secondary'}
@@ -285,6 +288,7 @@ export const Timeline: FC<TimelineProps> = ({
               <Button
                 size="sm"
                 square
+                className="size-[23px]"
                 ariaLabel="Distribute selected cues"
                 disabled={distributeDisabledReason !== undefined}
                 onClick={() => onDistributeCues()}
@@ -303,6 +307,7 @@ export const Timeline: FC<TimelineProps> = ({
               <Button
                 size="sm"
                 square
+                className="size-[23px]"
                 ariaLabel="Normalize waveform"
                 ariaPressed={normalizeWaveform}
                 variant={normalizeWaveform ? 'primary' : 'secondary'}
@@ -335,8 +340,15 @@ export const Timeline: FC<TimelineProps> = ({
                 : `Zoom out (wider window) — or scroll the strip holding ${cmdOrControlKeySymbol}`
             }
           >
-            <Button size="sm" disabled={!canZoomOut} onClick={onZoomOut}>
-              −
+            <Button
+              size="sm"
+              square
+              className="size-[23px]"
+              ariaLabel="−"
+              disabled={!canZoomOut}
+              onClick={onZoomOut}
+            >
+              <MinusIcon size={13} className="shrink-0" />
             </Button>
           </Tooltip>
           <Tooltip
@@ -346,8 +358,15 @@ export const Timeline: FC<TimelineProps> = ({
                 : `Zoom in (narrower window) — or scroll the strip holding ${cmdOrControlKeySymbol}`
             }
           >
-            <Button size="sm" disabled={!canZoomIn} onClick={onZoomIn}>
-              +
+            <Button
+              size="sm"
+              square
+              className="size-[23px]"
+              ariaLabel="+"
+              disabled={!canZoomIn}
+              onClick={onZoomIn}
+            >
+              <AddIcon size={13} className="shrink-0" />
             </Button>
           </Tooltip>
           {audioStreams.length > 0 && (
