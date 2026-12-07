@@ -42,6 +42,22 @@ describe('cue snapping', () => {
     expect(snapEnd(-200, -700, 1000)).toBeUndefined();
     expect(snapEnd(350, -100, 380)).toBeUndefined();
   });
+
+  it('aligns to either edge of the other track, even at the moving cue index', () => {
+    const otherLane = [
+      { start: 50, end: 350 },
+      { start: 850, end: 1250 },
+    ];
+    const move = createCueSnap(lane, [target], 100, 'move', otherLane);
+    const resizeStart = createCueSnap(lane, [target], 100, 'start', otherLane);
+    const resizeEnd = createCueSnap(lane, [target], 100, 'end', otherLane);
+
+    expect(move(148, -700, 1000)).toBe(150);
+    expect(move(248, -700, 1000)).toBe(250);
+    expect(resizeStart(148, -700, 200)).toBe(150);
+    expect(resizeEnd(-148, -200, 1000)).toBe(-150);
+    expect(resizeEnd(248, -200, 1000)).toBe(250);
+  });
 });
 
 describe('linked cue edges', () => {

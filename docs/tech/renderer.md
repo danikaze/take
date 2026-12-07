@@ -119,9 +119,9 @@ State is the only caller of renderer IPC wrappers. Fetch-on-read atoms can cache
 
 Preview and Timeline selector options derive from the edited Streams rows and exclude staged removals. Selection uses original container indices for embedded tracks and job IDs for additions. Native audio still maps selection against the original probe order.
 
-Timeline cue snapping captures stationary edges on pointer-down. It searches the same track for the nearest opposing edge within the configured threshold and legal timing bounds. A move applies a single offset to the selection. A resize only considers and updates the grabbed edge.
+Timeline cue snapping captures stationary edges from both visible tracks on pointer-down. It searches for the closest valid target within the configured threshold, using a 1 ms gap between opposing edges in the same track and exact alignment across tracks. A move applies a single offset to the selection. A resize only considers and updates the grabbed edge.
 
-Linked resizing captures the pair on pointer-down and intersects both edges’ allowable shifts. The cue edit overlay applies the shared shift to both facing edges in a single update.
+Linked resizing captures the pair on pointer-down and intersects both edges’ allowable shifts. Cross-track snapping uses only the grabbed edge. The cue edit overlay applies the resulting shared shift to both facing edges in a single update.
 
 In Cues over waveform, selected cues reference the main SVG waveform path. Lane measurements align the white waveform layer to the main waveform, and each cue clips it at its borders.
 

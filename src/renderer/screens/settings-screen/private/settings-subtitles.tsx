@@ -122,8 +122,8 @@ export const SettingsSubtitles: FC<SettingsSectionProps> = ({ query }) => {
             <>
               {SNAP_CUES_ROW}{' '}
               <TooltipIcon align="start">
-                Keep neighboring cues close together when you move or resize a
-                cue in the same track.
+                Keep neighboring cues close together or align edges across
+                tracks when you move or resize a cue.
               </TooltipIcon>
             </>
           }

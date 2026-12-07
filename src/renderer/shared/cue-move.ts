@@ -63,18 +63,22 @@ export function findLinkedCueEdges(
   return { targets, minShift, maxShift };
 }
 
-/** Captures same-track snap positions for the cue edges being dragged. */
+/** Captures same-track gaps and exact cross-track alignments for a cue drag. */
 export function createCueSnap(
   lane: readonly Pick<SubtitleCue, 'start' | 'end'>[],
   targets: readonly CueMoveTarget[],
   threshold: Milliseconds,
-  mode: CueDragMode = 'move'
+  mode: CueDragMode = 'move',
+  otherLane: readonly Pick<SubtitleCue, 'start' | 'end'>[] = []
 ) {
   const moving = new Set(targets.map(({ index }) => index));
   const stationary = lane.filter((_, index) => !moving.has(index));
-  const afterEnds = stationary.map(({ end }) => end + 1).sort((a, b) => a - b);
-  const beforeStarts = stationary
-    .map(({ start }) => start - 1)
+  const otherEdges = otherLane.flatMap(({ start, end }) => [start, end]);
+  const startPositions = otherEdges
+    .concat(stationary.map(({ end }) => end + 1))
+    .sort((a, b) => a - b);
+  const endPositions = otherEdges
+    .concat(stationary.map(({ start }) => start - 1))
     .sort((a, b) => a - b);
 
   return (
@@ -114,8 +118,8 @@ export function createCueSnap(
     };
 
     for (const { start, end } of targets) {
-      if (mode !== 'end') consider(start, afterEnds);
-      if (mode !== 'start') consider(end, beforeStarts);
+      if (mode !== 'end') consider(start, startPositions);
+      if (mode !== 'start') consider(end, endPositions);
     }
     return bestShift;
   };

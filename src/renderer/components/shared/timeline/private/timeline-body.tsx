@@ -514,6 +514,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
         ? model.onMoveSecondaryCueGroup
         : model.onMoveCueGroup;
       const lane = secondary ? model.secondaryCues : model.cues;
+      const otherLane = secondary ? model.cues : model.secondaryCues;
       let group: CueDrag['group'];
       const selection = secondary
         ? model.secondarySelectedIndices
@@ -559,18 +560,22 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
             )
           : undefined;
       if (linked && move) group = { ...linked, move };
+      const draggedCue = { index, start: cue.start, end: cue.end };
       dragRef.current = {
         selectCue: keepSelection ? undefined : selectCue,
         changeCue,
         mode,
         group,
         snap:
-          !linked && lane && cueSnapThreshold !== undefined
+          lane &&
+          cueSnapThreshold !== undefined &&
+          (!linked || otherLane?.length)
             ? createCueSnap(
-                lane,
-                group?.targets ?? [{ index, start: cue.start, end: cue.end }],
+                linked ? [] : lane,
+                linked ? [draggedCue] : (group?.targets ?? [draggedCue]),
                 cueSnapThreshold,
-                mode
+                mode,
+                otherLane
               )
             : undefined,
         index,

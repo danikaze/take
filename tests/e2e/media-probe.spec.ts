@@ -548,6 +548,36 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(cueEnd).toHaveValue(snappedEnd);
   await expect(cueStart).toHaveValue(startBeforeResize);
 
+  const primaryCueBox = (await firstCue.boundingBox())!;
+  const secondaryCueBox = (await secondCue.boundingBox())!;
+  const crossTrackResize =
+    primaryCueBox.x +
+    primaryCueBox.width -
+    (secondaryCueBox.x + secondaryCueBox.width) +
+    3;
+  await dragSecondCue('end', crossTrackResize, async () => {
+    await expect(cueEnd).toHaveValue('00:00:02.000');
+    await expect(cueStart).toHaveValue(startBeforeResize);
+    await window.keyboard.press('Escape');
+  });
+  await expect(cueEnd).toHaveValue(snappedEnd);
+
+  const linkCueEdges = timeline.getByRole('button', { name: 'Link cue edges' });
+  await linkCueEdges.click();
+  await expect(linkCueEdges).toHaveAttribute('aria-pressed', 'true');
+  const neighborRow = subtitles.getByRole('row', {
+    name: /静かに。誰か来る。/,
+  });
+  await dragSecondCue('end', crossTrackResize, async () => {
+    await expect(cueEnd).toHaveValue('00:00:02.000');
+    await expect(
+      neighborRow.getByRole('cell', { name: '00:00:02.001', exact: true })
+    ).toBeVisible();
+    await window.keyboard.press('Escape');
+  });
+  await expect(cueEnd).toHaveValue(snappedEnd);
+  await linkCueEdges.click();
+
   await streamRow(window, 2).click({ modifiers: ['Control'] });
   await streamRow(window, 5).click({ modifiers: ['Control'] });
   await expect(timeline.getByText('[sign: EXIT]', { exact: true })).toHaveCount(
@@ -575,7 +605,6 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(subtitles.getByText('ここはどこだ？')).toBeVisible();
   expect((await secondCue.boundingBox())!.width).toBeCloseTo(extended.width, 0);
 
-  const linkCueEdges = timeline.getByRole('button', { name: 'Link cue edges' });
   await expect(linkCueEdges).toHaveAttribute('aria-pressed', 'false');
   await snapCues.click();
   await expect(snapCues).toHaveAttribute('aria-pressed', 'false');
