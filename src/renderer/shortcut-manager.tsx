@@ -123,6 +123,7 @@ function controlOwnsKey(event: KeyboardEvent): boolean {
         'input, textarea, select, [role="textbox"], [role="combobox"], [role="slider"], [role="listbox"], [role="menu"], [aria-modal="true"]'
       ) !== null ||
       ((event.key === ' ' || event.key === 'Enter') &&
+        !(event.key === ' ' && target.closest('[data-timeline-cue]')) &&
         !event.altKey &&
         !event.ctrlKey &&
         !event.metaKey &&

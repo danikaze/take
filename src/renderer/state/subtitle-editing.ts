@@ -466,13 +466,16 @@ function updateCueEdits(
 
 /**
  * Selects a cue (table row or timeline block — they share this selection)
- * and seeks playback to its start on an unmodified click.
+ * and normally seeks playback to its start on an unmodified click.
  *
  * @param cueIndex - Index into the full cue list.
+ * @param modifiers - Keys held during selection.
+ * @param seekToStart - Whether selection may seek to the cue start.
  */
 export function selectCue(
   cueIndex: number,
-  modifiers?: CueSelectionModifiers
+  modifiers?: CueSelectionModifiers,
+  seekToStart = true
 ): void {
   const cues = store.get(editedCuesAtom);
   const cue = cues[cueIndex];
@@ -503,7 +506,12 @@ export function selectCue(
     }
   }
   store.set(selectedCueIndicesAtom, selected);
-  if (!modifiers?.ctrlKey && !modifiers?.metaKey && !modifiers?.shiftKey)
+  if (
+    seekToStart &&
+    !modifiers?.ctrlKey &&
+    !modifiers?.metaKey &&
+    !modifiers?.shiftKey
+  )
     seek(cue.start);
 }
 
@@ -534,27 +542,30 @@ function clearCueSelection(): void {
 /** Opens the upper lane's cue in the editor. */
 function selectPrimaryTimelineCue(
   cueIndex: number,
-  modifiers?: CueSelectionModifiers
+  modifiers?: CueSelectionModifiers,
+  seekToStart?: boolean
 ): void {
   if (store.get(editingSecondarySubtitleAtom)) clearCueSelection();
   store.set(editingSecondarySubtitleAtom, false);
-  selectTimelineCue(cueIndex, modifiers);
+  selectTimelineCue(cueIndex, modifiers, seekToStart);
 }
 
 /** Opens the lower lane's cue in the editor. */
 function selectSecondaryTimelineCue(
   cueIndex: number,
-  modifiers?: CueSelectionModifiers
+  modifiers?: CueSelectionModifiers,
+  seekToStart?: boolean
 ): void {
   if (!store.get(editingSecondarySubtitleAtom)) clearCueSelection();
   store.set(editingSecondarySubtitleAtom, true);
-  selectTimelineCue(cueIndex, modifiers);
+  selectTimelineCue(cueIndex, modifiers, seekToStart);
 }
 
 /** Selects the row even when a search currently excludes it. */
 function selectTimelineCue(
   cueIndex: number,
-  modifiers?: CueSelectionModifiers
+  modifiers?: CueSelectionModifiers,
+  seekToStart?: boolean
 ): void {
   const cue = store.get(editedCuesAtom)[cueIndex];
   const query = store.get(cueSearchAtom).trim().toLowerCase();
@@ -565,7 +576,7 @@ function selectTimelineCue(
   ) {
     store.set(cueSearchAtom, '');
   }
-  selectCue(cueIndex, modifiers);
+  selectCue(cueIndex, modifiers, seekToStart);
   store.set(cueRevealRequestAtom, (request) => request + 1);
 }
 

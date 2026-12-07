@@ -372,7 +372,13 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   expect(secondBlock.y - (firstBlock.y + firstBlock.height)).toBe(4);
   await expect(subtitles.getByText('ここはどこだ？')).toHaveCount(0);
 
-  await secondCue.click();
+  const seekBar = window.getByRole('slider', { name: 'Seek' });
+  const beforeClick = (await seekBar.getAttribute('aria-valuenow'))!;
+  await secondCue.hover();
+  await window.mouse.down();
+  await expect(seekBar).toHaveAttribute('aria-valuenow', beforeClick);
+  await window.mouse.up();
+  await expect(seekBar).not.toHaveAttribute('aria-valuenow', beforeClick);
   const cueText = subtitles.locator('textarea');
   await expect(cueText).toHaveValue('ここはどこだ？');
   await expect(secondCue).toHaveClass(/\bbg-secondary-track(?:\s|$)/);
@@ -391,6 +397,7 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(secondCue).toBeVisible();
 
   const dragSecondCue = async (part: 'body' | 'start' | 'end') => {
+    const playhead = (await seekBar.getAttribute('aria-valuenow'))!;
     const target =
       part === 'body'
         ? secondCue
@@ -399,7 +406,9 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
     await window.mouse.move(x + width / 2, y + height / 2);
     await window.mouse.down();
     await window.mouse.move(x + width / 2 + 24, y + height / 2);
+    await expect(seekBar).toHaveAttribute('aria-valuenow', playhead);
     await window.mouse.up();
+    await expect(seekBar).toHaveAttribute('aria-valuenow', playhead);
     return (await secondCue.boundingBox())!;
   };
 
@@ -430,6 +439,17 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   expect(await neighbor.boundingBox()).toEqual(neighborMoved);
   expect(await firstCue.boundingBox()).toEqual(firstBlock);
   await expect(cueText).toHaveValue('ここはどこだ？');
+
+  await firstCue.focus();
+  await window.keyboard.press('Space');
+  await expect(
+    window.getByRole('button', { name: 'Pause', exact: true })
+  ).toBeVisible();
+  await window.keyboard.press('Space');
+  await expect(
+    window.getByRole('button', { name: 'Play', exact: true })
+  ).toBeVisible();
+  await expect(firstCue).toHaveAttribute('aria-pressed', 'false');
 
   await streamRow(window, 2).click({ modifiers: ['Control'] });
   await streamRow(window, 5).click({ modifiers: ['Control'] });

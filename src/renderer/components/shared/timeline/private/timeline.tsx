@@ -11,17 +11,14 @@ import {
 import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { useAppConstants } from '@renderer/shared/app-constants';
-import type {
-  CueSelectionModifiers,
-  MoveCueGroup,
-} from '@renderer/shared/cue-move';
+import type { MoveCueGroup } from '@renderer/shared/cue-move';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import type { CueLanguages } from '@renderer/shared/subtitle-cue-languages';
 import type { AudioStreamDescriptor, SubtitleCue } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 
 import { TimelineBody } from './timeline-body';
-import type { TimelineLayout } from './timeline-body';
+import type { TimelineBodyProps, TimelineLayout } from './timeline-body';
 import { TimelineCueNavigation } from './timeline-cue-navigation';
 import type { RegisterCueNavigation } from './timeline-cue-navigation';
 import type { TimelineWaveformState } from './timeline-waveform';
@@ -36,10 +33,7 @@ export type TimelineProps = {
   cueLanguages?: CueLanguages;
   secondaryCueLanguages?: CueLanguages;
   /** Selects a cue in the lower lane. */
-  onSelectSecondaryCue?: (
-    index: number,
-    modifiers?: CueSelectionModifiers
-  ) => void;
+  onSelectSecondaryCue?: TimelineBodyProps['onSelectSecondaryCue'];
   /** Edits the times of a cue in the lower lane. */
   onChangeSecondaryCue?: (index: number, cue: SubtitleCue) => void;
   onMoveSecondaryCueGroup?: MoveCueGroup;
@@ -91,8 +85,8 @@ export type TimelineProps = {
     zoomIn?: () => void;
     zoomOut?: () => void;
   }) => () => void;
-  /** Called with the cue index when a block is clicked. */
-  onSelectCue?: (index: number, modifiers?: CueSelectionModifiers) => void;
+  /** Selects a cue and optionally seeks to its start. */
+  onSelectCue?: TimelineBodyProps['onSelectCue'];
   /** Clears the selected cue on a background click. */
   onClearCueSelection?: () => void;
   onDistributeCues?: () => void;

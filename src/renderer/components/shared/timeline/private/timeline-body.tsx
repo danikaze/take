@@ -70,7 +70,8 @@ export type TimelineBodyProps = {
   /** Selects a cue in the lower lane. */
   onSelectSecondaryCue?: (
     index: number,
-    modifiers?: CueSelectionModifiers
+    modifiers?: CueSelectionModifiers,
+    seekToStart?: boolean
   ) => void;
   /** Edits the times of a cue in the lower lane. */
   onChangeSecondaryCue?: (index: number, cue: SubtitleCue) => void;
@@ -111,8 +112,8 @@ export type TimelineBodyProps = {
    * The caller clamps and applies it.
    */
   onZoomBy?: (factor: number) => void;
-  /** Called with the cue index when a block is clicked. */
-  onSelectCue?: (index: number, modifiers?: CueSelectionModifiers) => void;
+  /** Selects a cue. Drag and keyboard selection pass false to preserve playback position. */
+  onSelectCue?: TimelineBodyProps['onSelectSecondaryCue'];
   /** Clears the selected cue on a background click. */
   onClearCueSelection?: () => void;
   /**
@@ -238,7 +239,7 @@ function packCueRows(
 /** One cue-block drag in flight (a ref — the dragged cue renders via props). */
 type CueDrag = {
   /** The originating lane's handlers. */
-  selectCue?: (index: number, modifiers?: CueSelectionModifiers) => void;
+  selectCue: TimelineBodyProps['onSelectCue'];
   changeCue: (index: number, cue: SubtitleCue) => void;
   /** What was grabbed: the body moves the cue, an edge resizes it. */
   mode: 'move' | 'start' | 'end';
@@ -524,7 +525,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
       if (!drag.moved && Math.abs(deltaX) < DRAG_THRESHOLD) return;
       if (!drag.moved) {
         drag.moved = true;
-        drag.selectCue?.(drag.index);
+        drag.selectCue?.(drag.index, undefined, false);
       }
       const delta = Math.round(deltaX / drag.pxPerMs / DRAG_SNAP) * DRAG_SNAP;
       if (drag.group) {
@@ -552,7 +553,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
 
   /**
    * Releases a block: un-pins the window; a real drag swallows the trailing
-   * click (the drag already selected — re-selecting would seek again).
+   * click so releasing a dragged cue does not seek.
    */
   const endBlockDrag = useCallback((): void => {
     if (!dragRef.current) return;
@@ -805,19 +806,23 @@ const TimelineCueBlock = memo(function TimelineCueBlock({
       type="button"
       lang={language}
       aria-pressed={selected}
+      data-timeline-cue
       onPointerDown={(event) =>
         beginDrag(event, index, cue, selectCue, changeCue, secondary)
       }
       onPointerMove={moveDrag}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
+      onKeyUp={(event) => {
+        if (event.key === ' ') event.preventDefault();
+      }}
       onClick={(event) => {
         event.stopPropagation();
-        if (suppressClickRef.current) {
+        if (event.detail > 0 && suppressClickRef.current) {
           suppressClickRef.current = false;
           return;
         }
-        selectCue?.(index, event);
+        selectCue?.(index, event, event.detail > 0);
       }}
       style={{
         top: `calc(${top * 100}% + ${top * CUE_LANE_GAP}px)`,
