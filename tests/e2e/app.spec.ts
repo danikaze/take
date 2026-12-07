@@ -442,6 +442,32 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   expect(cueWaveBox.height).toBeCloseTo(waveBox.height, 0);
   const selectedCueText = firstTimelineCue.locator(':scope > span').first();
   await expect(selectedCueText).toHaveCSS('-webkit-text-stroke-width', '0px');
+  const clippedText = await selectedCueText.evaluate((text) => {
+    const cue = text.parentElement!;
+    const previousStyle = cue.style.cssText;
+    try {
+      cue.style.width = '34px';
+      cue.style.top = '0';
+      cue.style.bottom = 'calc(100% - 54px)';
+      const view = text.ownerDocument.defaultView!;
+      const lineHeight = parseFloat(view.getComputedStyle(text).lineHeight);
+      const borderBottom = parseFloat(
+        view.getComputedStyle(cue).borderBottomWidth
+      );
+      const textBounds = text.getBoundingClientRect();
+      return {
+        visibleLines: textBounds.height / lineHeight,
+        totalLines: text.scrollHeight / lineHeight,
+        bottomGap:
+          cue.getBoundingClientRect().bottom - borderBottom - textBounds.bottom,
+      };
+    } finally {
+      cue.style.cssText = previousStyle;
+    }
+  });
+  expect(clippedText.visibleLines).toBe(3);
+  expect(clippedText.totalLines).toBeGreaterThan(clippedText.visibleLines);
+  expect(clippedText.bottomGap).toBeCloseTo(0);
   await window.keyboard.press('Shift+BracketLeft');
   await expect(firstCueRow).toHaveAttribute('aria-selected', 'false');
   await expect(firstTimelineCue).toHaveAttribute('aria-pressed', 'false');

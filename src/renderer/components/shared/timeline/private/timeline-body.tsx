@@ -49,15 +49,15 @@ const LAYOUT_CLASSES: Record<
 > = {
   split: {
     waveform: 'min-h-0 flex-1 basis-0',
-    lane: 'relative my-1 min-h-0 flex-1 basis-0',
+    lane: 'relative min-h-0 flex-1 basis-0',
   },
   cues: {
     waveform: 'h-11 flex-none',
-    lane: 'relative my-1 min-h-0 flex-1',
+    lane: 'relative min-h-0 flex-1',
   },
   overlay: {
     waveform: 'min-h-0 flex-1',
-    lane: 'absolute inset-x-0 top-5 bottom-1',
+    lane: 'absolute inset-x-0 top-4 bottom-0',
   },
 };
 
@@ -767,7 +767,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
           moves the cue along time (duration preserved) and dragging an
           edge handle moves just that bound */}
       <div
-        className={clsx(LAYOUT_CLASSES[layout].lane, 'flex flex-col')}
+        className={clsx(LAYOUT_CLASSES[layout].lane, 'flex flex-col py-1')}
         style={{ gap: CUE_LANE_GAP }}
       >
         <TimelineCueLane
@@ -975,7 +975,7 @@ const TimelineCueBlock = memo(function TimelineCueBlock({
   endDrag,
   suppressClickRef,
 }: TimelineCueBlockProps) {
-  const densityClass = compact ? 'leading-tight' : 'py-1';
+  const densityClass = compact ? 'leading-tight' : 'pt-1';
   const dragClass = changeCue && 'cursor-grab';
   const trackClasses = secondary
     ? {
@@ -1056,7 +1056,10 @@ const TimelineCueBlock = memo(function TimelineCueBlock({
           <use href={`#${waveformPathId}`} />
         </svg>
       )}
-      <SubtitleText text={cue.text} className="relative min-w-0" />
+      <SubtitleText
+        text={cue.text}
+        className="relative max-h-full min-w-0 overflow-hidden"
+      />
       {changeCue && (
         <>
           <span
