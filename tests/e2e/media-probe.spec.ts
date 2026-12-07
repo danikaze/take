@@ -445,6 +445,11 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await secondCue.click({ modifiers: ['Control'] });
   await expect(neighbor).toHaveAttribute('aria-pressed', 'true');
   await expect(secondCue).toHaveAttribute('aria-pressed', 'true');
+  const beforeRulerClick = (await seekBar.getAttribute('aria-valuenow'))!;
+  await timeline.getByText('00:00:04.000', { exact: true }).click();
+  await expect(seekBar).not.toHaveAttribute('aria-valuenow', beforeRulerClick);
+  await expect(neighbor).toHaveAttribute('aria-pressed', 'true');
+  await expect(secondCue).toHaveAttribute('aria-pressed', 'true');
   const cancelledMove = await dragSecondCue('body', 24, async () => {
     await expect.poll(() => neighbor.boundingBox()).not.toEqual(neighborBefore);
     await window.keyboard.press('Escape');

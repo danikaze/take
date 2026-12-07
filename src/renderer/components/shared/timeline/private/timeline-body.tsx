@@ -741,7 +741,6 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
     // TimelineLayout and LAYOUT_CLASSES).
     <div
       ref={stripRef}
-      onClick={onClearCueSelection}
       className="relative flex min-h-24 flex-1 flex-col overflow-hidden select-none"
     >
       {/* ruler — a seek surface like the preview's bar: click to jump,
@@ -817,6 +816,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
       <div
         className={clsx(LAYOUT_CLASSES[layout].lane, 'flex flex-col py-1')}
         style={{ gap: CUE_LANE_GAP }}
+        onClick={onClearCueSelection}
       >
         <TimelineCueLane
           cues={cues}
