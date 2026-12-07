@@ -373,12 +373,19 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await expect(cueText).toHaveValue('ここはどこだ？');
 
   const center = window.getByRole('button', { name: 'Center', exact: true });
-  await expect(center).toBeDisabled();
+  await expect(center).toBeEnabled();
+  await expect(center).toHaveAttribute('aria-pressed', 'true');
   const firstTimelineCue = window.getByRole('button', {
     name: 'ここはどこだ？',
   });
   await window.getByRole('heading', { name: 'Timeline' }).click();
   const originalCueWidth = (await firstTimelineCue.boundingBox())!.width;
+  const originalCueX = (await firstTimelineCue.boundingBox())!.x;
+  await center.click();
+  await expect(center).toHaveAttribute('aria-pressed', 'false');
+  expect((await firstTimelineCue.boundingBox())!.x).toBeCloseTo(originalCueX);
+  await center.click();
+  await expect(center).toHaveAttribute('aria-pressed', 'true');
   await window.keyboard.press('=');
   await expect
     .poll(async () => (await firstTimelineCue.boundingBox())!.width)
@@ -389,10 +396,10 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
     .toBeCloseTo(originalCueWidth);
   await firstTimelineCue.hover();
   await window.mouse.wheel(0, 180);
-  await expect(center).toBeEnabled();
+  await expect(center).toHaveAttribute('aria-pressed', 'false');
   await window.getByRole('heading', { name: 'Timeline' }).click();
   await window.keyboard.press('c');
-  await expect(center).toBeDisabled();
+  await expect(center).toHaveAttribute('aria-pressed', 'true');
 
   const cueRows = window
     .getByRole('table')

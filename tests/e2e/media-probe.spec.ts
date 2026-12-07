@@ -343,6 +343,11 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(timeline.getByText('00:00:06.000')).toBeVisible();
   await expect(timeline.getByText('00:00:10.000')).toHaveCount(0);
   await expect(timeline.getByRole('button', { name: '−' })).toBeDisabled();
+  const center = timeline.getByRole('button', { name: 'Center', exact: true });
+  await expect(center).toHaveAttribute('aria-pressed', 'true');
+  await timeline.getByText('00:00:06.000').locator('..').hover();
+  await window.mouse.wheel(0, 180);
+  await expect(center).toHaveAttribute('aria-pressed', 'true');
 
   await streamRow(window, 4).click();
   const firstCue = timeline.getByRole('button', { name: 'Where are we?' });

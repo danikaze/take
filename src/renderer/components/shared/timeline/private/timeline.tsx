@@ -15,12 +15,13 @@ import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { useAppConstants } from '@renderer/shared/app-constants';
 import type { MoveCueGroup } from '@renderer/shared/cue-move';
+import { playbackPositionAt } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import type { CueLanguages } from '@renderer/shared/subtitle-cue-languages';
 import type { AudioStreamDescriptor, SubtitleCue } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 
-import { TimelineBody } from './timeline-body';
+import { followingWindowStart, TimelineBody } from './timeline-body';
 import type { TimelineBodyProps, TimelineLayout } from './timeline-body';
 import { TimelineCueNavigation } from './timeline-cue-navigation';
 import type { RegisterCueNavigation } from './timeline-cue-navigation';
@@ -193,6 +194,21 @@ export const Timeline: FC<TimelineProps> = ({
   const [snapInverted, setSnapInverted] = useState(false);
   const effectiveSnap = snapCues !== snapInverted;
   const centerOnPlayhead = useCallback(() => setPanCenter(undefined), []);
+  const following = panCenter === undefined;
+  const toggleFollow = (): void => {
+    if (!following) {
+      centerOnPlayhead();
+      return;
+    }
+    const playhead = Math.min(
+      Math.max(0, playbackPositionAt(clock, performance.now())),
+      duration
+    );
+    setPanCenter(
+      followingWindowStart(playhead, duration, windowDuration) +
+        windowDuration / 2
+    );
+  };
   useEffect(
     () =>
       registerControls?.({
@@ -224,14 +240,6 @@ export const Timeline: FC<TimelineProps> = ({
     [onSelectSecondaryCue]
   );
   const { cmdOrControlKeySymbol } = useAppConstants();
-  /** Pans the window to a new center, kept inside the media's range. */
-  const pan = (center: Milliseconds): void => {
-    const half = windowDuration / 2;
-    setPanCenter(
-      Math.min(Math.max(half, center), Math.max(half, duration - half))
-    );
-  };
-
   const soleAudio = audioStreams.length === 1 ? audioStreams[0] : undefined;
   const audioOptions: SelectOption[] = audioStreams.map((stream) => ({
     value: String(stream.index),
@@ -319,15 +327,16 @@ export const Timeline: FC<TimelineProps> = ({
           )}
           <Tooltip
             content={
-              panCenter === undefined
-                ? 'The window is following the playhead — scroll the strip to pan away'
-                : 'Bring the window back to the playhead (resumes following it)'
+              following
+                ? 'Stop following the playhead'
+                : 'Center the window on the playhead and follow it'
             }
           >
             <Button
               size="sm"
-              disabled={panCenter === undefined}
-              onClick={centerOnPlayhead}
+              ariaPressed={following}
+              variant={following ? 'primary' : 'secondary'}
+              onClick={toggleFollow}
             >
               Center
             </Button>
@@ -420,7 +429,7 @@ export const Timeline: FC<TimelineProps> = ({
         waveform={waveform}
         normalizeWaveform={normalizeWaveform}
         layout={layout}
-        onPan={pan}
+        onPan={setPanCenter}
         onZoomBy={onZoomBy}
         onSelectCue={onSelectCue}
         onClearCueSelection={onClearCueSelection}

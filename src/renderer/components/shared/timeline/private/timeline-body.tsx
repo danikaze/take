@@ -136,6 +136,27 @@ export type TimelineBodyProps = {
 /** Fraction of the window kept behind the playhead while following it. */
 const PLAYHEAD_WINDOW_FRACTION = 0.35;
 
+function clampWindowStart(
+  start: Milliseconds,
+  duration: Milliseconds,
+  windowDuration: Milliseconds
+): Milliseconds {
+  return Math.min(Math.max(0, start), Math.max(0, duration - windowDuration));
+}
+
+/** Start of the window when it follows the playhead. */
+export function followingWindowStart(
+  playhead: Milliseconds,
+  duration: Milliseconds,
+  windowDuration: Milliseconds
+): Milliseconds {
+  return clampWindowStart(
+    playhead - windowDuration * PLAYHEAD_WINDOW_FRACTION,
+    duration,
+    windowDuration
+  );
+}
+
 /** Shortest a cue can get while an edge is dragged. */
 const MIN_CUE_DURATION: Milliseconds = 200;
 
@@ -366,15 +387,15 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
    */
   const [pinnedWindowStart, setPinnedWindowStart] = useState<Milliseconds>();
 
-  /** Clamps a window start into the media's range. */
-  const clampWindowStart = (start: Milliseconds): Milliseconds =>
-    Math.min(Math.max(0, start), Math.max(0, duration - windowDuration));
-
   const windowStart =
     pinnedWindowStart ??
     (panCenter !== undefined
-      ? clampWindowStart(panCenter - windowDuration / 2)
-      : clampWindowStart(playhead - windowDuration * PLAYHEAD_WINDOW_FRACTION));
+      ? clampWindowStart(
+          panCenter - windowDuration / 2,
+          duration,
+          windowDuration
+        )
+      : followingWindowStart(playhead, duration, windowDuration));
 
   /** Horizontal position relative to the window, with 0 and 1 at its edges. */
   const fraction = (time: Milliseconds): number =>
@@ -420,7 +441,12 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
       Math.abs(event.deltaX) > Math.abs(event.deltaY)
         ? event.deltaX
         : event.deltaY;
-    onPan(windowStart + windowDuration / 2 + (delta / width) * windowDuration);
+    const nextStart = clampWindowStart(
+      windowStart + (delta / width) * windowDuration,
+      duration,
+      windowDuration
+    );
+    if (nextStart !== windowStart) onPan(nextStart + windowDuration / 2);
   };
 
   /**
