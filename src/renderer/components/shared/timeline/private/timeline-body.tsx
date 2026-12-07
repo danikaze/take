@@ -13,6 +13,7 @@ import type { FC, PointerEvent } from 'react';
 import { SubtitleText } from '@renderer/components/ui/subtitle-text';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { cueKey, cueTimingSource } from '@renderer/shared/cue-identity';
+import { createCueSnap } from '@renderer/shared/cue-move';
 import type {
   CueSelectionModifiers,
   CueMoveTarget,
@@ -104,6 +105,11 @@ export type TimelineBodyProps = {
   normalizeWaveform: boolean;
   /** How the strip divides its height (see {@link TimelineLayout}). */
   layout: TimelineLayout;
+  /** Saved mode, inverted while Shift is held during a move. */
+  snapCues: boolean;
+  onSnapInvertedChange: (inverted: boolean) => void;
+  /** Maximum distance for snapping moved cues to adjacent cue edges. */
+  cueSnapThreshold?: Milliseconds;
   /** Called with the new window center while wheel/trackpad-panning. */
   onPan?: (center: Milliseconds) => void;
   /**
@@ -249,10 +255,12 @@ type CueDrag = {
     minShift: number;
     maxShift: number;
   };
+  snap?: ReturnType<typeof createCueSnap>;
   /** Index of the dragged cue. */
   index: number;
   /** Pointer X when grabbed. */
   originX: number;
+  deltaX: number;
   /** The cue as it was when grabbed — deltas apply to it, cumulatively. */
   cue: SubtitleCue;
   /** Pixels per millisecond when grabbed (constant: the window is pinned). */
@@ -294,6 +302,9 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
   waveform,
   normalizeWaveform,
   layout,
+  snapCues,
+  onSnapInvertedChange,
+  cueSnapThreshold,
   onPan,
   onZoomBy,
   onSelectCue,
@@ -500,15 +511,24 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
         changeCue,
         mode,
         group,
+        snap:
+          mode === 'move' && lane && cueSnapThreshold !== undefined
+            ? createCueSnap(
+                lane,
+                group?.targets ?? [{ index, start: cue.start, end: cue.end }],
+                cueSnapThreshold
+              )
+            : undefined,
         index,
         originX: event.clientX,
+        deltaX: 0,
         cue,
         pxPerMs: width / windowDuration,
         moved: false,
       };
       setPinnedWindowStart(windowStart);
     },
-    [duration, windowDuration, windowStart]
+    [cueSnapThreshold, duration, windowDuration, windowStart]
   );
 
   /**
@@ -517,25 +537,28 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
    * inside the media. The first real movement also selects the cue, so the
    * table and details strip track the drag live.
    */
-  const moveBlockDrag = useCallback(
-    (event: PointerEvent<HTMLButtonElement>): void => {
-      const drag = dragRef.current;
-      if (!drag || event.buttons !== 1) return;
-      const deltaX = event.clientX - drag.originX;
-      if (!drag.moved && Math.abs(deltaX) < DRAG_THRESHOLD) return;
-      if (!drag.moved) {
-        drag.moved = true;
-        drag.selectCue?.(drag.index, undefined, false);
-      }
-      const delta = Math.round(deltaX / drag.pxPerMs / DRAG_SNAP) * DRAG_SNAP;
+  const applyBlockDrag = useCallback(
+    (drag: CueDrag, shiftHeld: boolean): void => {
+      const rawDelta = drag.deltaX / drag.pxPerMs;
+      const delta = Math.round(rawDelta / DRAG_SNAP) * DRAG_SNAP;
+      const snapInverted = shiftHeld && drag.snap !== undefined;
+      onSnapInvertedChange(snapInverted);
+      const snap = snapCues !== snapInverted ? drag.snap : undefined;
       if (drag.group) {
         const { targets, move, minShift, maxShift } = drag.group;
-        move(targets, Math.min(Math.max(delta, minShift), maxShift));
+        const shift =
+          snap?.(rawDelta, minShift, maxShift) ??
+          Math.min(Math.max(delta, minShift), maxShift);
+        move(targets, shift);
         return;
       }
       let { start, end } = drag.cue;
       if (drag.mode === 'move') {
-        const shift = Math.min(Math.max(delta, -start), duration - end);
+        const minShift = -start;
+        const maxShift = duration - end;
+        const shift =
+          snap?.(rawDelta, minShift, maxShift) ??
+          Math.min(Math.max(delta, minShift), maxShift);
         start += shift;
         end += shift;
       } else if (drag.mode === 'start') {
@@ -548,8 +571,38 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
       }
       drag.changeCue(drag.index, { ...drag.cue, start, end });
     },
-    [duration]
+    [duration, onSnapInvertedChange, snapCues]
   );
+
+  const moveBlockDrag = useCallback(
+    (event: PointerEvent<HTMLButtonElement>): void => {
+      const drag = dragRef.current;
+      if (!drag || event.buttons !== 1) return;
+      drag.deltaX = event.clientX - drag.originX;
+      if (!drag.moved && Math.abs(drag.deltaX) < DRAG_THRESHOLD) return;
+      if (!drag.moved) {
+        drag.moved = true;
+        drag.selectCue?.(drag.index, undefined, false);
+      }
+      applyBlockDrag(drag, event.shiftKey);
+    },
+    [applyBlockDrag]
+  );
+
+  useEffect(() => {
+    const updateSnap = (event: KeyboardEvent): void => {
+      const drag = dragRef.current;
+      if (event.key !== 'Shift' || event.repeat || !drag?.moved || !drag.snap)
+        return;
+      applyBlockDrag(drag, event.shiftKey);
+    };
+    window.addEventListener('keydown', updateSnap);
+    window.addEventListener('keyup', updateSnap);
+    return () => {
+      window.removeEventListener('keydown', updateSnap);
+      window.removeEventListener('keyup', updateSnap);
+    };
+  }, [applyBlockDrag]);
 
   /**
    * Releases a block: un-pins the window; a real drag swallows the trailing
@@ -559,8 +612,9 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
     if (!dragRef.current) return;
     suppressClickRef.current = dragRef.current.moved;
     dragRef.current = undefined;
+    onSnapInvertedChange(false);
     setPinnedWindowStart(undefined);
-  }, []);
+  }, [onSnapInvertedChange]);
 
   return (
     // The strip fills the panel body (min-h keeps it usable where the parent
@@ -813,6 +867,7 @@ const TimelineCueBlock = memo(function TimelineCueBlock({
       onPointerMove={moveDrag}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
+      onLostPointerCapture={endDrag}
       onKeyUp={(event) => {
         if (event.key === ' ') event.preventDefault();
       }}

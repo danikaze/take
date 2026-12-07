@@ -32,6 +32,8 @@ export const WorkspaceTimeline: FC = memo(function WorkspaceTimeline() {
   const { selectedAudioIndex, selectAudio, ensureWaveform, seek } =
     usePlayback();
   const [timelineLayout] = useSetting('timelineLayout');
+  const [snapCues, setSnapCues] = useSetting('snapTimelineCues');
+  const [cueSnapThreshold] = useSetting('cueSnapThreshold');
   const [waveformChannels] = useSetting('waveformChannels');
   const [normalizeWaveform, setNormalizeWaveform] =
     useSetting('normalizeWaveform');
@@ -79,6 +81,9 @@ export const WorkspaceTimeline: FC = memo(function WorkspaceTimeline() {
       selectedIndex={timeline.selectedIndex}
       secondarySelectedIndex={timeline.secondarySelectedIndex}
       layout={timelineLayout}
+      snapCues={snapCues}
+      onSnapCuesChange={setSnapCues}
+      cueSnapThreshold={cueSnapThreshold}
       audioStreams={audioStreams}
       selectedAudioIndex={selectedAudioIndex}
       waveform={waveform}

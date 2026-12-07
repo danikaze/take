@@ -1,4 +1,5 @@
 export type { IconProps } from './private/icon-base';
+export { MagnetIcon } from './private/magnet-icon';
 export { AppLogoIcon } from './private/app-logo-icon';
 export { AboutIcon } from './private/about-icon';
 export { HearingImpairedIcon } from './private/hearing-impaired-icon';

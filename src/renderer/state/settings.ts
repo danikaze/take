@@ -112,6 +112,8 @@ const settingAtoms = {
   convertPreviewAudio: settingAtom('convertPreviewAudio'),
   warnOverlappingCues: settingAtom('warnOverlappingCues'),
   timelineLayout: settingAtom('timelineLayout'),
+  snapTimelineCues: settingAtom('snapTimelineCues'),
+  cueSnapThreshold: settingAtom('cueSnapThreshold'),
   maxParallelJobs: settingAtom('maxParallelJobs'),
   defaultLayout: settingAtom('defaultLayout'),
   layout: settingAtom('layout'),

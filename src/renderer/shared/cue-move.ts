@@ -13,3 +13,60 @@ export type MoveCueGroup = (
   targets: readonly CueMoveTarget[],
   shift: Milliseconds
 ) => void;
+
+/** Captures same-track snap positions for a cue-body drag. */
+export function createCueSnap(
+  lane: readonly Pick<SubtitleCue, 'start' | 'end'>[],
+  targets: readonly CueMoveTarget[],
+  threshold: Milliseconds
+) {
+  const moving = new Set(targets.map(({ index }) => index));
+  const stationary = lane.filter((_, index) => !moving.has(index));
+  const afterEnds = stationary.map(({ end }) => end + 1).sort((a, b) => a - b);
+  const beforeStarts = stationary
+    .map(({ start }) => start - 1)
+    .sort((a, b) => a - b);
+
+  return (
+    delta: Milliseconds,
+    minShift: Milliseconds,
+    maxShift: Milliseconds
+  ) => {
+    let bestShift: Milliseconds | undefined;
+    let bestDistance = Infinity;
+
+    const consider = (
+      edge: Milliseconds,
+      positions: readonly Milliseconds[]
+    ) => {
+      const desired = edge + Math.min(Math.max(delta, minShift), maxShift);
+      let low = 0;
+      let high = positions.length;
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        if (positions[mid]! < desired) low = mid + 1;
+        else high = mid;
+      }
+      for (const position of [positions[low - 1], positions[low]]) {
+        if (position === undefined) continue;
+        const shift = position - edge;
+        const distance = Math.abs(shift - delta);
+        if (
+          shift >= minShift &&
+          shift <= maxShift &&
+          distance <= threshold &&
+          distance < bestDistance
+        ) {
+          bestShift = shift;
+          bestDistance = distance;
+        }
+      }
+    };
+
+    for (const { start, end } of targets) {
+      consider(start, afterEnds);
+      consider(end, beforeStarts);
+    }
+    return bestShift;
+  };
+}

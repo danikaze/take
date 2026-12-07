@@ -16,7 +16,7 @@ import {
   hasPreferredLanguageFlag,
   ISO_639_1_LANGUAGE_NAMES,
 } from '@shared/media/stream-languages';
-import type { Seconds } from '@shared/types';
+import type { Milliseconds, Seconds } from '@shared/types';
 import { isOneOf } from '@shared/utils/one-of';
 
 import { isFfmpegConfiguration } from './ffmpeg';
@@ -193,6 +193,8 @@ export type AppSettings = {
   warnOverlappingCues: OverlapWarning;
   /** How the Timeline strip divides its height (see {@link TimelineLayout}). */
   timelineLayout: TimelineLayout;
+  snapTimelineCues: boolean;
+  cueSnapThreshold: Milliseconds;
   /** How the Timeline's waveform is displayed (see {@link WaveformChannelMode}). */
   waveformChannels: WaveformChannelMode;
   /** Scale the Timeline waveform to the selected track's 99th-percentile peak. */
@@ -261,6 +263,8 @@ export const SETTING_DEFAULTS: AppSettings = {
   convertPreviewAudio: true,
   warnOverlappingCues: 'same-language',
   timelineLayout: 'overlay',
+  snapTimelineCues: false,
+  cueSnapThreshold: 100,
   waveformChannels: 'stereo',
   normalizeWaveform: true,
   preferredLanguageOrder: [],
@@ -443,6 +447,8 @@ const SETTING_VALIDATORS: {
   convertPreviewAudio: isBoolean,
   warnOverlappingCues: isOneOf(OVERLAP_WARNINGS),
   timelineLayout: isOneOf(TIMELINE_LAYOUTS),
+  snapTimelineCues: isBoolean,
+  cueSnapThreshold: isPositiveInteger,
   waveformChannels: isOneOf(WAVEFORM_CHANNEL_MODES),
   normalizeWaveform: isBoolean,
   preferredLanguageOrder: (value): value is string[] =>

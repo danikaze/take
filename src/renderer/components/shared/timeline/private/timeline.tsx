@@ -6,6 +6,7 @@ import { Card } from '@renderer/components/ui/card';
 import {
   DistributeCuesIcon,
   LanguageFlag,
+  MagnetIcon,
   NormalizeWaveformIcon,
 } from '@renderer/components/ui/icons';
 import { Select, type SelectOption } from '@renderer/components/ui/select';
@@ -90,6 +91,9 @@ export type TimelineProps = {
   /** Clears the selected cue on a background click. */
   onClearCueSelection?: () => void;
   onDistributeCues?: () => void;
+  snapCues?: boolean;
+  onSnapCuesChange?: (enabled: boolean) => void;
+  cueSnapThreshold?: Milliseconds;
   distributeDisabledReason?: string;
   /**
    * Called with a cue's new times while its block is dragged: the body moves
@@ -163,6 +167,9 @@ export const Timeline: FC<TimelineProps> = ({
   onSelectCue,
   onClearCueSelection,
   onDistributeCues,
+  snapCues = false,
+  onSnapCuesChange,
+  cueSnapThreshold,
   distributeDisabledReason,
   onChangeCue,
   onMoveCueGroup,
@@ -181,6 +188,8 @@ export const Timeline: FC<TimelineProps> = ({
    * `state/subtitle-editing.ts`.
    */
   const [panCenter, setPanCenter] = useState<Milliseconds>();
+  const [snapInverted, setSnapInverted] = useState(false);
+  const effectiveSnap = snapCues !== snapInverted;
   const centerOnPlayhead = useCallback(() => setPanCenter(undefined), []);
   useEffect(
     () =>
@@ -248,27 +257,41 @@ export const Timeline: FC<TimelineProps> = ({
             onSelectCue={onSelectCue && jumpToPrimaryCue}
             onSelectSecondaryCue={onSelectSecondaryCue && jumpToSecondaryCue}
           />
-          {onDistributeCues && (
-            <>
-              <span aria-hidden="true" className="h-4 w-px shrink-0 bg-line" />
-              <Tooltip
-                content={distributeDisabledReason ?? 'Distribute selected cues'}
-                className={
-                  distributeDisabledReason && '[&>button]:pointer-events-none'
-                }
-                focusable={distributeDisabledReason !== undefined}
+          {(onSnapCuesChange || onDistributeCues) && (
+            <span aria-hidden="true" className="h-4 w-px shrink-0 bg-line" />
+          )}
+          {onSnapCuesChange && (
+            <Tooltip content="Snap cues">
+              <Button
+                size="sm"
+                square
+                ariaLabel="Snap cues"
+                ariaPressed={effectiveSnap}
+                variant={effectiveSnap ? 'primary' : 'secondary'}
+                onClick={() => onSnapCuesChange(!snapCues)}
               >
-                <Button
-                  size="sm"
-                  square
-                  ariaLabel="Distribute selected cues"
-                  disabled={distributeDisabledReason !== undefined}
-                  onClick={() => onDistributeCues()}
-                >
-                  <DistributeCuesIcon size={14} />
-                </Button>
-              </Tooltip>
-            </>
+                <MagnetIcon size={14} />
+              </Button>
+            </Tooltip>
+          )}
+          {onDistributeCues && (
+            <Tooltip
+              content={distributeDisabledReason ?? 'Distribute selected cues'}
+              className={
+                distributeDisabledReason && '[&>button]:pointer-events-none'
+              }
+              focusable={distributeDisabledReason !== undefined}
+            >
+              <Button
+                size="sm"
+                square
+                ariaLabel="Distribute selected cues"
+                disabled={distributeDisabledReason !== undefined}
+                onClick={() => onDistributeCues()}
+              >
+                <DistributeCuesIcon size={14} />
+              </Button>
+            </Tooltip>
           )}
         </>
       }
@@ -357,6 +380,9 @@ export const Timeline: FC<TimelineProps> = ({
       }
     >
       <TimelineBody
+        snapCues={snapCues}
+        onSnapInvertedChange={setSnapInverted}
+        cueSnapThreshold={cueSnapThreshold}
         cues={cues}
         secondaryCues={secondaryCues}
         cueLanguages={cueLanguages}

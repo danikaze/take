@@ -7,6 +7,7 @@ import type { Page } from '@playwright/test';
 import { mediaFileKey } from '@main/media-cache';
 import { isFfmpegReady } from '@shared/api';
 import type { AppApi, AppBridge, FfmpegStatus } from '@shared/api';
+import { formatTimecode, parseTimecode } from '@shared/utils/format';
 
 import { acceptQuitOnTeardown } from './dialogs';
 import { assetPath, dropAsset } from './drop';
@@ -396,7 +397,11 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(cueText).toHaveValue('Where are we?');
   await expect(secondCue).toBeVisible();
 
-  const dragSecondCue = async (part: 'body' | 'start' | 'end') => {
+  const dragSecondCue = async (
+    part: 'body' | 'start' | 'end',
+    dx = 24,
+    whileDragging?: () => Promise<void>
+  ) => {
     const playhead = (await seekBar.getAttribute('aria-valuenow'))!;
     const target =
       part === 'body'
@@ -405,7 +410,8 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
     const { x, y, width, height } = (await target.boundingBox())!;
     await window.mouse.move(x + width / 2, y + height / 2);
     await window.mouse.down();
-    await window.mouse.move(x + width / 2 + 24, y + height / 2);
+    await window.mouse.move(x + width / 2 + dx, y + height / 2);
+    await whileDragging?.();
     await expect(seekBar).toHaveAttribute('aria-valuenow', playhead);
     await window.mouse.up();
     await expect(seekBar).toHaveAttribute('aria-valuenow', playhead);
@@ -450,6 +456,52 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
     window.getByRole('button', { name: 'Play', exact: true })
   ).toBeVisible();
   await expect(firstCue).toHaveAttribute('aria-pressed', 'false');
+
+  const snapCues = timeline.getByRole('button', { name: 'Snap cues' });
+  await expect(snapCues).toHaveAttribute('aria-pressed', 'false');
+  await window.keyboard.press('g');
+  await expect(snapCues).toHaveAttribute('aria-pressed', 'true');
+  await snapCues.click();
+  await window.keyboard.press('Shift');
+  await expect(snapCues).toHaveAttribute('aria-pressed', 'false');
+  await neighbor.click();
+  const neighborStart = parseTimecode(
+    await subtitles.getByLabel('Start', { exact: true }).inputValue()
+  )!;
+  await expect(seekBar).toHaveAttribute('aria-valuenow', String(neighborStart));
+  const cueEnd = subtitles.getByLabel('End', { exact: true });
+  const snappedEnd = formatTimecode(neighborStart - 1);
+  const nearNeighbor = neighborMoved.x - extended.x - extended.width - 2;
+  await dragSecondCue('body', nearNeighbor, async () => {
+    await expect(cueEnd).not.toHaveValue(snappedEnd);
+    await window.keyboard.down('Shift');
+    await expect(cueEnd).toHaveValue(snappedEnd);
+    await expect(snapCues).toHaveAttribute('aria-pressed', 'true');
+    await window.keyboard.up('Shift');
+    await expect(cueEnd).not.toHaveValue(snappedEnd);
+    await expect(snapCues).toHaveAttribute('aria-pressed', 'false');
+    await window.keyboard.down('Shift');
+    await expect(snapCues).toHaveAttribute('aria-pressed', 'true');
+  });
+  await expect(snapCues).toHaveAttribute('aria-pressed', 'false');
+  await window.keyboard.up('Shift');
+  await window.keyboard.press('g');
+  await expect(snapCues).toHaveAttribute('aria-pressed', 'true');
+  const snapped = (await secondCue.boundingBox())!;
+  await dragSecondCue(
+    'body',
+    neighborMoved.x - snapped.x - snapped.width - 6,
+    async () => {
+      await expect(cueEnd).toHaveValue(snappedEnd);
+      await window.keyboard.down('Shift');
+      await expect(cueEnd).not.toHaveValue(snappedEnd);
+      await expect(snapCues).toHaveAttribute('aria-pressed', 'false');
+      await window.keyboard.up('Shift');
+      await expect(cueEnd).toHaveValue(snappedEnd);
+      await expect(snapCues).toHaveAttribute('aria-pressed', 'true');
+    }
+  );
+  await expect(cueEnd).toHaveValue(snappedEnd);
 
   await streamRow(window, 2).click({ modifiers: ['Control'] });
   await streamRow(window, 5).click({ modifiers: ['Control'] });

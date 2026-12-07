@@ -14,6 +14,7 @@ import type {
 } from '@renderer/state/settings';
 import type { OverlapWarning } from '@shared/api';
 
+import { SettingNumberInput } from './setting-number-input';
 import { rowMatches } from './settings-section';
 import type { SettingsSectionProps } from './settings-section';
 
@@ -24,6 +25,7 @@ const WARN_OVERLAPS_ROW =
 /** Displayed text of the timeline-layout row. */
 const TIMELINE_LAYOUT_ROW =
   'Timeline layout 50/50 split Taller cues Cues over waveform';
+const CUE_SNAP_THRESHOLD_ROW = 'Cue snap threshold milliseconds';
 
 /** Displayed text of the waveform row. */
 const WAVEFORM_ROW = 'Waveform Stereo when available Mono';
@@ -109,6 +111,11 @@ export const SettingsSubtitles: FC<SettingsSectionProps> = ({ query }) => {
           />
         </SettingsRow>
       )}
+      {rowMatches(query, SUBTITLES_SECTION, CUE_SNAP_THRESHOLD_ROW) && (
+        <SettingsRow label="Cue snap threshold" hint="milliseconds">
+          <SettingNumberInput setting="cueSnapThreshold" min={1} step={1} />
+        </SettingsRow>
+      )}
       {rowMatches(query, SUBTITLES_SECTION, WAVEFORM_ROW) && (
         <SettingsRow
           label={
@@ -160,6 +167,7 @@ export const SUBTITLES_SECTION = {
   rows: [
     WARN_OVERLAPS_ROW,
     TIMELINE_LAYOUT_ROW,
+    CUE_SNAP_THRESHOLD_ROW,
     WAVEFORM_ROW,
     NORMALIZE_WAVEFORM_ROW,
   ],
