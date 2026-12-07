@@ -337,7 +337,7 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   // renders the same cue text as the table row).
   await expect(window.getByText('ここはどこだ？').first()).toBeVisible();
 
-  await window.keyboard.press('ControlOrMeta+f');
+  await window.keyboard.press('ControlOrMeta+Shift+f');
   const cueSearch = window.getByPlaceholder('Search…', { exact: true });
   await expect(cueSearch).toBeFocused();
   await window.getByRole('heading', { name: 'Timeline' }).click();
@@ -420,21 +420,26 @@ test('boots, renders the shell, navigates and completes an IPC round-trip', asyn
   await expect(selectedRows).toHaveCount(1);
 
   const seekBar = window.getByRole('slider', { name: 'Seek' });
-  const selectionPlayhead = (await seekBar.getAttribute('aria-valuenow'))!;
-  await thirdCueRow.click({ modifiers: ['Control'] });
-  await expect(selectedRows).toHaveCount(2);
-  await expect(seekBar).toHaveAttribute('aria-valuenow', selectionPlayhead);
-  await thirdCueRow.click({ modifiers: ['Control'] });
+  const previousPlayhead = (await seekBar.getAttribute('aria-valuenow'))!;
+  await thirdCueRow.click();
   await expect(selectedRows).toHaveCount(1);
+  await expect(seekBar).not.toHaveAttribute('aria-valuenow', previousPlayhead);
+  const selectionPlayhead = (await seekBar.getAttribute('aria-valuenow'))!;
   await firstCueRow.click({ modifiers: ['Shift'] });
   await expect(selectedRows).toHaveCount(3);
   await expect(seekBar).toHaveAttribute('aria-valuenow', selectionPlayhead);
+  await secondCueRow.click({ modifiers: ['Shift'] });
+  await expect(selectedRows).toHaveCount(2);
+  await expect(firstCueRow).toHaveAttribute('aria-selected', 'false');
+  await secondCueRow.click({ modifiers: ['Shift'] });
+  await expect(selectedRows).toHaveCount(2);
   await firstCueRow.click({ modifiers: ['Shift'] });
-  await expect(selectedRows).toHaveCount(0);
-  await window.keyboard.press('BracketLeft');
-  await expect(firstCueRow).toHaveAttribute('aria-selected', 'true');
-  await expect(secondCueRow).toHaveAttribute('aria-selected', 'true');
-  await expect(thirdCueRow).toHaveAttribute('aria-selected', 'false');
+  await secondCueRow.click({ modifiers: ['Control'] });
+  await expect(selectedRows).toHaveCount(2);
+  await expect(secondCueRow).toHaveAttribute('aria-selected', 'false');
+  await expect(seekBar).toHaveAttribute('aria-valuenow', selectionPlayhead);
+  await firstCueRow.click({ modifiers: ['Shift'] });
+  await expect(selectedRows).toHaveCount(3);
 
   // Keep the cue list short enough to exercise scrolling at this viewport.
   const cueViewport = window.getByRole('table').locator('..');

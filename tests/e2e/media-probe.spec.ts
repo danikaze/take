@@ -393,6 +393,9 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   await expect(cueText).toHaveCount(0);
   await expect(subtitles.getByText('ここはどこだ？')).toBeVisible();
   await expect(secondCue).not.toHaveClass(/\bbg-secondary-track(?:\s|$)/);
+  await secondCue.click({ modifiers: ['Shift'] });
+  await expect(secondCue).toHaveAttribute('aria-pressed', 'true');
+  await expect(cueText).toHaveValue('ここはどこだ？');
   await firstCue.click();
   await expect(cueText).toHaveValue('Where are we?');
   await expect(secondCue).toBeVisible();
@@ -444,7 +447,7 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   expect(extended.width).toBeGreaterThan(trimmed.width);
   expect(await neighbor.boundingBox()).toEqual(neighborMoved);
   expect(await firstCue.boundingBox()).toEqual(firstBlock);
-  await expect(cueText).toHaveValue('ここはどこだ？');
+  await expect(cueText).toHaveValue('静かに。誰か来る。');
 
   await firstCue.focus();
   await window.keyboard.press('Space');

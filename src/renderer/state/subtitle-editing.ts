@@ -481,38 +481,27 @@ export function selectCue(
   const cue = cues[cueIndex];
   if (!cue) return;
   const anchor = store.get(selectedCueIndexAtom);
-  const selected = new Set(store.get(selectedCueIndicesAtom));
-  const remove = selected.has(cueIndex);
-  if (modifiers?.shiftKey && anchor !== undefined && cues[anchor]) {
-    // Keep the anchor even if this range removes it from the selection.
+  const hasAnchor = anchor !== undefined && cues[anchor] !== undefined;
+  if (modifiers?.shiftKey && hasAnchor) {
     const order = cueIndicesByStart(cues);
     const start = order.indexOf(anchor);
     const end = order.indexOf(cueIndex);
-    for (const index of order.slice(
-      Math.min(start, end),
-      Math.max(start, end) + 1
-    )) {
-      if (remove) selected.delete(index);
-      else selected.add(index);
-    }
-  } else {
-    store.set(selectedCueIndexAtom, cueIndex);
-    if (modifiers?.ctrlKey || modifiers?.metaKey) {
-      if (remove) selected.delete(cueIndex);
-      else selected.add(cueIndex);
-    } else {
-      selected.clear();
-      selected.add(cueIndex);
-    }
+    store.set(
+      selectedCueIndicesAtom,
+      new Set(order.slice(Math.min(start, end), Math.max(start, end) + 1))
+    );
+    return;
   }
-  store.set(selectedCueIndicesAtom, selected);
-  if (
-    seekToStart &&
-    !modifiers?.ctrlKey &&
-    !modifiers?.metaKey &&
-    !modifiers?.shiftKey
-  )
-    seek(cue.start);
+  if (!modifiers?.shiftKey && (modifiers?.ctrlKey || modifiers?.metaKey)) {
+    const selected = new Set(store.get(selectedCueIndicesAtom));
+    if (!selected.delete(cueIndex)) selected.add(cueIndex);
+    if (!hasAnchor) store.set(selectedCueIndexAtom, cueIndex);
+    store.set(selectedCueIndicesAtom, selected);
+    return;
+  }
+  store.set(selectedCueIndexAtom, cueIndex);
+  store.set(selectedCueIndicesAtom, new Set([cueIndex]));
+  if (seekToStart && !modifiers?.shiftKey) seek(cue.start);
 }
 
 /** Updates selection strictly before or after its anchor. */
