@@ -74,6 +74,7 @@ const SettingsFiles: FC<SettingsSectionProps> = ({ query }) => {
       )}
       {rowMatches(query, FILES_SECTION, RECENT_FILES_LABEL) && (
         <SettingsRow
+          hint="files"
           label={
             <>
               {RECENT_FILES_LABEL}{' '}

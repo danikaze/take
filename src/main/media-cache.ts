@@ -15,6 +15,7 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { log } from '@main/logs';
 import type { WaveformChannels } from '@shared/media';
 
 const MEDIA_KEY = /^[a-f0-9]{64}$/u;
@@ -27,6 +28,11 @@ const WAVEFORM_NAME =
 
 function waveformFilename(streamIndex: number): string {
   return `waveform-v2-stream-${streamIndex}.bin`;
+}
+
+function ignoreMissing(error: NodeJS.ErrnoException): undefined {
+  if (error.code !== 'ENOENT') throw error;
+  return undefined;
 }
 
 export async function mediaFileKey(path: string): Promise<string | undefined> {
@@ -59,15 +65,18 @@ export function createMediaCache(
     return result;
   }
 
-  async function prune(config: CacheOptions, keep?: string) {
-    const folders = await readdir(config.folder, { withFileTypes: true }).catch(
-      () => []
-    );
+  async function readEntries(config: CacheOptions) {
+    const root = await lstat(config.folder).catch(ignoreMissing);
+    if (!root?.isDirectory()) return [];
+    const folders =
+      (await readdir(config.folder, { withFileTypes: true }).catch(
+        ignoreMissing
+      )) ?? [];
     const entries = [];
     for (const folder of folders) {
       if (!folder.isDirectory() || !MEDIA_KEY.test(folder.name)) continue;
       const directory = join(config.folder, folder.name);
-      const names = await readdir(directory).catch(() => []);
+      const names = (await readdir(directory).catch(ignoreMissing)) ?? [];
       const files = [];
       let bytes = 0;
       let lastUsed = 0;
@@ -80,7 +89,7 @@ export function createMediaCache(
         )
           continue;
         const path = join(directory, name);
-        const info = await lstat(path).catch(() => undefined);
+        const info = await lstat(path).catch(ignoreMissing);
         if (!info?.isFile()) continue;
         files.push(path);
         bytes += info.size;
@@ -89,6 +98,32 @@ export function createMediaCache(
       if (files.length)
         entries.push({ key: folder.name, directory, files, bytes, lastUsed });
     }
+    return entries;
+  }
+
+  async function usage(config: CacheOptions) {
+    const entries = await readEntries(config);
+    return entries.reduce((bytes, entry) => bytes + entry.bytes, 0);
+  }
+
+  async function removeEntry(entry: { directory: string; files: string[] }) {
+    const removals = await Promise.allSettled(
+      entry.files.map((path) => unlink(path))
+    );
+    await rmdir(entry.directory).catch(() => undefined);
+    const removed = removals.some((result) => result.status === 'fulfilled');
+    const cleared = removals.every(
+      (result) =>
+        result.status === 'fulfilled' || result.reason?.code === 'ENOENT'
+    );
+    if (removed && cleared) {
+      log.info(`Removed media cache entry ${entry.directory}`);
+    }
+  }
+
+  async function prune(config: CacheOptions, keep?: string) {
+    if (!config.maxAgeMs && !config.maxFiles && !config.maxBytes) return;
+    const entries = await readEntries(config);
     entries.sort(
       (a, b) =>
         Number(b.key === keep) - Number(a.key === keep) ||
@@ -99,19 +134,15 @@ export function createMediaCache(
     const cutoff = Date.now() - config.maxAgeMs;
     for (const entry of entries) {
       if (
-        config.maxAgeMs > 0 &&
-        entry.lastUsed >= cutoff &&
-        files < config.maxFiles &&
-        bytes + entry.bytes <= config.maxBytes
+        (!config.maxAgeMs || entry.lastUsed >= cutoff) &&
+        (!config.maxFiles || files < config.maxFiles) &&
+        (!config.maxBytes || bytes + entry.bytes <= config.maxBytes)
       ) {
         bytes += entry.bytes;
         files++;
         continue;
       }
-      await Promise.all(
-        entry.files.map((path) => unlink(path).catch(() => undefined))
-      );
-      await rmdir(entry.directory).catch(() => undefined);
+      await removeEntry(entry);
     }
   }
 
@@ -139,7 +170,7 @@ export function createMediaCache(
     size: number,
     write: (path: string) => Promise<void>
   ) {
-    if (!config.maxFiles || !config.maxAgeMs || size > config.maxBytes) return;
+    if (config.maxBytes && size > config.maxBytes) return;
     const directory = join(config.folder, key);
     await mkdir(directory, { recursive: true });
     if (!(await lstat(directory)).isDirectory()) return;
@@ -244,6 +275,16 @@ export function createMediaCache(
       });
     },
     prune: () => enqueue(prune),
+    usage: () => enqueue(usage),
+    clear: () => {
+      const config = options();
+      return enqueue(async () => {
+        for (const entry of await readEntries(config)) {
+          await removeEntry(entry);
+        }
+        return usage(config);
+      });
+    },
   };
 }
 

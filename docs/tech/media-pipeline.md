@@ -18,7 +18,7 @@ After probing, use one queue for the embedded subtitle scan (10-minute timeout),
 
 ## Subtitle downloads
 
-The main-process subtitle connections API uses OpenSubtitles REST. It stores the account in main-owned settings with Electron credential encryption when available and Base64 fallback. A batch retries temporary failures up to three times per file, reusing a successfully issued download URL, and stops requesting new URLs when the allowance is exhausted. Downloaded SRT files use unique paths under a per-launch cache directory so the existing external stream jobs can stage and compare them.
+The main-process subtitle connections API uses OpenSubtitles REST. It stores the account in main-owned settings with Electron credential encryption when available and Base64 fallback. A batch retries temporary failures up to three times per file, reusing a successfully issued download URL, and stops requesting new URLs when the allowance is exhausted. Search and staging look up SRTs by file ID under the active cache folder’s `opensubtitles` directory. Filenames pair the ID with a sanitized title. Downloads publish through a temporary file and rename. Staging updates the cached file’s modification time for eviction and uses separate per-launch copies so pruning cannot invalidate external stream jobs.
 
 The download response carries any source FPS reported by OpenSubtitles. The renderer associates it with the staged job ID for the current media load. The cue edit overlay holds both the retimed cues and the last conversion’s target rate. Exports use the edited cue snapshot. The downloaded file keeps its original timings.
 

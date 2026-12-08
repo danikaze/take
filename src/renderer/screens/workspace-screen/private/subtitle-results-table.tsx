@@ -1,3 +1,4 @@
+import { clsx } from 'clsx';
 import { useState, type FC } from 'react';
 
 import { PreferredLanguageFlag } from '@renderer/components/shared/language-picker';
@@ -8,6 +9,7 @@ import {
   InfoIcon,
   LanguageFlag,
 } from '@renderer/components/ui/icons';
+import { Tooltip } from '@renderer/components/ui/tooltip';
 import { TooltipIcon } from '@renderer/components/ui/tooltip-icon';
 import type { SubtitleMatch } from '@shared/api/subtitle-connections';
 import { ISO_639_1_LANGUAGE_NAMES } from '@shared/media/stream-languages';
@@ -25,7 +27,7 @@ const fpsFormat = new Intl.NumberFormat('en', {
   useGrouping: false,
 });
 const rowClassName =
-  'grid grid-cols-[2rem_2.75rem_minmax(0,1fr)_7rem] items-center';
+  'grid grid-cols-[2rem_1.75rem_2.75rem_minmax(0,1fr)_7rem] items-center';
 
 function languageName(code: string): string {
   try {
@@ -65,12 +67,9 @@ export const SubtitleResultsTable: FC<{
     : matches;
   const selected = new Set(checked);
   const completed = new Set(downloaded);
-  const selectableRows = rows.filter(({ id }) => !completed.has(id));
   const allChecked =
-    selectableRows.length > 0 &&
-    selectableRows.every(({ id }) => selected.has(id));
-  const partlyChecked =
-    !allChecked && selectableRows.some(({ id }) => selected.has(id));
+    rows.length > 0 && rows.every(({ id }) => selected.has(id));
+  const partlyChecked = !allChecked && rows.some(({ id }) => selected.has(id));
 
   function toggleRow(
     index: number,
@@ -82,7 +81,6 @@ export const SubtitleResultsTable: FC<{
     const start = anchorIndex < 0 ? index : Math.min(index, anchorIndex);
     const end = anchorIndex < 0 ? index : Math.max(index, anchorIndex);
     for (const { id } of rows.slice(start, end + 1)) {
-      if (completed.has(id)) continue;
       if (checkedAfterClick) selected.add(id);
       else selected.delete(id);
     }
@@ -126,16 +124,36 @@ export const SubtitleResultsTable: FC<{
               ref={(element) => {
                 if (element) element.indeterminate = partlyChecked;
               }}
-              disabled={disabled || selectableRows.length === 0}
+              disabled={disabled || rows.length === 0}
               onChange={() => {
                 setAnchor(undefined);
                 onChange(
-                  allChecked || partlyChecked
-                    ? []
-                    : selectableRows.map(({ id }) => id)
+                  allChecked || partlyChecked ? [] : rows.map(({ id }) => id)
                 );
               }}
             />
+          </th>
+          <th
+            scope="col"
+            role="columnheader"
+            aria-label="Download status"
+            className="flex justify-center text-ink-soft"
+          >
+            <Tooltip content="Download status">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                width={16}
+                height={16}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M8 2v8m-3-3 3 3 3-3M3 13h10" />
+              </svg>
+            </Tooltip>
           </th>
           {(
             [
@@ -145,6 +163,25 @@ export const SubtitleResultsTable: FC<{
           ).map(([column, label]) => {
             const direction =
               sort?.column === column ? sort.direction : undefined;
+            const button = (
+              <button
+                type="button"
+                aria-label={label}
+                className={`flex w-full items-center gap-1 px-1 py-1.5 text-xs font-semibold text-ink-soft hover:text-ink ${column === 'language' ? 'justify-center' : 'text-left'}`}
+                disabled={disabled}
+                onClick={() => changeSort(column)}
+              >
+                {column === 'language' ? <FlagIcon size={16} /> : label}
+                {direction && (
+                  <ChevronDownIcon
+                    size={12}
+                    className={
+                      direction === 'ascending' ? 'rotate-180' : undefined
+                    }
+                  />
+                )}
+              </button>
+            );
             return (
               <th
                 key={column}
@@ -152,24 +189,13 @@ export const SubtitleResultsTable: FC<{
                 role="columnheader"
                 aria-sort={direction}
               >
-                <button
-                  type="button"
-                  aria-label={label}
-                  title={column === 'language' ? label : undefined}
-                  className={`flex w-full items-center gap-1 px-1 py-1.5 text-xs font-semibold text-ink-soft hover:text-ink ${column === 'language' ? 'justify-center' : 'text-left'}`}
-                  disabled={disabled}
-                  onClick={() => changeSort(column)}
-                >
-                  {column === 'language' ? <FlagIcon size={16} /> : label}
-                  {direction && (
-                    <ChevronDownIcon
-                      size={12}
-                      className={
-                        direction === 'ascending' ? 'rotate-180' : undefined
-                      }
-                    />
-                  )}
-                </button>
+                {column === 'language' ? (
+                  <Tooltip content={label} className="w-full">
+                    {button}
+                  </Tooltip>
+                ) : (
+                  button
+                )}
               </th>
             );
           })}
@@ -188,8 +214,20 @@ export const SubtitleResultsTable: FC<{
         className="block max-h-[min(18rem,38vh)] overflow-auto [scrollbar-gutter:stable]"
       >
         {rows.map(
-          ({ id, language, name, release, fps, hearingImpaired }, index) => {
+          (
+            { id, language, name, release, fps, hearingImpaired, cached },
+            index
+          ) => {
             const label = languageName(language);
+            const available = cached || completed.has(id);
+            const isSelected = selected.has(id);
+            const background = available
+              ? isSelected
+                ? 'bg-[color-mix(in_srgb,var(--color-ok-soft)_65%,var(--color-line-soft))]'
+                : 'bg-[color-mix(in_srgb,var(--color-ok-soft)_45%,var(--color-panel))]'
+              : isSelected
+                ? 'bg-[color-mix(in_srgb,var(--color-line-soft)_70%,var(--color-panel))]'
+                : 'bg-panel';
             const fpsMismatch =
               fps !== undefined &&
               videoFps !== undefined &&
@@ -201,49 +239,65 @@ export const SubtitleResultsTable: FC<{
               <tr
                 key={id}
                 role="row"
-                className={`${rowClassName} border-b border-line-soft last:border-b-0`}
+                className={clsx(
+                  rowClassName,
+                  'border-b border-line-soft last:border-b-0',
+                  background,
+                  !disabled &&
+                    'cursor-pointer hover:shadow-[inset_0_0_0_1px_var(--color-line)] **:cursor-pointer'
+                )}
+                onClick={
+                  disabled
+                    ? undefined
+                    : (event) => toggleRow(index, event.shiftKey, !isSelected)
+                }
               >
                 <td
                   role="cell"
                   className="flex justify-center has-[:focus-visible]:bg-line-soft"
                 >
-                  {completed.has(id) ? (
-                    <span
-                      role="img"
-                      aria-label="Downloaded"
-                      className="text-accent"
-                    >
-                      ✓
-                    </span>
-                  ) : (
-                    <input
-                      type="checkbox"
-                      className="outline-none"
-                      aria-label={name}
-                      checked={selected.has(id)}
-                      disabled={disabled}
-                      onChange={(event) => {
-                        const click = event.nativeEvent;
-                        toggleRow(
-                          index,
-                          'shiftKey' in click && click.shiftKey === true,
-                          event.currentTarget.checked
-                        );
-                      }}
-                    />
+                  <input
+                    type="checkbox"
+                    className="outline-none"
+                    aria-label={name}
+                    checked={isSelected}
+                    disabled={disabled}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={(event) => {
+                      const click = event.nativeEvent;
+                      toggleRow(
+                        index,
+                        'shiftKey' in click && click.shiftKey === true,
+                        event.currentTarget.checked
+                      );
+                    }}
+                  />
+                </td>
+                <td role="cell" className="flex justify-center">
+                  {available && (
+                    <Tooltip content="Available locally">
+                      <span
+                        role="img"
+                        aria-label="Available locally"
+                        className="text-accent"
+                      >
+                        ✓
+                      </span>
+                    </Tooltip>
                   )}
                 </td>
                 <td
                   role="cell"
                   className="flex items-center justify-center px-1"
-                  title={label}
                 >
-                  {language.includes('-') ? (
-                    <LanguageFlag code={language} />
-                  ) : (
-                    <PreferredLanguageFlag code={language.toLowerCase()} />
-                  )}
-                  <span className="sr-only">{label}</span>
+                  <Tooltip content={label} className="w-full justify-center">
+                    {language.includes('-') ? (
+                      <LanguageFlag code={language} />
+                    ) : (
+                      <PreferredLanguageFlag code={language.toLowerCase()} />
+                    )}
+                    <span className="sr-only">{label}</span>
+                  </Tooltip>
                 </td>
                 <td
                   role="cell"

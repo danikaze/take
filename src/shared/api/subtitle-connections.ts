@@ -7,6 +7,7 @@ export type SubtitleMatch = {
   release?: string;
   fps?: number;
   hearingImpaired?: boolean;
+  cached?: boolean;
 };
 export type SubtitleSearch = {
   matches: SubtitleMatch[];
@@ -21,6 +22,7 @@ export type SubtitleDownload = {
   quota?: SubtitleQuota;
   files: DownloadedSubtitle[];
   downloadedIds: number[];
+  cachedIds: number[];
   failed: number;
   quotaExhausted: boolean;
 };

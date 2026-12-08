@@ -207,6 +207,10 @@ export type RecentMediaFile = {
 
 /** Methods of the `media` namespace: the open file, as main knows it. */
 export type MediaApiNamespace = {
+  /** Bytes occupied by records governed by the media cache limits. */
+  getCacheUsage(): Promise<number>;
+  /** Clears managed media records and returns the bytes still in use. */
+  clearCache(): Promise<number>;
   /** Lists remembered media paths, newest first, after checking them on disk. */
   listRecent(): Promise<RecentMediaFile[]>;
   /** Restores the file left open if enabled and available at startup. */
@@ -325,6 +329,8 @@ export type MediaApiNamespace = {
  * misspelled or non-existent method name.
  */
 export const MEDIA_METHOD_NAMES = [
+  'getCacheUsage',
+  'clearCache',
   'listRecent',
   'restoreOnStartup',
   'open',

@@ -211,6 +211,7 @@ export type AppSettings = {
   cacheMaxSizeMb: number;
   cacheMaxAgeDays: number;
   cacheMaxFiles: number;
+  subtitleCacheMaxFiles: number;
   /** How Organize edits titles based on each track's language. */
   organizeNameStreams: StreamNamingMode;
   /** Stage unmatched audio streams for removal when organizing. */
@@ -276,8 +277,9 @@ export const SETTING_DEFAULTS: AppSettings = {
   streamSizeMode: 'on-click',
   cacheFolder: '',
   cacheMaxSizeMb: 1024,
-  cacheMaxAgeDays: 7,
+  cacheMaxAgeDays: 30,
   cacheMaxFiles: 10,
+  subtitleCacheMaxFiles: 100,
   organizeNameStreams: 'unchanged',
   organizeRemoveUnmatchedAudio: false,
   organizeRemoveUnmatchedSubtitles: false,
@@ -478,6 +480,8 @@ const SETTING_VALIDATORS: {
     typeof value === 'string' && !value.includes('\0'),
   cacheMaxSizeMb: isNumberAtLeast(0),
   cacheMaxAgeDays: isNumberAtLeast(0),
+  subtitleCacheMaxFiles: (value): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0,
   cacheMaxFiles: (value): value is number =>
     typeof value === 'number' && Number.isSafeInteger(value) && value >= 0,
   organizeNameStreams: isOneOf(STREAM_NAMING_MODES),

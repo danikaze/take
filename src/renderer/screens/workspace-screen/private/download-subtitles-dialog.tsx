@@ -8,9 +8,10 @@ import {
 import { SubtitleConnectionForm } from '@renderer/components/shared/subtitle-connection-form';
 import { Button } from '@renderer/components/ui/button';
 import { Dialog } from '@renderer/components/ui/dialog';
-import { RemoveIcon } from '@renderer/components/ui/icons';
+import { RemoveIcon, WarningIcon } from '@renderer/components/ui/icons';
 import { Input } from '@renderer/components/ui/input';
 import { ProgressBar } from '@renderer/components/ui/progress-bar';
+import { Tooltip } from '@renderer/components/ui/tooltip';
 import { TooltipIcon } from '@renderer/components/ui/tooltip-icon';
 import {
   downloadSubtitles,
@@ -197,18 +198,29 @@ export const DownloadSubtitlesDialog: FC<{
         )
           return;
         setDownloadProgress((progress.processed / matches.length) * 100);
-        setDownloaded([...downloaded, ...progress.downloadedIds]);
+        setDownloaded(progress.downloadedIds);
       });
       const {
         files,
         downloadedIds,
+        cachedIds,
         quotaExhausted,
         quota: updatedQuota,
       } = await downloadSubtitles(matches, requestId);
       if (generation !== subtitleWorkspaceGeneration()) return;
       setDownloadProgress(100);
       if (updatedQuota) setQuota(updatedQuota);
-      setDownloaded([...downloaded, ...downloadedIds]);
+      const cached = new Set(cachedIds);
+      setResults(
+        (previous) =>
+          previous && {
+            ...previous,
+            matches: previous.matches.map((match) => ({
+              ...match,
+              cached: cached.has(match.id),
+            })),
+          }
+      );
       const staged = await stageDownloadedSubtitles(generation, files);
       if (generation !== subtitleWorkspaceGeneration()) return;
       const missed = matches.length - staged;
@@ -223,6 +235,7 @@ export const DownloadSubtitlesDialog: FC<{
       setError(errorMessage(reason));
     } finally {
       unsubscribe?.();
+      setDownloaded([]);
       setBusy(undefined);
     }
   }
@@ -233,6 +246,11 @@ export const DownloadSubtitlesDialog: FC<{
     connection?.available && connection.configured && !editing
   );
   const canDownload = canSearch && !error && checked.length > 0 && !busy;
+  const selectedIds = new Set(checked);
+  const downloadsNeeded =
+    results?.matches.filter(({ id, cached }) => !cached && selectedIds.has(id))
+      .length ?? 0;
+  const cachedSelection = checked.length > 0 && downloadsNeeded === 0;
 
   useEffect(() => {
     if (!canSearch) return;
@@ -255,12 +273,11 @@ export const DownloadSubtitlesDialog: FC<{
     (quota.remaining === 0 && quota.resetAt
       ? `Quota resets ${new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(quota.resetAt))}`
       : `${quota.remaining} ${quota.remaining === 1 ? 'download' : 'downloads'} left`);
-  const footerText = [
-    checked.length > 0 ? `${checked.length} selected` : undefined,
-    quotaText,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  let selectionText = checked.length > 0 ? `${checked.length} selected` : '';
+  if (downloadsNeeded < checked.length) {
+    selectionText += ` (${downloadsNeeded} to download)`;
+  }
+  const footerText = [selectionText, quotaText].filter(Boolean).join(' · ');
 
   return (
     <Dialog
@@ -472,6 +489,15 @@ export const DownloadSubtitlesDialog: FC<{
               </TooltipIcon>
             )}
             <span role="status">{footerText}</span>
+            {quota && downloadsNeeded > quota.remaining && (
+              <Tooltip
+                focusable
+                className="shrink-0 cursor-help self-center text-warn"
+                content={`Only the first ${quota.remaining} files will be downloaded`}
+              >
+                <WarningIcon size={14} />
+              </Tooltip>
+            )}
           </span>
         )}
         <Button size="sm" onClick={onClose} disabled={!!busy}>
@@ -484,7 +510,13 @@ export const DownloadSubtitlesDialog: FC<{
             onClick={() => void download()}
             disabled={!canDownload}
           >
-            {busy === 'download' ? 'Downloading…' : 'Download'}
+            {cachedSelection
+              ? busy === 'download'
+                ? 'Adding…'
+                : 'Add subtitles'
+              : busy === 'download'
+                ? 'Downloading…'
+                : 'Download'}
           </Button>
         )}
       </div>
