@@ -277,7 +277,7 @@ export const SETTING_DEFAULTS: AppSettings = {
   streamSizeMode: 'on-click',
   cacheFolder: '',
   cacheMaxSizeMb: 1024,
-  cacheMaxAgeDays: 7,
+  cacheMaxAgeDays: 30,
   cacheMaxFiles: 10,
   subtitleCacheMaxFiles: 100,
   organizeNameStreams: 'unchanged',

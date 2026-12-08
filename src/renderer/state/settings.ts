@@ -3,8 +3,10 @@ import type { WritableAtom } from 'jotai';
 import { useEffect } from 'react';
 
 import {
+  clearMediaCache as clearMediaCacheRequest,
   getAllSettings,
   getCacheFolder,
+  getMediaCacheUsage,
   setSetting,
   showCacheFolder,
   showCacheFolderDialog,
@@ -13,6 +15,14 @@ import { SETTING_DEFAULTS } from '@shared/api';
 import type { AppSettings, RendererSettingKey } from '@shared/api';
 
 import { log } from './logs';
+
+export function readMediaCacheUsage(): Promise<number> {
+  return getMediaCacheUsage();
+}
+
+export function clearMediaCache(): Promise<number> {
+  return clearMediaCacheRequest();
+}
 
 /** Resolves the configured cache path for the path copy action. */
 export function resolveCacheFolder(): Promise<string> {

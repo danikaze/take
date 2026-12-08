@@ -324,6 +324,20 @@ function acceptOpenFile(file: FileDescriptor): void {
  * sync with the contract.
  */
 export const mediaHandlers: AppApi['media'] = {
+  async getCacheUsage() {
+    const bytes = await mediaCache.usage();
+    if (bytes === undefined)
+      throw new Error('Could not read media cache usage.');
+    return bytes;
+  },
+
+  async clearCache() {
+    const bytes = await mediaCache.clear();
+    if (bytes === undefined)
+      throw new Error('Could not clear the media cache.');
+    return bytes;
+  },
+
   async listRecent() {
     const paths = readSetting('recentFilePaths')
       .filter(isAbsolute)

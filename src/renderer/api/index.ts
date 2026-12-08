@@ -55,7 +55,9 @@ export {
 } from './private/jobs';
 export { listLogEntries, showLogsFolder, writeLogEntry } from './private/logs';
 export {
+  clearMediaCache,
   closeMediaFile,
+  getMediaCacheUsage,
   listRecentMediaFiles,
   showMediaFolder,
   openMediaFile,

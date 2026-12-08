@@ -1,4 +1,4 @@
-import { readFile, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expect, it } from 'vitest';
@@ -70,4 +70,33 @@ it('evicts cached media by count, total bytes, and time since last use', async (
   const expired = new Date(Date.now() - 120_000);
   await utimes(join(folder, third, filename), expired, expired);
   await expect(cache.read(third)).resolves.toBeUndefined();
+});
+
+it('measures and clears only records governed by the media cache budget', async () => {
+  const root = await createTempDir('cache-usage');
+  const folder = join(root, 'take-media');
+  const subtitles = join(root, 'opensubtitles');
+  const cache = createMediaCache(
+    () => ({ folder, maxBytes: 1024, maxAgeMs: 60_000, maxFiles: 10 }),
+    'stream-sizes-v1.json'
+  );
+  const key = 'a'.repeat(64);
+  const subtitle = join(subtitles, '123 - Movie.srt');
+  const unrelated = join(folder, key, 'unrelated.txt');
+
+  await expect(cache.usage()).resolves.toBe(0);
+  await mkdir(subtitles);
+  await writeFile(subtitle, 'subtitle');
+  await cache.write(key, 'abc');
+  await cache.writeMediaInfo(key, '{}');
+  await writeFile(unrelated, 'other data');
+  const writing = cache.writeWaveform(key, 0, 1, Uint8Array.of(0, 255));
+  await expect(cache.usage()).resolves.toBe(8);
+  await writing;
+
+  await expect(cache.clear()).resolves.toBe(0);
+  await expect(cache.usage()).resolves.toBe(0);
+  await expect(cache.read(key)).resolves.toBeUndefined();
+  await expect(readFile(subtitle, 'utf8')).resolves.toBe('subtitle');
+  await expect(readFile(unrelated, 'utf8')).resolves.toBe('other data');
 });

@@ -20,6 +20,10 @@ export const listRecentMediaFiles: AppApi['media']['listRecent'] = () =>
   bridge().media.listRecent();
 export const closeMediaFile: AppApi['media']['close'] = () =>
   bridge().media.close();
+export const getMediaCacheUsage: AppApi['media']['getCacheUsage'] = () =>
+  bridge().media.getCacheUsage();
+export const clearMediaCache: AppApi['media']['clearCache'] = () =>
+  bridge().media.clearCache();
 export const showMediaFolder: AppApi['media']['showFolder'] = () =>
   bridge().media.showFolder();
 export const probeMediaFile: AppApi['media']['probe'] = (path) =>
