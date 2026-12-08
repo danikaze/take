@@ -106,7 +106,23 @@ export function createMediaCache(
     return entries.reduce((bytes, entry) => bytes + entry.bytes, 0);
   }
 
+  async function removeEntry(entry: { directory: string; files: string[] }) {
+    const removals = await Promise.allSettled(
+      entry.files.map((path) => unlink(path))
+    );
+    await rmdir(entry.directory).catch(() => undefined);
+    const removed = removals.some((result) => result.status === 'fulfilled');
+    const cleared = removals.every(
+      (result) =>
+        result.status === 'fulfilled' || result.reason?.code === 'ENOENT'
+    );
+    if (removed && cleared) {
+      log.info(`Removed media cache entry ${entry.directory}`);
+    }
+  }
+
   async function prune(config: CacheOptions, keep?: string) {
+    if (!config.maxAgeMs && !config.maxFiles && !config.maxBytes) return;
     const entries = await readEntries(config);
     entries.sort(
       (a, b) =>
@@ -118,27 +134,15 @@ export function createMediaCache(
     const cutoff = Date.now() - config.maxAgeMs;
     for (const entry of entries) {
       if (
-        config.maxAgeMs > 0 &&
-        entry.lastUsed >= cutoff &&
-        files < config.maxFiles &&
-        bytes + entry.bytes <= config.maxBytes
+        (!config.maxAgeMs || entry.lastUsed >= cutoff) &&
+        (!config.maxFiles || files < config.maxFiles) &&
+        (!config.maxBytes || bytes + entry.bytes <= config.maxBytes)
       ) {
         bytes += entry.bytes;
         files++;
         continue;
       }
-      const removals = await Promise.allSettled(
-        entry.files.map((path) => unlink(path))
-      );
-      await rmdir(entry.directory).catch(() => undefined);
-      const removed = removals.some((result) => result.status === 'fulfilled');
-      const cleared = removals.every(
-        (result) =>
-          result.status === 'fulfilled' || result.reason?.code === 'ENOENT'
-      );
-      if (removed && cleared) {
-        log.info(`Removed media cache entry ${entry.directory}`);
-      }
+      await removeEntry(entry);
     }
   }
 
@@ -166,7 +170,7 @@ export function createMediaCache(
     size: number,
     write: (path: string) => Promise<void>
   ) {
-    if (!config.maxFiles || !config.maxAgeMs || size > config.maxBytes) return;
+    if (config.maxBytes && size > config.maxBytes) return;
     const directory = join(config.folder, key);
     await mkdir(directory, { recursive: true });
     if (!(await lstat(directory)).isDirectory()) return;
@@ -275,7 +279,9 @@ export function createMediaCache(
     clear: () => {
       const config = options();
       return enqueue(async () => {
-        await prune({ ...config, maxFiles: 0 });
+        for (const entry of await readEntries(config)) {
+          await removeEntry(entry);
+        }
         return usage(config);
       });
     },

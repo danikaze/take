@@ -76,11 +76,9 @@ async function readSubtitlePool(root: string): Promise<CachedSubtitles> {
 
 async function trimSubtitlePool(cache: CachedSubtitles): Promise<number[]> {
   const limit = readSetting('subtitleCacheMaxFiles');
+  if (!limit || cache.size <= limit) return [...cache.keys()];
   const oldest = [...cache].sort(([, a], [, b]) => a.lastUsed - b.lastUsed);
-  for (const [id, { path }] of oldest.slice(
-    0,
-    Math.max(0, cache.size - limit)
-  )) {
+  for (const [id, { path }] of oldest.slice(0, cache.size - limit)) {
     try {
       await rm(path, { force: true });
       cache.delete(id);
@@ -554,10 +552,7 @@ export const subtitleConnectionHandlers: SubtitleConnectionsApi = {
               .trim()
               .slice(0, 140);
             const name = `${stem || 'Subtitle'}.${tag}.srt`;
-            if (
-              !cache.has(match.id) &&
-              readSetting('subtitleCacheMaxFiles') > 0
-            ) {
+            if (!cache.has(match.id)) {
               await storeSubtitle(
                 root,
                 match.id,

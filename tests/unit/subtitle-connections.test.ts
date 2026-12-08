@@ -161,6 +161,7 @@ it('retries the issued file link without spending another download and skips lat
 });
 
 it('finds a cached file after relaunch and stages it after the quota runs out', async () => {
+  settings.readSetting.mockReturnValue(0);
   const srt = '1\n00:00:01,000 --> 00:00:02,000\nHello\n';
   const match = { id: 7, name: 'Movie?.srt', language: 'en', fps: 24 };
   const pool = join(settings.resolveCacheFolder(), 'opensubtitles');
