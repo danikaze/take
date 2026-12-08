@@ -41,6 +41,7 @@ const CACHE_LIMIT_ROWS = [
   ['Cache max size (MB)', 'cacheMaxSizeMb', undefined],
   ['Cache max age (days)', 'cacheMaxAgeDays', undefined],
   ['Cache max files', 'cacheMaxFiles', 1],
+  ['Downloaded subtitle cache max files', 'subtitleCacheMaxFiles', 1],
 ] as const;
 
 const SettingsAdvanced: FC<SettingsSectionProps> = ({ query }) => {
@@ -92,7 +93,22 @@ const SettingsAdvanced: FC<SettingsSectionProps> = ({ query }) => {
       {CACHE_LIMIT_ROWS.map(
         ([label, setting, step]) =>
           rowMatches(query, ADVANCED_SECTION, label) && (
-            <SettingsRow key={setting} label={label}>
+            <SettingsRow
+              key={setting}
+              label={
+                setting === 'subtitleCacheMaxFiles' ? (
+                  <>
+                    {label}{' '}
+                    <TooltipIcon align="start" label="About the subtitle cache">
+                      Downloaded subtitles use this file limit. The cache age
+                      and size limits apply only to the media cache.
+                    </TooltipIcon>
+                  </>
+                ) : (
+                  label
+                )
+              }
+            >
               <SettingNumberInput setting={setting} min={0} step={step} />
             </SettingsRow>
           )

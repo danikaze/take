@@ -25,7 +25,7 @@ const fpsFormat = new Intl.NumberFormat('en', {
   useGrouping: false,
 });
 const rowClassName =
-  'grid grid-cols-[2rem_2.75rem_minmax(0,1fr)_7rem] items-center';
+  'grid grid-cols-[2rem_1.75rem_2.75rem_minmax(0,1fr)_7rem] items-center';
 
 function languageName(code: string): string {
   try {
@@ -65,12 +65,9 @@ export const SubtitleResultsTable: FC<{
     : matches;
   const selected = new Set(checked);
   const completed = new Set(downloaded);
-  const selectableRows = rows.filter(({ id }) => !completed.has(id));
   const allChecked =
-    selectableRows.length > 0 &&
-    selectableRows.every(({ id }) => selected.has(id));
-  const partlyChecked =
-    !allChecked && selectableRows.some(({ id }) => selected.has(id));
+    rows.length > 0 && rows.every(({ id }) => selected.has(id));
+  const partlyChecked = !allChecked && rows.some(({ id }) => selected.has(id));
 
   function toggleRow(
     index: number,
@@ -82,7 +79,6 @@ export const SubtitleResultsTable: FC<{
     const start = anchorIndex < 0 ? index : Math.min(index, anchorIndex);
     const end = anchorIndex < 0 ? index : Math.max(index, anchorIndex);
     for (const { id } of rows.slice(start, end + 1)) {
-      if (completed.has(id)) continue;
       if (checkedAfterClick) selected.add(id);
       else selected.delete(id);
     }
@@ -126,16 +122,35 @@ export const SubtitleResultsTable: FC<{
               ref={(element) => {
                 if (element) element.indeterminate = partlyChecked;
               }}
-              disabled={disabled || selectableRows.length === 0}
+              disabled={disabled || rows.length === 0}
               onChange={() => {
                 setAnchor(undefined);
                 onChange(
-                  allChecked || partlyChecked
-                    ? []
-                    : selectableRows.map(({ id }) => id)
+                  allChecked || partlyChecked ? [] : rows.map(({ id }) => id)
                 );
               }}
             />
+          </th>
+          <th
+            scope="col"
+            role="columnheader"
+            aria-label="Download status"
+            title="Download status"
+            className="flex justify-center text-ink-soft"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 16 16"
+              width={16}
+              height={16}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M8 2v8m-3-3 3 3 3-3M3 13h10" />
+            </svg>
           </th>
           {(
             [
@@ -188,7 +203,10 @@ export const SubtitleResultsTable: FC<{
         className="block max-h-[min(18rem,38vh)] overflow-auto [scrollbar-gutter:stable]"
       >
         {rows.map(
-          ({ id, language, name, release, fps, hearingImpaired }, index) => {
+          (
+            { id, language, name, release, fps, hearingImpaired, cached },
+            index
+          ) => {
             const label = languageName(language);
             const fpsMismatch =
               fps !== undefined &&
@@ -207,30 +225,32 @@ export const SubtitleResultsTable: FC<{
                   role="cell"
                   className="flex justify-center has-[:focus-visible]:bg-line-soft"
                 >
-                  {completed.has(id) ? (
+                  <input
+                    type="checkbox"
+                    className="outline-none"
+                    aria-label={name}
+                    checked={selected.has(id)}
+                    disabled={disabled}
+                    onChange={(event) => {
+                      const click = event.nativeEvent;
+                      toggleRow(
+                        index,
+                        'shiftKey' in click && click.shiftKey === true,
+                        event.currentTarget.checked
+                      );
+                    }}
+                  />
+                </td>
+                <td role="cell" className="flex justify-center">
+                  {(cached || completed.has(id)) && (
                     <span
                       role="img"
-                      aria-label="Downloaded"
+                      aria-label="Available locally"
+                      title="Available locally"
                       className="text-accent"
                     >
                       ✓
                     </span>
-                  ) : (
-                    <input
-                      type="checkbox"
-                      className="outline-none"
-                      aria-label={name}
-                      checked={selected.has(id)}
-                      disabled={disabled}
-                      onChange={(event) => {
-                        const click = event.nativeEvent;
-                        toggleRow(
-                          index,
-                          'shiftKey' in click && click.shiftKey === true,
-                          event.currentTarget.checked
-                        );
-                      }}
-                    />
                   )}
                 </td>
                 <td

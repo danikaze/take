@@ -128,6 +128,7 @@ const settingAtoms = {
   cacheMaxSizeMb: settingAtom('cacheMaxSizeMb'),
   cacheMaxAgeDays: settingAtom('cacheMaxAgeDays'),
   cacheMaxFiles: settingAtom('cacheMaxFiles'),
+  subtitleCacheMaxFiles: settingAtom('subtitleCacheMaxFiles'),
   organizeNameStreams: settingAtom('organizeNameStreams'),
   organizeRemoveUnmatchedAudio: settingAtom('organizeRemoveUnmatchedAudio'),
   organizeRemoveUnmatchedSubtitles: settingAtom(

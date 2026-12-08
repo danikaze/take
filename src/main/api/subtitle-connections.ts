@@ -1,5 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { app, safeStorage } from 'electron';
@@ -7,6 +18,7 @@ import { app, safeStorage } from 'electron';
 import { parseSrt } from '@main/ffmpeg';
 import {
   readOpenSubtitlesConnection,
+  readSetting,
   resolveCacheFolder,
   writeOpenSubtitlesConnection,
 } from '@main/settings';
@@ -33,10 +45,74 @@ const maxSubtitleBytes = 10 * 1024 * 1024;
 type Session = { token: string; base: string };
 let session: Promise<Session> | undefined;
 let downloadDirectory: Promise<string> | undefined;
+let cacheQueue: Promise<unknown> = Promise.resolve();
+
+function withSubtitleCache<T>(operation: () => Promise<T>): Promise<T> {
+  const pending = cacheQueue.then(operation);
+  cacheQueue = pending.catch(() => undefined);
+  return pending;
+}
+
+function subtitlePool(): string {
+  return join(resolveCacheFolder(), 'opensubtitles');
+}
+
+type CachedSubtitles = Map<number, { path: string; lastUsed: number }>;
+
+async function readSubtitlePool(root: string): Promise<CachedSubtitles> {
+  const files = await readdir(root, { withFileTypes: true }).catch(() => []);
+  const cache: CachedSubtitles = new Map();
+  for (const file of files) {
+    const match = /^([1-9]\d*) - .+\.srt$/.exec(file.name);
+    if (!match || !file.isFile()) continue;
+    const id = Number(match[1]);
+    if (!Number.isSafeInteger(id)) continue;
+    const path = join(root, file.name);
+    const info = await stat(path).catch(() => undefined);
+    if (info?.size) cache.set(id, { path, lastUsed: info.mtimeMs });
+  }
+  return cache;
+}
+
+async function trimSubtitlePool(cache: CachedSubtitles): Promise<number[]> {
+  const limit = readSetting('subtitleCacheMaxFiles');
+  const oldest = [...cache].sort(([, a], [, b]) => a.lastUsed - b.lastUsed);
+  for (const [id, { path }] of oldest.slice(
+    0,
+    Math.max(0, cache.size - limit)
+  )) {
+    try {
+      await rm(path, { force: true });
+      cache.delete(id);
+    } catch {
+      // Retry cleanup on the next search or batch.
+    }
+  }
+  return [...cache.keys()];
+}
+
+async function storeSubtitle(
+  root: string,
+  id: number,
+  title: string,
+  content: Buffer,
+  cache: CachedSubtitles
+): Promise<void> {
+  const path = join(root, `${id} - ${title.slice(0, 60).trim()}.srt`);
+  const temporary = join(root, `.${randomUUID()}.tmp`);
+  try {
+    await mkdir(root, { recursive: true });
+    await writeFile(temporary, content, { flag: 'wx' });
+    await rename(temporary, path);
+    cache.set(id, { path, lastUsed: Date.now() });
+  } catch {
+    await rm(temporary, { force: true }).catch(() => undefined);
+  }
+}
 
 function getDownloadDirectory(): Promise<string> {
   downloadDirectory ??= (async () => {
-    const root = join(resolveCacheFolder(), 'downloaded-subtitles');
+    const root = subtitlePool();
     await mkdir(root, { recursive: true });
     const directory = await mkdtemp(join(root, 'session-'));
     app.once('will-quit', () => {
@@ -343,12 +419,18 @@ export const subtitleConnectionHandlers: SubtitleConnectionsApi = {
       page: number;
       total_pages: number;
     }>(`/subtitles?${params}`);
+    const cachedIds = new Set(
+      await withSubtitleCache(async () =>
+        trimSubtitlePool(await readSubtitlePool(subtitlePool()))
+      )
+    );
     return {
       matches: result.data.flatMap(({ attributes }) =>
         attributes.files.map(({ file_id: id, file_name: name }) => ({
           id,
           name,
           language: attributes.language,
+          ...(cachedIds.has(id) && { cached: true }),
           ...(typeof attributes.release === 'string' &&
             attributes.release.trim() && {
               release: attributes.release.trim(),
@@ -386,106 +468,141 @@ export const subtitleConnectionHandlers: SubtitleConnectionsApi = {
     )
       throw new Error('Select subtitle files to download.');
 
-    const root = await getDownloadDirectory();
-    const files: Awaited<
-      ReturnType<SubtitleConnectionsApi['download']>
-    >['files'] = [];
-    const downloadedIds: number[] = [];
-    let processed = 0;
-    let quota: SubtitleQuota | undefined;
-    let quotaExhausted = false;
-    for (const match of matches) {
-      let link: string | undefined;
-      let content: Buffer | undefined;
-      for (let attempt = 0; attempt <= 3; attempt++) {
-        try {
-          if (!link) {
-            const result = await authenticated<{
-              link: string;
-              remaining?: number;
-              reset_time_utc?: string;
-            }>('/download', { file_id: match.id, sub_format: 'srt' });
-            link = result.link;
-            if (
-              result.remaining !== undefined &&
-              Number.isSafeInteger(result.remaining) &&
-              result.remaining >= 0
-            ) {
-              const resetAt = result.reset_time_utc;
-              quota = {
-                remaining: result.remaining,
-                ...(resetAt &&
-                  Number.isFinite(Date.parse(resetAt)) && { resetAt }),
-              };
+    return withSubtitleCache(async () => {
+      const root = subtitlePool();
+      const cache = await readSubtitlePool(root);
+      const files: Awaited<
+        ReturnType<SubtitleConnectionsApi['download']>
+      >['files'] = [];
+      const downloadedIds: number[] = [];
+      let processed = 0;
+      let quota: SubtitleQuota | undefined;
+      let quotaExhausted = false;
+      let downloadError: ProviderError | undefined;
+      for (const match of matches) {
+        let link: string | undefined;
+        let content: Buffer | undefined;
+        const cached = cache.get(match.id);
+        if (cached) {
+          content = await readFile(cached.path).catch(() => undefined);
+          if (content?.length) {
+            const now = new Date();
+            await utimes(cached.path, now, now).catch(() => undefined);
+            cached.lastUsed = now.getTime();
+          } else {
+            content = undefined;
+            cache.delete(match.id);
+          }
+        }
+        for (
+          let attempt = 0;
+          !content &&
+          (link || !quotaExhausted) &&
+          !downloadError &&
+          attempt <= 3;
+          attempt++
+        ) {
+          try {
+            if (!link) {
+              const result = await authenticated<{
+                link: string;
+                remaining?: number;
+                reset_time_utc?: string;
+              }>('/download', { file_id: match.id, sub_format: 'srt' });
+              link = result.link;
+              if (
+                result.remaining !== undefined &&
+                Number.isSafeInteger(result.remaining) &&
+                result.remaining >= 0
+              ) {
+                const resetAt = result.reset_time_utc;
+                quota = {
+                  remaining: result.remaining,
+                  ...(resetAt &&
+                    Number.isFinite(Date.parse(resetAt)) && { resetAt }),
+                };
+              }
+              quotaExhausted = result.remaining === 0;
             }
-            quotaExhausted = result.remaining === 0;
-          }
-          content = await downloadContent(link);
-          break;
-        } catch (error) {
-          if (error instanceof ProviderError && error.status === 406) {
-            quota = { ...quota, remaining: 0 };
-            quotaExhausted = true;
+            content = await downloadContent(link);
             break;
+          } catch (error) {
+            if (error instanceof ProviderError && error.status === 406) {
+              quota = { ...quota, remaining: 0 };
+              quotaExhausted = true;
+              break;
+            }
+            if (
+              error instanceof ProviderError &&
+              [401, 403].includes(error.status)
+            ) {
+              downloadError = error;
+              break;
+            }
+            if (attempt < 3)
+              await new Promise((resolve) =>
+                setTimeout(resolve, 500 * (attempt + 1))
+              );
           }
-          if (
-            error instanceof ProviderError &&
-            [401, 403].includes(error.status)
-          ) {
-            if (!files.length) throw error;
-            return {
-              files,
-              downloadedIds,
-              failed: matches.length - files.length,
-              quotaExhausted,
-              quota,
-            };
-          }
-          if (attempt < 3)
-            await new Promise((resolve) =>
-              setTimeout(resolve, 500 * (attempt + 1))
+        }
+        if (content) {
+          try {
+            const code = match.language.toLowerCase().split('-')[0]!;
+            const tag = STREAM_LANGUAGE_TAGS[code] ?? code;
+            const stem = fileStem(match.name)
+              .replace(/[^\p{L}\p{N} ._()-]/gu, '_')
+              .trim()
+              .slice(0, 140);
+            const name = `${stem || 'Subtitle'}.${tag}.srt`;
+            if (
+              !cache.has(match.id) &&
+              readSetting('subtitleCacheMaxFiles') > 0
+            ) {
+              await storeSubtitle(
+                root,
+                match.id,
+                stem || 'Subtitle',
+                content,
+                cache
+              );
+            }
+            const directory = await getDownloadDirectory();
+            const path = join(
+              await mkdtemp(join(directory, 'subtitle-')),
+              name
             );
+            await writeFile(path, content, { flag: 'wx' });
+            const fps = match.fps;
+            files.push({
+              name,
+              path,
+              container: 'srt',
+              ...(typeof fps === 'number' && Number.isFinite(fps) && fps > 0
+                ? { sourceFps: fps }
+                : {}),
+            });
+            downloadedIds.push(match.id);
+          } catch {
+            // A failed write leaves the other selected subtitles eligible to stage.
+          }
         }
+        processed++;
+        emitApiEvent('subtitleConnections.downloadProgress', {
+          requestId,
+          processed,
+          downloadedIds: [...downloadedIds],
+        });
       }
-      if (content) {
-        try {
-          const code = match.language.toLowerCase().split('-')[0]!;
-          const tag = STREAM_LANGUAGE_TAGS[code] ?? code;
-          const stem = fileStem(match.name)
-            .replace(/[^\p{L}\p{N} ._()-]/gu, '_')
-            .trim()
-            .slice(0, 140);
-          const name = `${stem || 'Subtitle'}.${tag}.srt`;
-          const path = join(await mkdtemp(join(root, 'subtitle-')), name);
-          await writeFile(path, content, { flag: 'wx' });
-          const fps = match.fps;
-          files.push({
-            name,
-            path,
-            container: 'srt',
-            ...(typeof fps === 'number' && Number.isFinite(fps) && fps > 0
-              ? { sourceFps: fps }
-              : {}),
-          });
-          downloadedIds.push(match.id);
-        } catch {
-          // A failed write leaves the other selected subtitles eligible to stage.
-        }
-      }
-      processed++;
-      emitApiEvent('subtitleConnections.downloadProgress', {
-        requestId,
-        processed,
-        downloadedIds: [...downloadedIds],
-      });
-      if (quotaExhausted) break;
-    }
-    return {
-      files,
-      downloadedIds,
-      failed: matches.length - files.length,
-      quota,
-      quotaExhausted: quotaExhausted && files.length < matches.length,
-    };
+      const cachedIds = await trimSubtitlePool(cache);
+      if (!files.length && downloadError) throw downloadError;
+      return {
+        files,
+        downloadedIds,
+        cachedIds,
+        failed: matches.length - files.length,
+        quota,
+        quotaExhausted: quotaExhausted && files.length < matches.length,
+      };
+    });
   },
 };

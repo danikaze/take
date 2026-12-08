@@ -197,18 +197,29 @@ export const DownloadSubtitlesDialog: FC<{
         )
           return;
         setDownloadProgress((progress.processed / matches.length) * 100);
-        setDownloaded([...downloaded, ...progress.downloadedIds]);
+        setDownloaded(progress.downloadedIds);
       });
       const {
         files,
         downloadedIds,
+        cachedIds,
         quotaExhausted,
         quota: updatedQuota,
       } = await downloadSubtitles(matches, requestId);
       if (generation !== subtitleWorkspaceGeneration()) return;
       setDownloadProgress(100);
       if (updatedQuota) setQuota(updatedQuota);
-      setDownloaded([...downloaded, ...downloadedIds]);
+      const cached = new Set(cachedIds);
+      setResults(
+        (previous) =>
+          previous && {
+            ...previous,
+            matches: previous.matches.map((match) => ({
+              ...match,
+              cached: cached.has(match.id),
+            })),
+          }
+      );
       const staged = await stageDownloadedSubtitles(generation, files);
       if (generation !== subtitleWorkspaceGeneration()) return;
       const missed = matches.length - staged;
@@ -223,6 +234,7 @@ export const DownloadSubtitlesDialog: FC<{
       setError(errorMessage(reason));
     } finally {
       unsubscribe?.();
+      setDownloaded([]);
       setBusy(undefined);
     }
   }
@@ -233,6 +245,11 @@ export const DownloadSubtitlesDialog: FC<{
     connection?.available && connection.configured && !editing
   );
   const canDownload = canSearch && !error && checked.length > 0 && !busy;
+  const cachedSelection =
+    checked.length > 0 &&
+    checked.every((id) =>
+      results?.matches.some((match) => match.id === id && match.cached)
+    );
 
   useEffect(() => {
     if (!canSearch) return;
@@ -484,7 +501,13 @@ export const DownloadSubtitlesDialog: FC<{
             onClick={() => void download()}
             disabled={!canDownload}
           >
-            {busy === 'download' ? 'Downloading…' : 'Download'}
+            {cachedSelection
+              ? busy === 'download'
+                ? 'Adding…'
+                : 'Add subtitles'
+              : busy === 'download'
+                ? 'Downloading…'
+                : 'Download'}
           </Button>
         )}
       </div>
