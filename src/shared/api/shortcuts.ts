@@ -16,6 +16,8 @@ export enum ShortcutCommand {
   OpenMedia = 'openMedia',
   CloseMedia = 'closeMedia',
   AddCueAtPlayhead = 'addCueAtPlayhead',
+  CopySelectedCues = 'copySelectedCues',
+  PasteCuesAtPlayhead = 'pasteCuesAtPlayhead',
   DistributeSelectedCues = 'distributeSelectedCues',
   DeleteSelectedCues = 'deleteSelectedCues',
   FocusCueSearch = 'focusCueSearch',
@@ -252,6 +254,16 @@ export const SHORTCUT_DEFINITIONS: Record<ShortcutCommand, ShortcutDefinition> =
       group: 'Subtitle editing',
       name: 'Add cue at playhead',
       defaultKey: { key: 'N', modifiers: ShortcutModifier.None },
+    },
+    [ShortcutCommand.CopySelectedCues]: {
+      group: 'Subtitle editing',
+      name: 'Copy selected cues',
+      defaultKey: { key: 'C', modifiers: ShortcutModifier.CommandOrCtrl },
+    },
+    [ShortcutCommand.PasteCuesAtPlayhead]: {
+      group: 'Subtitle editing',
+      name: 'Paste cues at playhead',
+      defaultKey: { key: 'V', modifiers: ShortcutModifier.CommandOrCtrl },
     },
     [ShortcutCommand.DistributeSelectedCues]: {
       group: 'Subtitle editing',
