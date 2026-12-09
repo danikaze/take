@@ -46,6 +46,8 @@ Settings → Shortcuts groups global operations, screens, Workspace panels, play
 
 CommandOrControl means Command on macOS and Ctrl elsewhere. CommandOrControl+F opens Find and replace for the active editable subtitle track. CommandOrControl+Shift+F focuses the cue table search. CommandOrControl+D distributes the selected cues. Delete removes every selected cue on the active editable track and does nothing when the selection is empty. See the [shortcut definitions](../../src/shared/api/shortcuts.ts) for other default bindings.
 
+- CommandOrControl+C copies selected cues to the app clipboard, which survives opening another media file. Copying with an empty selection keeps the previous clipboard contents. CommandOrControl+V pastes into the active editable subtitle track, placing the earliest copied cue at the playhead and preserving all cue durations and relative timing. Paste selects the inserted cues. Both shortcuts leave focused text fields to their normal copy and paste behavior.
+
 ## Streams
 
 ### List and Info

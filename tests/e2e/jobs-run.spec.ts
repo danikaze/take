@@ -739,6 +739,68 @@ test('selects all cues matching Find and replace', async () => {
   }
 });
 
+test('pastes copied cues at the playhead after opening another media file', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 1280, height: 800 });
+    test.skip(
+      !isFfmpegReady(await readFfmpegStatus(window)),
+      'no ffmpeg/ffprobe install detected'
+    );
+    const welcome = window.getByText('Drop a video here to start working');
+    const panel = window
+      .getByRole('heading', { name: 'Subtitles' })
+      .locator('../..');
+    const first = panel.getByRole('row', { name: /Where are we/ });
+    const middle = panel.getByRole('row', { name: /Someone.s coming/ });
+
+    await dropFile(welcome, await copyAsset('sample-multitrack.mkv'));
+    await streamRow(window, 3).click();
+    await middle.click();
+    await first.click({ modifiers: ['ControlOrMeta'] });
+    await window.keyboard.press('ControlOrMeta+c');
+    await window.keyboard.press('ControlOrMeta+w');
+
+    await dropFile(welcome, await copyAsset('sample-multitrack.mkv'));
+    await streamRow(window, 3).click();
+    await middle.click();
+    const editor = panel.locator('textarea');
+    await editor.focus();
+    for (const key of ['c', 'v']) {
+      await editor.dispatchEvent('keydown', {
+        key,
+        bubbles: true,
+        ctrlKey: process.platform !== 'darwin',
+        metaKey: process.platform === 'darwin',
+      });
+    }
+    await expect(first).toHaveCount(1);
+    await expect(middle).toHaveCount(1);
+    await expect(editor).toHaveValue("Quiet. Someone's coming.");
+
+    await window.getByRole('heading', { name: 'Subtitles' }).click();
+    await window.keyboard.press('2');
+    await expect(window.getByRole('heading', { name: 'Jobs' })).toBeVisible();
+    await window.keyboard.press('ControlOrMeta+v');
+    await window.keyboard.press('1');
+    await expect(first).toHaveCount(1);
+
+    await window.keyboard.press('ControlOrMeta+v');
+    const pastedFirst = first.and(panel.locator('[aria-selected="true"]'));
+    const pastedMiddle = middle.and(panel.locator('[aria-selected="true"]'));
+    await expect(pastedFirst).toContainText('00:00:02.500');
+    await expect(pastedFirst).toContainText('00:00:04.000');
+    await expect(pastedMiddle).toContainText('00:00:04.500');
+    await expect(pastedMiddle).toContainText('00:00:06.000');
+    await expect(window.getByText('1 job pending')).toBeVisible();
+  } finally {
+    await closeAppDiscardingEdits(app);
+  }
+});
+
 test('stages embedded subtitle edits from cue row actions', async () => {
   const app = await electron.launch({
     args: launchArgs(await createUserDataDir()),

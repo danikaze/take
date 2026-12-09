@@ -104,6 +104,7 @@ State is the only caller of renderer IPC wrappers. Fetch-on-read atoms can cache
   layouts/values that no clean start reproduces. The e2e suite always runs a
   fresh build, which is the reference when dev and e2e disagree.
 - The shell mounts one shortcut manager that invokes the existing Workspace actions and suspends dispatch while a settings cell captures input. Defaults and captured shortcuts use the same CommandOrCtrl bit. Older macOS bindings using Meta remain valid. Shift-modified printable bindings record a physical key code and use Chromium's keyboard map for labels with the captured character as fallback. See [shortcut behavior](../specs/product.md#shortcuts).
+- The cue clipboard lives in renderer session state outside the media reset. It stores snapshots with relative times, and paste uses the subtitle editor's cue-list edit path to stage the inserted cues together.
 - Renderer settings use per-key views over a write-through cache. Main owns persistence and keeps main-only settings out of the renderer contract. The shell applies theme to the document root and keeps CSS color-scheme and system theme changes in sync. See [settings persistence](architecture.md#settings).
 - React context is not used for app state (only where a library mandates a
   provider) — one deliberate exception: `AppConstantsProvider`

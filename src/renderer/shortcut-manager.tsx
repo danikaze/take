@@ -21,7 +21,9 @@ import {
 } from '@renderer/state/shortcuts';
 import {
   addCueAtPlayhead,
+  copySelectedCues,
   distributeSubtitleCues,
+  pasteCuesAtPlayhead,
   removeSelectedCues,
   selectCuesRelativeToAnchor,
 } from '@renderer/state/subtitle-editing';
@@ -84,6 +86,8 @@ const WORKSPACE_ACTIONS: Record<
   [ShortcutCommand.ZoomTimelineIn]: zoomTimelineIn,
   [ShortcutCommand.ZoomTimelineOut]: zoomTimelineOut,
   [ShortcutCommand.AddCueAtPlayhead]: addCueAtPlayhead,
+  [ShortcutCommand.CopySelectedCues]: copySelectedCues,
+  [ShortcutCommand.PasteCuesAtPlayhead]: pasteCuesAtPlayhead,
   [ShortcutCommand.DistributeSelectedCues]: () => distributeSubtitleCues(),
   [ShortcutCommand.DeleteSelectedCues]: removeSelectedCues,
   [ShortcutCommand.FocusCueSearch]: focusSubtitleSearch,
@@ -193,6 +197,9 @@ export const ShortcutManager: FC<{
             )
           : undefined);
       if (command === undefined) return;
+      const cueClipboardCommand =
+        command === ShortcutCommand.CopySelectedCues ||
+        command === ShortcutCommand.PasteCuesAtPlayhead;
       const openFindFromEditor =
         command === ShortcutCommand.FindAndReplaceCues &&
         (isMac ? event.metaKey : event.ctrlKey) &&
@@ -203,6 +210,7 @@ export const ShortcutManager: FC<{
         controlOwnsKey(event) &&
         !openFindFromEditor &&
         !(
+          !cueClipboardCommand &&
           Object.hasOwn(WORKSPACE_ACTIONS, command) &&
           allowsWorkspaceShortcut(event)
         )

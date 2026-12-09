@@ -399,6 +399,9 @@ const overlayCuesAtom = atom<readonly SubtitleCue[]>((get) => {
 const store = getDefaultStore();
 const cueRevealRequestAtom = atom(0);
 
+// This clipboard follows the renderer session across media changes.
+let copiedCues: readonly SubtitleCue[] = NO_CUES;
+
 let previousJobs = store.get(jobsAtom);
 store.sub(jobsAtom, () => {
   const jobs = store.get(jobsAtom);
@@ -686,8 +689,8 @@ function applyCueOverride(
   });
 }
 
-/** Inserts a blank cue after the given row, or at the playhead. */
-function addCueAfter(index?: number): void {
+/** Returns the cue-list destination once the editable track is ready. */
+function cueInsertionKey(): number | string | undefined {
   const key = store.get(editedCueKeyAtom);
   const status = store.get(editedReadStateAtom)?.status;
   if (
@@ -697,6 +700,13 @@ function addCueAfter(index?: number): void {
     status === 'failed'
   )
     return;
+  return key;
+}
+
+/** Inserts a blank cue after the given row, or at the playhead. */
+function addCueAfter(index?: number): void {
+  const key = cueInsertionKey();
+  if (key === undefined) return;
   const cues = store.get(editedCuesAtom);
   if (index !== undefined && !cues[index]) return;
 
@@ -740,6 +750,53 @@ function addCueAfter(index?: number): void {
 /** Inserts a cue on the active editable track at the playhead. */
 export function addCueAtPlayhead(): void {
   addCueAfter();
+}
+
+/** Copies the selected cues with times relative to their earliest start. */
+export function copySelectedCues(): void {
+  const selection = store.get(selectedCueIndicesAtom);
+  if (selection.size === 0) return;
+  const cues = store
+    .get(editedCuesAtom)
+    .filter((_, index) => selection.has(index))
+    .sort((a, b) => a.start - b.start);
+  const first = cues[0];
+  if (!first) return;
+  copiedCues = cues.map(({ start, end, text }) => ({
+    start: start - first.start,
+    end: end - first.start,
+    text,
+  }));
+}
+
+/** Inserts the copied cues as one edit anchored to the current playhead. */
+export function pasteCuesAtPlayhead(): void {
+  if (copiedCues.length === 0) return;
+  const key = cueInsertionKey();
+  if (key === undefined) return;
+
+  const cues = store.get(editedCuesAtom);
+  const position = Math.round(
+    playbackPositionAt(store.get(playbackClockAtom), performance.now())
+  );
+  const pasted = copiedCues.map(({ start, end, text }) => ({
+    start: position + start,
+    end: position + end,
+    text,
+  }));
+  updateCueEdits(key, (edits) => ({
+    ...EMPTY_CUE_EDITS,
+    frameRate: edits.frameRate,
+    distributionSource: edits.distributionSource,
+    cueList: cues.concat(pasted),
+  }));
+  store.set(cueSearchAtom, '');
+  store.set(selectedCueIndexAtom, cues.length);
+  store.set(
+    selectedCueIndicesAtom,
+    new Set(pasted.map((_, index) => cues.length + index))
+  );
+  store.set(cueRevealRequestAtom, (request) => request + 1);
 }
 
 /** Deletes a row using the same selection and staging rules as bulk removal. */
