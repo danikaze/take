@@ -120,4 +120,4 @@ See [Take versioning and releases](versioning.md) for version bumps and tagged r
 
 ## OpenSubtitles
 
-Set `OPENSUBTITLES_API_KEY` in a local `.env` for development. GitHub releases take it from the GitHub Actions secret with the same name. The key is bundled only in the main process. Devtron is disabled when the OpenSubtitles integration is available because its IPC recorder captures call arguments.
+Set `OPENSUBTITLES_API_KEY` in a local `.env` to enable OpenSubtitles in development. Electron Vite requires a nonblank `OPENSUBTITLES_API_KEY` in the process environment before bundling the app. GitHub releases take it from the GitHub Actions secret with the same name. The key is bundled only in the main process. Devtron is disabled when the OpenSubtitles integration is available because its IPC recorder captures call arguments.
