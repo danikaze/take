@@ -80,19 +80,14 @@ const buildDefines = define({
 });
 
 export default defineConfig(({ command, mode }) => {
-  const apiKey = process.env.OPENSUBTITLES_API_KEY;
+  const apiKey =
+    process.env.OPENSUBTITLES_API_KEY ??
+    loadEnv(mode, process.cwd(), 'OPENSUBTITLES_API_KEY').OPENSUBTITLES_API_KEY;
   if (command === 'build' && !apiKey?.trim()) {
     throw new Error(
-      'Set OPENSUBTITLES_API_KEY in the environment before building Take.'
+      'Set OPENSUBTITLES_API_KEY in the environment or a local .env file before building Take.'
     );
   }
-
-  const __OPENSUBTITLES_API_KEY__ =
-    apiKey ??
-    (command === 'serve'
-      ? loadEnv(mode, process.cwd(), 'OPENSUBTITLES_API_KEY')
-          .OPENSUBTITLES_API_KEY
-      : undefined);
 
   return {
     main: {
@@ -100,7 +95,7 @@ export default defineConfig(({ command, mode }) => {
       define: {
         ...buildDefines,
         ...define({
-          __OPENSUBTITLES_API_KEY__,
+          __OPENSUBTITLES_API_KEY__: apiKey,
         }),
       },
       resolve: { alias: nodeAliases },
