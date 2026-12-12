@@ -15,7 +15,10 @@ import {
 import { Select, type SelectOption } from '@renderer/components/ui/select';
 import { Tooltip } from '@renderer/components/ui/tooltip';
 import { useAppConstants } from '@renderer/shared/app-constants';
-import type { MoveCueGroup } from '@renderer/shared/cue-move';
+import type {
+  ChangeTimelineCue,
+  MoveCueGroup,
+} from '@renderer/shared/cue-move';
 import { playbackPositionAt } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import type { CueLanguages } from '@renderer/shared/subtitle-cue-languages';
@@ -40,7 +43,7 @@ export type TimelineProps = {
   /** Selects a cue in the lower lane. */
   onSelectSecondaryCue?: TimelineBodyProps['onSelectSecondaryCue'];
   /** Edits the times of a cue in the lower lane. */
-  onChangeSecondaryCue?: (index: number, cue: SubtitleCue) => void;
+  onChangeSecondaryCue?: ChangeTimelineCue;
   onMoveSecondaryCueGroup?: MoveCueGroup;
   /**
    * The playback clock anchor: the strip interpolates it per animation
@@ -107,7 +110,7 @@ export type TimelineProps = {
    * the whole cue (duration preserved), the left/right edge edits start/end
    * (the other bound preserved). Omit to disable drag-editing.
    */
-  onChangeCue?: (index: number, cue: SubtitleCue) => void;
+  onChangeCue?: ChangeTimelineCue;
   onMoveCueGroup?: MoveCueGroup;
   /** Called with the timestamp under the pointer while clicking or dragging the ruler (seek/scrub). */
   onSeek?: (position: Milliseconds) => void;

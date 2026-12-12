@@ -24,8 +24,10 @@ import {
   copySelectedCues,
   distributeSubtitleCues,
   pasteCuesAtPlayhead,
+  redoWorkspaceEdit,
   removeSelectedCues,
   selectCuesRelativeToAnchor,
+  undoWorkspaceEdit,
 } from '@renderer/state/subtitle-editing';
 import {
   adjustVolume,
@@ -71,6 +73,8 @@ const WORKSPACE_ACTIONS: Record<
     | ShortcutCommand.RunAllJobs
     | ShortcutCommand.CloseMedia
     | ShortcutCommand.OpenMedia
+    | ShortcutCommand.Undo
+    | ShortcutCommand.Redo
   >,
   () => void
 > = {
@@ -197,9 +201,18 @@ export const ShortcutManager: FC<{
             )
           : undefined);
       if (command === undefined) return;
-      const cueClipboardCommand =
+      const cueHistoryCommand =
+        command === ShortcutCommand.Undo || command === ShortcutCommand.Redo;
+      const cueCommandRequiringUnfocusedEditor =
         command === ShortcutCommand.CopySelectedCues ||
-        command === ShortcutCommand.PasteCuesAtPlayhead;
+        command === ShortcutCommand.PasteCuesAtPlayhead ||
+        cueHistoryCommand;
+      const historyFromCueEditor =
+        cueHistoryCommand &&
+        (isMac ? event.metaKey : event.ctrlKey) &&
+        event.target instanceof HTMLTextAreaElement &&
+        event.target.closest('[data-cue-text-editor]') !== null &&
+        event.target.closest('[role="menu"], [aria-modal="true"]') === null;
       const openFindFromEditor =
         command === ShortcutCommand.FindAndReplaceCues &&
         (isMac ? event.metaKey : event.ctrlKey) &&
@@ -209,8 +222,9 @@ export const ShortcutManager: FC<{
       if (
         controlOwnsKey(event) &&
         !openFindFromEditor &&
+        !historyFromCueEditor &&
         !(
-          !cueClipboardCommand &&
+          !cueCommandRequiringUnfocusedEditor &&
           Object.hasOwn(WORKSPACE_ACTIONS, command) &&
           allowsWorkspaceShortcut(event)
         )
@@ -230,6 +244,16 @@ export const ShortcutManager: FC<{
       } else if (command === ShortcutCommand.CloseMedia) {
         if (!hasMedia) return;
         action = closeFile;
+      } else if (
+        command === ShortcutCommand.Undo ||
+        command === ShortcutCommand.Redo
+      ) {
+        if (activeScreen.screen !== 'jobs' && (!workspaceActive || !hasMedia))
+          return;
+        action =
+          command === ShortcutCommand.Undo
+            ? undoWorkspaceEdit
+            : redoWorkspaceEdit;
       } else {
         if (!workspaceActive || !hasMedia) return;
         action = WORKSPACE_ACTIONS[command];
@@ -243,6 +267,7 @@ export const ShortcutManager: FC<{
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     canOpenMedia,
+    activeScreen.screen,
     hasMedia,
     hasPlannedRuns,
     isMac,

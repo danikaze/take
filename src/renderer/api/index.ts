@@ -48,6 +48,7 @@ export {
   dismissRun,
   listJobs,
   listRuns,
+  restorePendingJobs,
   runAllJobs,
   runJobAlone,
   startRun,

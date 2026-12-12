@@ -10,6 +10,10 @@ import type { SubtitleCue } from '@shared/media';
 
 import { log } from './logs';
 import { startJobsSync } from './private/jobs-sync';
+import {
+  flushWorkspaceActions,
+  recordPendingAction,
+} from './private/workspace-history';
 
 /**
  * Jobs state: the renderer's MIRROR of the main process's jobs and runs —
@@ -199,32 +203,6 @@ function sendJobRequest(action: string, request: Promise<void>): void {
 }
 
 /**
- * Serializes cue staging by source and track. Run admission waits for these
- * writes so it freezes the latest workspace revision.
- */
-const pendingCueWrites = new Map<string, Promise<void>>();
-
-export function queueCueWrite(key: string, update: () => Promise<void>): void {
-  const previous = pendingCueWrites.get(key) ?? Promise.resolve();
-  const write = previous
-    .then(async () => {
-      if (pendingCueWrites.get(key) === write) await update();
-    })
-    .catch((error: unknown) => {
-      log.error('Could not stage subtitle edits:', error);
-    })
-    .finally(() => {
-      if (pendingCueWrites.get(key) === write) pendingCueWrites.delete(key);
-    });
-  pendingCueWrites.set(key, write);
-}
-
-async function flushCueWrites(): Promise<void> {
-  while (pendingCueWrites.size > 0)
-    await Promise.all(pendingCueWrites.values());
-}
-
-/**
  * Runs a planned run now — every job in it — `running`, or `queued` while
  * another run is in progress (the queue is serial today). On a failed run
  * this is Retry: main re-plans its jobs and admits them.
@@ -234,7 +212,7 @@ async function flushCueWrites(): Promise<void> {
 export function runNow(runId: string): void {
   sendJobRequest(
     `start run ${runId}`,
-    flushCueWrites().then(() => api.startRun(runId))
+    flushWorkspaceActions().then(() => api.startRun(runId))
   );
 }
 
@@ -248,7 +226,7 @@ export function runNow(runId: string): void {
 export function runOnly(jobId: string): void {
   sendJobRequest(
     `run job ${jobId} alone`,
-    flushCueWrites().then(() => api.runJobAlone(jobId))
+    flushWorkspaceActions().then(() => api.runJobAlone(jobId))
   );
 }
 
@@ -276,7 +254,10 @@ export const retryRun = runNow;
  * @param jobId - The job to discard.
  */
 export function discardJob(jobId: string): void {
-  sendJobRequest(`discard job ${jobId}`, api.discardJob(jobId));
+  sendJobRequest(
+    `discard job ${jobId}`,
+    recordPendingAction(() => api.discardJob(jobId))
+  );
 }
 
 /** Discards a planned run's jobs, or all planned jobs when called without an ID. */
@@ -285,7 +266,7 @@ function discardPlannedRuns(runId?: string): void {
     runId === undefined
       ? 'discard all planned runs'
       : `discard planned run ${runId}`,
-    api.discardPlannedRuns(runId)
+    recordPendingAction(() => api.discardPlannedRuns(runId))
   );
 }
 
@@ -303,7 +284,7 @@ export function dismissRun(runId: string): void {
 export function runAllJobs(): void {
   sendJobRequest(
     'run all the planned runs',
-    flushCueWrites().then(() => api.runAllJobs())
+    flushWorkspaceActions().then(() => api.runAllJobs())
   );
 }
 

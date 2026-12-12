@@ -13,7 +13,13 @@ export type CueMoveTarget = Pick<SubtitleCue, 'start' | 'end'> & {
 };
 export type MoveCueGroup = (
   targets: readonly CueMoveTarget[],
-  shift: Milliseconds
+  shift: Milliseconds,
+  gesture: object
+) => void;
+export type ChangeTimelineCue = (
+  index: number,
+  cue: SubtitleCue,
+  gesture: object
 ) => void;
 
 export type CueDragMode = 'move' | 'start' | 'end';

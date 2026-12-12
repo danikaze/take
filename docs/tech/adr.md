@@ -28,6 +28,10 @@
 
 **Current.** Main owns queue state. Serial admission avoids dependency and concurrency complexity. Runs became first-class when same-source structural changes and extraction could share one FFmpeg pass and avoid competing remux outputs. Grouping couples all outputs' failure and completion and makes consent a run-level concern. The original one-card-per-job display was superseded by run groups. See [queue internals](media-pipeline.md#planning-and-queue).
 
+## Pending workspace history
+
+**Current.** The renderer records pending job changes together with cue-overlay revisions in one chronological history. The job manager compares expected pending inputs before restoring a group and replans once after applying it. Restoration preserves job IDs because track positions and metadata refer to them. Admitted and completed jobs remain under the run lifecycle. See [renderer state](renderer.md#state-management).
+
 ## Native preview and audio fallback
 
 **Current.** Enable Blink AudioVideoTracks to switch native tracks without encoding. Chromium omits unsupported tracks, so convert only selected unsupported audio and sync it to the video. Prefer low-cost Opus and fall back to AAC. Use per-launch copies for playback and persist completed cache entries. The Windows pending-delete issue requires releasing streams and asynchronously waiting before shutdown. See [media services](media-pipeline.md#cache-and-audio-proxies).

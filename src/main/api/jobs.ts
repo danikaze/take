@@ -206,6 +206,39 @@ export const jobsHandlers: AppApi['jobs'] = {
     getManager().discardPlanned(runId);
   },
 
+  async restorePending(changes) {
+    if (!Array.isArray(changes)) throw new Error('Invalid pending job changes');
+    const ids = new Set<string>();
+    for (const change of changes) {
+      if (!change || (!change.before && !change.after))
+        throw new Error('Invalid pending job change');
+      assertId(change.id);
+      if (ids.has(change.id)) throw new Error('Duplicate pending job change');
+      ids.add(change.id);
+      for (const job of [change.before, change.after]) {
+        if (job === undefined) continue;
+        if (
+          !job ||
+          job.id !== change.id ||
+          job.status !== 'pending' ||
+          !isJobType(job.type) ||
+          !isJobSpec(job.type, job.input) ||
+          typeof job.input.outputPath !== 'string' ||
+          !isAbsolute(job.input.outputPath)
+        )
+          throw new Error('Invalid pending job revision');
+        assertJobPaths(job.type, job.input);
+      }
+    }
+    const jobs = getManager();
+    if (!jobs.restorePending(changes)) return false;
+    emitApiEvent(
+      'jobs.order',
+      jobs.list().map(({ id }) => id)
+    );
+    return true;
+  },
+
   async dismiss(runId) {
     assertId(runId);
     getManager().dismiss(runId);

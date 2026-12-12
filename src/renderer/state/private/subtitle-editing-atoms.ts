@@ -32,6 +32,8 @@ export const cueEditsAtom = atom<ReadonlyMap<number | string, CueEdits>>(
   new Map()
 );
 
+export type CueEditRevision = CueEdits | undefined;
+
 /** Selected indices in the active track's full cue list. */
 export const selectedCueIndicesAtom = atom<ReadonlySet<number>>(
   new Set<number>()

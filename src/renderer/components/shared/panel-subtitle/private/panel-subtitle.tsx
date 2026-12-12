@@ -71,7 +71,7 @@ export type PanelSubtitleProps = {
   onRevealCue?: (index: number) => void;
   onSelectMatchingCues?: (indices: readonly number[]) => void;
   /** Called with the cue index and the updated cue on any edit (text/times). */
-  onCueChange?: (index: number, cue: SubtitleCue) => void;
+  onCueChange?: (index: number, cue: SubtitleCue, editGroup?: object) => void;
   onReplaceCueTexts?: (updates: ReadonlyMap<number, string>) => void;
   onAddCueAfter?: (index?: number) => void;
   onRemoveCue?: (index: number) => void;
@@ -362,9 +362,9 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
           cue={selectedCue}
           textareaRef={textarea}
           highlight={findOpen ? selectedRange : undefined}
-          onChange={(cue) => {
+          onChange={(cue, editGroup) => {
             if (selectedIndex === undefined) return;
-            onCueChange?.(selectedIndex, cue);
+            onCueChange?.(selectedIndex, cue, editGroup);
           }}
         />
       )}

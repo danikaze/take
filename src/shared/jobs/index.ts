@@ -7,6 +7,13 @@ import type {
 import type { Bytes, Milliseconds, Seconds } from '@shared/types';
 import { isOneOf } from '@shared/utils/one-of';
 
+/** An atomic change to one pending job; an absent revision means no job. */
+export type PendingJobChange = {
+  id: string;
+  before?: Job;
+  after?: Job;
+};
+
 /**
  * Job and run data types shared by every side of the app: the background
  * ffmpeg operations the main process's job manager owns (`src/main/jobs`),

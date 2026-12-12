@@ -119,7 +119,7 @@ export type PanelStreamsProps = {
   /** Called with the stream index by a row's "stage removal" action; omitted = hidden. */
   onRemoveStream?: (index: number) => void;
   /** Moves one or more same-type streams to the target stream. */
-  onReorderStreams?: (from: number, to: number) => void;
+  onReorderStreams?: (from: number, to: number, drag?: boolean) => void;
 };
 
 /** The Streams filter options and their type icons. */
@@ -421,7 +421,7 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
               ) {
                 setDrag(undefined);
               } else if (commit) {
-                onReorderStreams?.(from, to);
+                onReorderStreams?.(from, to, true);
               } else {
                 setDrag((current) =>
                   current?.from === from && current.to === to

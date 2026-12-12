@@ -143,6 +143,47 @@ describe('createJobManager', () => {
     ) => manager.create('add-stream', { source, file }),
   };
 
+  it('restores discarded jobs with their original IDs and positions', () => {
+    const first = stage.add();
+    const second = stage.remove();
+    const third = stage.extract();
+    manager.discard(first.id);
+    manager.discard(second.id);
+    expect(
+      manager.restorePending([
+        { id: first.id, after: first },
+        { id: second.id, after: second },
+      ])
+    ).toBe(true);
+    expect(manager.list().map(({ id }) => id)).toEqual([
+      first.id,
+      second.id,
+      third.id,
+    ]);
+    expect(manager.runs()[0]?.jobIds).toEqual([first.id, second.id, third.id]);
+  });
+
+  it('rejects an entire restore that touches an admitted or completed job', async () => {
+    const extract = stage.extract();
+    manager.run(extract.runId);
+    const running = await executor.started(1);
+    const pending = stage.add(EXTERNAL_SUBTITLE, OTHER_SOURCE);
+    const changes = [
+      { id: pending.id, before: pending },
+      { id: extract.id, before: extract },
+    ];
+    expect(manager.restorePending(changes)).toBe(false);
+    running.resolve(done('/media/sample.eng.srt', 4321));
+    await vi.waitFor(() => expect(manager.list()[0]?.status).toBe('done'));
+    expect(manager.restorePending(changes)).toBe(false);
+    expect(manager.list()).toContainEqual(pending);
+    manager.dismissDone();
+    expect(manager.restorePending([{ id: extract.id, after: extract }])).toBe(
+      false
+    );
+    expect(manager.list()).toEqual([pending]);
+  });
+
   describe('create', () => {
     it('adds a pending job, oldest first, with a derived output path, inside a planned run', () => {
       const extract = stage.extract();

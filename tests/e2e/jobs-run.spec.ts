@@ -137,11 +137,21 @@ test('discards every pending job in one card or across all pending cards', async
     await expect(first).toHaveCount(0);
     await expect(second).toBeVisible();
     await expect(headerDiscard).toHaveCount(0);
+    await window.keyboard.press('ControlOrMeta+Z');
+    await expect(first).toBeVisible();
+    await expect(second).toBeVisible();
+    await window.keyboard.press('ControlOrMeta+Shift+Z');
+    await expect(first).toHaveCount(0);
 
     await stageRemoval('first.mkv', 1);
     await headerDiscard.click();
     await expect(window.getByText('Nothing here yet')).toBeVisible();
     await expect(headerDiscard).toHaveCount(0);
+    await window.keyboard.press('ControlOrMeta+Z');
+    await expect(first).toBeVisible();
+    await expect(second).toBeVisible();
+    await window.keyboard.press('ControlOrMeta+Shift+Z');
+    await expect(window.getByText('Nothing here yet')).toBeVisible();
   } finally {
     await closeAppDiscardingEdits(app);
   }
@@ -251,6 +261,18 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
     await window
       .getByRole('button', { name: 'Merge selected subtitles' })
       .click();
+    await expect(streamRow(window, 8)).toContainText('English + Japanese');
+    await window.keyboard.press('ControlOrMeta+Z');
+    await expect(streamRow(window, 8)).toHaveCount(0);
+    await window.keyboard.press('ControlOrMeta+Z');
+    await expect(staged.getByText('jpn', { exact: true })).toHaveCount(0);
+    await window.keyboard.press('ControlOrMeta+Z');
+    await expect(staged).toHaveCount(0);
+    await window.keyboard.press('ControlOrMeta+Shift+Z');
+    await expect(staged).toContainText('extra.srt');
+    await window.keyboard.press('ControlOrMeta+Shift+Z');
+    await expect(staged.getByText('jpn', { exact: true })).toBeVisible();
+    await window.keyboard.press('ControlOrMeta+Shift+Z');
     await expect(streamRow(window, 8)).toContainText('English + Japanese');
 
     await window.getByRole('button', { name: 'Run jobs', exact: true }).click();
@@ -410,6 +432,10 @@ test('previews the merged run, runs an extraction alone and a removal for real, 
   await audioSelector.click();
   await expect(window.getByRole('option', { name: /^#2 / })).toHaveCount(0);
   await window.keyboard.press('Escape');
+  await window.keyboard.press('ControlOrMeta+Z');
+  await expect(window.getByText('1 job pending')).toBeVisible();
+  await window.keyboard.press('ControlOrMeta+Shift+Z');
+  await expect(window.getByText('2 jobs pending')).toBeVisible();
 
   const navRail = window.getByRole('navigation', { name: 'Screens' });
   await navRail.getByRole('button', { name: 'Jobs' }).click();
@@ -635,7 +661,74 @@ test('adds the first cue to an empty SRT', async () => {
   }
 });
 
-test('deletes only the selected subtitle cues with Delete', async () => {
+test('undoes each cue text edit as one operation', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 1280, height: 800 });
+    test.skip(
+      !isFfmpegReady(await readFfmpegStatus(window)),
+      'no ffmpeg/ffprobe install detected'
+    );
+    const source = await copyAsset('sample-multitrack.mkv');
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      source
+    );
+    await streamRow(window, 3).click();
+    const panel = window
+      .getByRole('heading', { name: 'Subtitles' })
+      .locator('../..');
+    const first = panel.getByRole('row', { name: /Where are we/ });
+    const last = panel.getByRole('row', { name: /Run!/ });
+    const editor = panel.locator('textarea');
+    await first.click();
+    const firstText = await editor.inputValue();
+    await editor.fill('');
+    await editor.pressSequentially('First revision');
+    await streamRow(window, 3)
+      .getByRole('button', { name: 'Extract to file' })
+      .click();
+    await expect(window.getByText('2 jobs pending')).toBeVisible();
+    await last.click();
+    const lastText = await editor.inputValue();
+    await editor.fill('');
+    await editor.pressSequentially('Last revision');
+
+    await editor.press('ControlOrMeta+Z');
+    await expect(editor).toHaveValue(lastText);
+    await expect(
+      panel.getByRole('row', { name: /First revision/ })
+    ).toBeVisible();
+    await expect(window.getByText('2 jobs pending')).toBeVisible();
+    await editor.press('ControlOrMeta+Z');
+    await expect(window.getByText('1 job pending')).toBeVisible();
+    await expect(
+      panel.getByRole('row', { name: /First revision/ })
+    ).toBeVisible();
+    await editor.press('ControlOrMeta+Z');
+    await expect(first).toContainText(firstText);
+    await expect(window.getByText('1 job pending')).toHaveCount(0);
+
+    await editor.press('ControlOrMeta+Shift+Z');
+    await expect(
+      panel.getByRole('row', { name: /First revision/ })
+    ).toBeVisible();
+    await expect(editor).toHaveValue(lastText);
+    await editor.press('ControlOrMeta+Shift+Z');
+    await expect(window.getByText('2 jobs pending')).toBeVisible();
+    await expect(editor).toHaveValue(lastText);
+    await editor.press('ControlOrMeta+Shift+Z');
+    await expect(editor).toHaveValue('Last revision');
+    await expect(window.getByText('2 jobs pending')).toBeVisible();
+  } finally {
+    await closeAppDiscardingEdits(app);
+  }
+});
+
+test('deletes selected subtitle cues and updates the pending job on undo and redo', async () => {
   const app = await electron.launch({
     args: launchArgs(await createUserDataDir()),
   });
@@ -674,6 +767,30 @@ test('deletes only the selected subtitle cues with Delete', async () => {
     await expect(last).toHaveCount(0);
     await expect(middle).toHaveAttribute('aria-selected', 'true');
     await expect(window.getByText('1 job pending')).toBeVisible();
+
+    await window.keyboard.press('ControlOrMeta+Z');
+    await expect(first).toBeVisible();
+    await expect(last).toBeVisible();
+    await expect(middle).toHaveAttribute('aria-selected', 'true');
+    await expect(window.getByText('1 job pending')).toHaveCount(0);
+
+    await window.keyboard.press('ControlOrMeta+Shift+Z');
+    await expect(first).toHaveCount(0);
+    await expect(last).toHaveCount(0);
+    await expect(window.getByText('1 job pending')).toBeVisible();
+
+    await window.keyboard.press('ControlOrMeta+Z');
+    await expect(first).toBeVisible();
+    await expect(last).toBeVisible();
+    await expect(window.getByText('1 job pending')).toHaveCount(0);
+
+    await middle.click();
+    await window.keyboard.press('Delete');
+    await expect(middle).toHaveCount(0);
+    await window.keyboard.press('ControlOrMeta+Shift+Z');
+    await expect(first).toBeVisible();
+    await expect(last).toBeVisible();
+    await expect(middle).toHaveCount(0);
   } finally {
     await closeAppDiscardingEdits(app);
   }
@@ -1441,6 +1558,10 @@ test('merges selected subtitles and exports the staged SRT independently', async
     await merge.click();
     const staged = streamRow(window, 7);
     await expect(staged.getByText('staged')).toBeVisible();
+    await window.keyboard.press('ControlOrMeta+Z');
+    await expect(staged).toHaveCount(0);
+    await window.keyboard.press('ControlOrMeta+Shift+Z');
+    await expect(staged.getByText('staged')).toBeVisible();
     const mergedFlags = (row: Locator) =>
       row
         .getByText('mul', { exact: true })
@@ -1751,6 +1872,49 @@ for (const [sourceExtension, extension] of [
   });
 }
 
+test('undoes and redoes an entire Organize operation', async () => {
+  const app = await electron.launch({
+    args: launchArgs(
+      await createUserDataDir({
+        preferredLanguageOrder: ['ja'],
+        organizeRemoveTitleMatches: ['forced'],
+      })
+    ),
+  });
+  try {
+    const window = await app.firstWindow();
+    test.skip(
+      !isFfmpegReady(await readFfmpegStatus(window)),
+      'no ffmpeg/ffprobe install detected'
+    );
+    const source = await copyAsset('sample-multitrack.mkv');
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      source
+    );
+    await expect(streamRow(window, 5)).toContainText('English (forced)');
+    const order = () =>
+      window
+        .locator('[data-stream-index]')
+        .evaluateAll((rows) =>
+          rows.map((row) => row.getAttribute('data-stream-index'))
+        );
+    const original = await order();
+    await window.getByRole('button', { name: 'Organize', exact: true }).click();
+    await expect(window.getByText('2 jobs pending')).toBeVisible();
+    const organized = await order();
+    expect(organized).not.toEqual(original);
+    await window.keyboard.press('ControlOrMeta+Z');
+    await expect.poll(order).toEqual(original);
+    await expect(window.getByText('2 jobs pending')).toHaveCount(0);
+    await window.keyboard.press('ControlOrMeta+Shift+Z');
+    await expect.poll(order).toEqual(organized);
+    await expect(window.getByText('2 jobs pending')).toBeVisible();
+  } finally {
+    await closeAppDiscardingEdits(app);
+  }
+});
+
 test('stream drags coalesce and preserve mixed stream positions in the edited copy', async () => {
   const app = await electron.launch({
     args: launchArgs(await createUserDataDir()),
@@ -1844,6 +2008,10 @@ test('stream drags coalesce and preserve mixed stream positions in the edited co
     await streamRow(window, 1).click({ modifiers: ['Control'] });
     await dragTo(1, 3);
     await expect.poll(order).toEqual(['0', '4', '2', '1', '3']);
+    await window.keyboard.press('ControlOrMeta+Z');
+    await expect.poll(order).toEqual(['0', '1', '2', '3', '4']);
+    await window.keyboard.press('ControlOrMeta+Shift+Z');
+    await expect.poll(order).toEqual(['0', '4', '2', '1', '3']);
 
     const directory = path.dirname(source);
     const firstAddition = path.join(directory, 'first.srt');
@@ -1854,6 +2022,11 @@ test('stream drags coalesce and preserve mixed stream positions in the edited co
     await dropFile(preview, firstAddition);
     await expect(streamRow(window, 5)).toContainText('first.srt');
     await dropFile(preview, secondAddition);
+    await expect(streamRow(window, 6)).toContainText('second.srt');
+    await window.keyboard.press('ControlOrMeta+Z');
+    await expect(streamRow(window, 6)).toHaveCount(0);
+    await expect.poll(order).toEqual(['0', '4', '2', '1', '3', '5']);
+    await window.keyboard.press('ControlOrMeta+Shift+Z');
     await expect(streamRow(window, 6)).toContainText('second.srt');
 
     await grip(6).press('ArrowUp');

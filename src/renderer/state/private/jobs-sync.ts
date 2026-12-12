@@ -58,6 +58,14 @@ export function startJobsSync(
       drop(jobsAtom, id);
       forgetJob(id);
     }),
+    onApiEvent('jobs.order', (ids) => {
+      const positions = new Map(ids.map((id, index) => [id, index]));
+      store.set(jobsAtom, (jobs) =>
+        jobs.toSorted(
+          (a, b) => (positions.get(b.id) ?? -1) - (positions.get(a.id) ?? -1)
+        )
+      );
+    }),
     onApiEvent('jobs.runChanged', (run) => upsert(runsAtom, run)),
     onApiEvent('jobs.runRemoved', ({ id }) => {
       drop(runsAtom, id);

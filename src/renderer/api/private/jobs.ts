@@ -31,6 +31,8 @@ export const discardJob: AppApi['jobs']['discard'] = (jobId) =>
   bridge().jobs.discard(jobId);
 export const discardPlannedRuns: AppApi['jobs']['discardPlanned'] = (runId) =>
   bridge().jobs.discardPlanned(runId);
+export const restorePendingJobs: AppApi['jobs']['restorePending'] = (changes) =>
+  bridge().jobs.restorePending(changes);
 export const dismissRun: AppApi['jobs']['dismiss'] = (runId) =>
   bridge().jobs.dismiss(runId);
 export const dismissDoneRuns: AppApi['jobs']['dismissDone'] = () =>

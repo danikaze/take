@@ -86,7 +86,7 @@ import {
 import { addedStreamType } from '@shared/utils/stream-file';
 
 import { readAppInfo } from './app-info';
-import { discardJob, jobsAtom, runOnly, stageJob } from './jobs';
+import { jobsAtom, runOnly, stageJob } from './jobs';
 import { log } from './logs';
 import { applyCueEdits } from './private/cue-edits';
 import {
@@ -106,6 +106,10 @@ import {
   selectedCueIndexAtom,
   selectedCueIndicesAtom,
 } from './private/subtitle-editing-atoms';
+import {
+  recordPendingAction,
+  resetWorkspaceHistory,
+} from './private/workspace-history';
 import { readSetting, writeSetting } from './settings';
 
 /** Opens the loaded media file's folder in the system file manager. */
@@ -1216,7 +1220,13 @@ function discardStagedJobs(): void {
         (job.status === 'pending' || job.status === 'queued') &&
         job.input.source.path === media.file.path
     );
-  for (const job of staged) discardJob(job.id);
+  for (const job of staged) discardWithoutHistory(job.id);
+}
+
+function discardWithoutHistory(jobId: string): void {
+  void discardJobApi(jobId).catch((error: unknown) =>
+    log.error(`Could not discard job ${jobId}:`, error)
+  );
 }
 
 /**
@@ -1234,7 +1244,7 @@ function discardIfOrphaned(job: Job, sourcePath: string): void {
   log.debug(
     `Discarded the ${job.type} job ${job.id}: ${sourcePath} closed while it was being staged`
   );
-  discardJob(job.id);
+  discardWithoutHistory(job.id);
 }
 
 /**
@@ -1259,6 +1269,7 @@ function resetWorkspace(
   isDemo = false
 ): void {
   loadGeneration += 1;
+  resetWorkspaceHistory();
   store.set(downloadedSubtitleRatesAtom, new Map());
   store.set(selectedStreamsAtom, []);
   store.set(selectedStagedSubtitleJobAtom, undefined);
@@ -2009,12 +2020,14 @@ export function addDroppedStream(file: File): void {
   if (!store.get(loadedMediaAtom)) return;
   const path = droppedFilePath(file);
   if (path === undefined) return;
-  void stageAddition({
-    path,
-    name: file.name,
-    container: fileExtension(file.name).toLowerCase(),
-    size: file.size,
-  });
+  void recordPendingAction(() =>
+    stageAddition({
+      path,
+      name: file.name,
+      container: fileExtension(file.name).toLowerCase(),
+      size: file.size,
+    })
+  );
 }
 
 /**
@@ -2507,18 +2520,25 @@ async function organizeStreams(start: boolean): Promise<void> {
  * @param index - The stream's container index (real or staged row).
  */
 export function stageRemoveStream(index: number): void {
+  void recordPendingAction(() => toggleStreamRemoval(index)).catch(
+    (error: unknown) =>
+      log.error(`Could not change removal for stream #${index}:`, error)
+  );
+}
+
+async function toggleStreamRemoval(index: number): Promise<void> {
   const removalJobId = store.get(stagedRemovalsAtom).get(index);
-  if (removalJobId !== undefined) return discardJob(removalJobId);
+  if (removalJobId !== undefined) return discardJobApi(removalJobId);
   const addition = store
     .get(stagedAdditionsAtom)
     .find((entry) => entry.stream.index === index);
-  if (addition) return discardJob(addition.jobId);
+  if (addition) return discardJobApi(addition.jobId);
   if (pendingRemovals.has(index)) return;
   const media = store.get(loadedMediaAtom);
   const stream = media?.streams.find((entry) => entry.index === index);
   if (!media || !stream || stream.readonly) return;
   pendingRemovals.add(index);
-  void stageJob('remove-stream', { source: media.file, stream })
+  await stageJob('remove-stream', { source: media.file, stream })
     .then((job) => discardIfOrphaned(job, media.file.path))
     .catch((error: unknown) => {
       log.error(
@@ -2545,11 +2565,13 @@ export async function stageAddStream(): Promise<void> {
       log.warn(`Unsupported stream file picked: ${path}`);
       return;
     }
-    void stageAddition({
-      path,
-      name: fileBaseName(path),
-      container: fileExtension(path).toLowerCase(),
-    });
+    void recordPendingAction(() =>
+      stageAddition({
+        path,
+        name: fileBaseName(path),
+        container: fileExtension(path).toLowerCase(),
+      })
+    );
   } catch (error) {
     log.error('The add-stream dialog failed:', error);
   } finally {
@@ -2663,6 +2685,17 @@ export async function stageDownloadedSubtitles(
   generation: number,
   files: readonly DownloadedSubtitle[]
 ): Promise<number> {
+  return (
+    (await recordPendingAction(() =>
+      addDownloadedSubtitles(generation, files)
+    )) ?? 0
+  );
+}
+
+async function addDownloadedSubtitles(
+  generation: number,
+  files: readonly DownloadedSubtitle[]
+): Promise<number> {
   let staged = 0;
   for (const { sourceFps, ...file } of files) {
     if (generation !== loadGeneration) break;
@@ -2681,7 +2714,7 @@ export async function stageDownloadedSubtitles(
  * @param start - Whether to start the new extraction immediately.
  */
 export function extractStream(index: number, start = false): void {
-  void extractStreams([index], start);
+  void recordPendingAction(() => extractStreams([index], start));
 }
 
 /** Stages the whole selection before starting any of its jobs. */
@@ -2851,7 +2884,8 @@ async function mergeSelectedSubtitles(start: boolean): Promise<void> {
 /** Stages one extraction per selected stream using the row action's rules. */
 function extractSelectedStreams(start = false): void {
   if (!store.get(canExtractSelectedStreamsAtom)) return;
-  void extractStreams(store.get(selectedStreamIndicesAtom), start);
+  const indices = store.get(selectedStreamIndicesAtom);
+  void recordPendingAction(() => extractStreams(indices, start));
 }
 
 /**
@@ -3178,7 +3212,7 @@ export type StreamsPanelState = {
   stageAddStream: () => void;
   /** Stages/un-stages a removal (see {@link stageRemoveStream}). */
   stageRemoveStream: (index: number) => void;
-  reorderStreams?: (from: number, to: number) => Promise<void>;
+  reorderStreams?: (from: number, to: number, drag?: boolean) => Promise<void>;
   editStreamMetadata?: typeof editStreamMetadata;
   getStreamSize?: typeof getStreamSize;
   file?: FileDescriptor;
@@ -3211,24 +3245,34 @@ export function useStreamsPanel(): StreamsPanelState {
     extractSelectedStreams,
     canMergeSelectedSubtitles: useAtomValue(mergeSourcesAtom) !== undefined,
     loadingMergeSelection: useAtomValue(loadingMergeSelectionAtom),
-    mergeSelectedSubtitles,
+    mergeSelectedSubtitles: async (start) => {
+      await recordPendingAction(() => mergeSelectedSubtitles(start));
+    },
     selectStream,
     stageAddStream,
     stageRemoveStream,
     organizeStreams:
       demo || (reorder && reorder.status !== 'pending')
         ? undefined
-        : organizeStreams,
+        : async (start) => {
+            await recordPendingAction(() => organizeStreams(start));
+          },
     reorderStreams:
       demo || (reorder && reorder.status !== 'pending')
         ? undefined
-        : reorderStreams,
+        : async (from, to, drag) => {
+            await recordPendingAction(() => reorderStreams(from, to), {
+              group: drag ? 'stream-drag' : undefined,
+            });
+          },
     extractStream,
     getStreamSize: demo ? undefined : getStreamSize,
     editStreamMetadata:
       demo || (reorder && reorder.status !== 'pending')
         ? undefined
-        : editStreamMetadata,
+        : async (index, edit) => {
+            await recordPendingAction(() => editStreamMetadata(index, edit));
+          },
     hasStagedChanges: useAtomValue(hasStagedChangesAtom),
   };
 }
