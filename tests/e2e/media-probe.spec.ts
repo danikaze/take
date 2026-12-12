@@ -427,7 +427,7 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
     const { x, y, width, height } = (await target.boundingBox())!;
     await window.mouse.move(x + width / 2, y + height / 2);
     await window.mouse.down();
-    await window.mouse.move(x + width / 2 + dx, y + height / 2);
+    await window.mouse.move(x + width / 2 + dx, y + height / 2, { steps: 8 });
     await whileDragging?.();
     await expect(seekBar).toHaveAttribute('aria-valuenow', playhead);
     await window.mouse.up();
@@ -440,6 +440,15 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
   const movedAlone = await dragSecondCue('body');
   expect(movedAlone.x).toBeGreaterThan(secondBlock.x);
   expect(await neighbor.boundingBox()).toEqual(neighborBefore);
+  await window.keyboard.press('ControlOrMeta+Z');
+  await expect.poll(() => secondCue.boundingBox()).toEqual(secondBlock);
+  const cancelledBeforeRedo = await dragSecondCue('body', 24, async () => {
+    await expect.poll(() => secondCue.boundingBox()).not.toEqual(secondBlock);
+    await window.keyboard.press('Escape');
+  });
+  expect(cancelledBeforeRedo).toEqual(secondBlock);
+  await window.keyboard.press('ControlOrMeta+Shift+Z');
+  await expect.poll(() => secondCue.boundingBox()).toEqual(movedAlone);
 
   await neighbor.click();
   await secondCue.click({ modifiers: ['Control'] });
@@ -469,6 +478,12 @@ test("lists a dropped file's streams as ffprobe reports them", async () => {
     0
   );
   expect(moved.width).toBeCloseTo(secondBlock.width, 0);
+  await window.keyboard.press('ControlOrMeta+Z');
+  await expect.poll(() => secondCue.boundingBox()).toEqual(movedAlone);
+  await expect.poll(() => neighbor.boundingBox()).toEqual(neighborBefore);
+  await window.keyboard.press('ControlOrMeta+Shift+Z');
+  await expect.poll(() => secondCue.boundingBox()).toEqual(moved);
+  await expect.poll(() => neighbor.boundingBox()).toEqual(neighborMoved);
   const cancelledTrim = await dragSecondCue('start', 24, async () => {
     await expect.poll(() => secondCue.boundingBox()).not.toEqual(moved);
     await window.keyboard.press('Escape');

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 import {
   buildRunArgs,
@@ -24,6 +25,7 @@ import type {
   JobOf,
   JobSpecs,
   JobType,
+  PendingJobChange,
   Run,
   RunError,
   RunProgress,
@@ -44,6 +46,13 @@ import { addedStreamType } from '@shared/utils/stream-file';
 import { compileRuns } from './compile-runs';
 import { defaultOutputPath, editedOutputPath } from './output-path';
 import { planRun } from './plan-run';
+
+function numberedOutputPath(defaultPath: string, suffix: number): string {
+  return siblingFilePath(
+    defaultPath,
+    `${fileStem(defaultPath)}.${suffix}.${fileExtension(defaultPath)}`
+  );
+}
 
 /**
  * The job manager's events, each carrying a FULL new snapshot or the id of
@@ -203,6 +212,7 @@ export type JobManager = {
   discard(jobId: string): void;
   /** Discards one planned run, or all planned runs when no ID is supplied. */
   discardPlanned(runId?: string): void;
+  restorePending(changes: readonly PendingJobChange[]): boolean;
   /**
    * Removes a finished (`done`/`failed`) run together with its jobs — the
    * card's Dismiss. Any other status is a no-op.
@@ -440,6 +450,8 @@ export function createJobManager(options: JobManagerOptions): JobManager {
   const now = options.now ?? Date.now;
   const emitter = createEmitter<JobManagerEvents>();
   let jobs: readonly Job[] = [];
+  const jobOrder = new Map<string, number>();
+  const dismissedCompletedJobs = new Set<string>();
   let runs: readonly Run[] = [];
   let editedOutputFormat = options.editedOutputFormat ?? 'source';
 
@@ -505,7 +517,9 @@ export function createJobManager(options: JobManagerOptions): JobManager {
   }
 
   function removeJob(id: string): void {
-    if (!findJob(id)) return;
+    const job = findJob(id);
+    if (!job) return;
+    if (job.status === 'done') dismissedCompletedJobs.add(id);
     jobs = jobs.filter((job) => job.id !== id);
     emitter.emit('removed', id);
   }
@@ -778,6 +792,7 @@ export function createJobManager(options: JobManagerOptions): JobManager {
     jobs = initial;
     const finished = new Map<string, Run>();
     for (const job of initial) {
+      jobOrder.set(job.id, jobOrder.size);
       if (job.status !== 'done' && job.status !== 'failed') continue;
       const runId = job.runId === '' ? newId() : job.runId;
       const run = finished.get(runId);
@@ -872,13 +887,8 @@ export function createJobManager(options: JobManagerOptions): JobManager {
             .filter((job) => ACTIVE_JOB_STATUSES.includes(job.status))
             .map((job) => job.input.outputPath)
         );
-        const stem = fileStem(defaultPath);
-        const extension = fileExtension(defaultPath);
         for (let suffix = 2; reserved.has(outputPath); suffix += 1) {
-          outputPath = siblingFilePath(
-            defaultPath,
-            `${stem}.${suffix}.${extension}`
-          );
+          outputPath = numberedOutputPath(defaultPath, suffix);
         }
       }
       const input = {
@@ -892,6 +902,7 @@ export function createJobManager(options: JobManagerOptions): JobManager {
         input,
         runId: '',
       };
+      jobOrder.set(job.id, jobOrder.size);
       jobs = [...jobs, job as Job];
       log.debug(
         `Staged ${type} job ${job.id}: ${spec.source.path} → ${input.outputPath}`
@@ -1036,6 +1047,81 @@ export function createJobManager(options: JobManagerOptions): JobManager {
         }
       }
       replan();
+    },
+
+    restorePending(changes) {
+      for (const { id, before } of changes) {
+        if (!jobOrder.has(id) || dismissedCompletedJobs.has(id)) return false;
+        const current = findJob(id);
+        const expected = before;
+        if (!current && !expected) continue;
+        if (
+          !current ||
+          !expected ||
+          current.status !== 'pending' ||
+          current.type !== expected.type
+        )
+          return false;
+        const input = isStructuralJob(current)
+          ? { ...current.input, outputPath: expected.input.outputPath }
+          : current.input;
+        if (!isDeepStrictEqual(input, expected.input)) return false;
+      }
+      const ids = new Set(changes.map(({ id }) => id));
+      const previous = new Map(jobs.map((job) => [job.id, job]));
+      const restored = changes.flatMap(({ after }) => (after ? [after] : []));
+      const next = jobs.filter(({ id }) => !ids.has(id));
+      const reserved = new Set(
+        next
+          .filter(
+            (job) =>
+              job.type === 'extract-stream' &&
+              ACTIVE_JOB_STATUSES.includes(job.status)
+          )
+          .map((job) => job.input.outputPath)
+      );
+      for (const job of restored) {
+        const defaultPath = defaultOutputPath(
+          job.type,
+          job.input,
+          editedOutputFormat
+        );
+        const outputPath = isStructuralJob(job)
+          ? defaultPath
+          : job.input.outputPath;
+        if (!isStructuralJob(job)) {
+          // Restored extraction names follow the same default and suffix as create().
+          const stem = fileStem(defaultPath);
+          const suffix = Number(fileStem(outputPath).slice(stem.length + 1));
+          if (
+            outputPath !== defaultPath &&
+            (!Number.isSafeInteger(suffix) ||
+              suffix < 2 ||
+              outputPath !== numberedOutputPath(defaultPath, suffix))
+          )
+            return false;
+          if (reserved.has(outputPath)) return false;
+          reserved.add(outputPath);
+        }
+        next.push({
+          id: job.id,
+          type: job.type,
+          input: { ...job.input, outputPath },
+          status: 'pending',
+          runId: previous.get(job.id)?.runId ?? '',
+        } as Job);
+      }
+      // Creation order is stable even when unrelated finished jobs were dismissed.
+      jobs = next.sort((a, b) => jobOrder.get(a.id)! - jobOrder.get(b.id)!);
+      for (const { id, after } of changes) {
+        if (!after) emitter.emit('removed', id);
+      }
+      replan();
+      for (const job of restored) {
+        const current = findJob(job.id);
+        if (current) emitter.emit('changed', current);
+      }
+      return true;
     },
 
     discardPlanned(runId) {

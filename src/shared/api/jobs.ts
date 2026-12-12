@@ -6,7 +6,14 @@
  * renderer's `state/jobs.ts` mirrors them. Implementations live in
  * `src/main/api/jobs.ts`.
  */
-import type { Job, JobOf, JobSpecs, JobType, Run } from '@shared/jobs';
+import type {
+  Job,
+  JobOf,
+  JobSpecs,
+  JobType,
+  PendingJobChange,
+  Run,
+} from '@shared/jobs';
 import type { SubtitleCue } from '@shared/media';
 
 /** Methods of the `jobs` namespace: create and drive the main-owned jobs and runs. */
@@ -47,6 +54,8 @@ export type JobsApiNamespace = {
   discard(jobId: string): Promise<void>;
   /** Discards one planned run, or all planned runs when no ID is supplied. */
   discardPlanned(runId?: string): Promise<void>;
+  /** Atomically restores pending jobs if their expected revisions still match. */
+  restorePending(changes: readonly PendingJobChange[]): Promise<boolean>;
   /** Removes a finished (`done`/`failed`) run with its jobs (Dismiss). */
   dismiss(runId: string): Promise<void>;
   /** Removes every `done` run with its jobs (Clear finished); failed ones stay. */
@@ -69,6 +78,7 @@ export const JOBS_METHOD_NAMES = [
   'cancel',
   'discard',
   'discardPlanned',
+  'restorePending',
   'dismiss',
   'dismissDone',
 ] as const satisfies readonly (keyof JobsApiNamespace & string)[];
@@ -84,6 +94,8 @@ export type JobsApiEvents = {
   'jobs.changed': Job;
   /** A job left the list (discarded or dismissed with its run). */
   'jobs.removed': { id: string };
+  /** Oldest-first order after restoring jobs at their prior positions. */
+  'jobs.order': readonly string[];
   /** A run was planned or changed — its complete new snapshot. */
   'jobs.runChanged': Run;
   /** A run left the list (its jobs re-planned elsewhere, or dismissed). */
@@ -97,6 +109,7 @@ export type JobsApiEvents = {
 export const JOBS_EVENT_NAMES = [
   'jobs.changed',
   'jobs.removed',
+  'jobs.order',
   'jobs.runChanged',
   'jobs.runRemoved',
 ] as const satisfies readonly (keyof JobsApiEvents)[];

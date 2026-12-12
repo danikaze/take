@@ -12,7 +12,7 @@ export type SubtitleDetailsProps = {
   /** The selected cue, or `undefined` to show the "select a row" hint. */
   cue?: SubtitleCue;
   /** Called with the updated cue on any edit (text, start, end, duration). */
-  onChange?: (cue: SubtitleCue) => void;
+  onChange?: (cue: SubtitleCue, editGroup?: object) => void;
   textareaRef?: Ref<HTMLTextAreaElement>;
   highlight?: { start: number; end: number };
 };
@@ -36,7 +36,12 @@ export const SubtitleDetails: FC<SubtitleDetailsProps> = ({
 }) => {
   const mirror = useRef<HTMLDivElement>(null);
   const mark = useRef<HTMLElement>(null);
+  const textEditGroup = useRef<object | undefined>(undefined);
   const showHighlight = highlight && highlight.end > highlight.start;
+
+  useLayoutEffect(() => {
+    textEditGroup.current = undefined;
+  }, [cueIdentity]);
 
   useLayoutEffect(() => {
     if (!mirror.current || !mark.current) return;
@@ -85,12 +90,20 @@ export const SubtitleDetails: FC<SubtitleDetailsProps> = ({
               s
             </label>
           </div>
-          <div className="relative flex min-w-0 flex-1">
+          <div
+            className="relative flex min-w-0 flex-1"
+            data-cue-text-editor
+            onBlur={() => {
+              textEditGroup.current = undefined;
+            }}
+          >
             <Textarea
               ref={textareaRef}
               rows={4}
               value={cue.text}
-              onChange={(text) => onChange?.({ ...cue, text })}
+              onChange={(text) =>
+                onChange?.({ ...cue, text }, (textEditGroup.current ??= {}))
+              }
               className="min-w-0 flex-1 text-xs"
             />
             {showHighlight && (

@@ -76,6 +76,12 @@ State is the only caller of renderer IPC wrappers. Fetch-on-read atoms can cache
   offset nudge still moves time-edited cues with the rest of the stream);
   the edited cue list derives as pristine ⊕ overlay, so the diff IS the
   state.
+- [Workspace undo and redo](../../src/renderer/state/private/workspace-history.ts)
+  share a bounded chronological history of pending job
+  changes and cue-overlay revisions. The renderer serializes staging, discards,
+  and history restoration before run admission. Timeline drags, contiguous
+  stream drags, and focused cue text edits each share a history entry across
+  their updates.
 - **Playback position is a clock anchor, not a ticking number (decided).**
   `state/workspace.ts` anchors a `PlaybackClock`
   (`src/renderer/shared/playback`): a position plus a `performance.now()`

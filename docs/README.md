@@ -57,15 +57,15 @@ The app runs in Electron main, preload, and renderer processes. Cross-process co
 
 ### Renderer
 
-| Folder                                       | Responsibility                                                                                 |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| [renderer](../src/renderer/)                 | React bootstrap and shell, shortcut dispatch, and screen recovery                              |
-| [renderer/screens](../src/renderer/screens/) | Welcome, Workspace, Jobs, Settings, Logs, and About screen composition                         |
-| [renderer/components](#renderer-components)  | App components and design-system blocks                                                        |
-| [renderer/state](../src/renderer/state/)     | Jotai state domains for workspace, playback, subtitles, jobs, preferences, and other app state |
-| [renderer/api](../src/renderer/api/)         | Typed bridge wrappers called by state modules                                                  |
-| [renderer/shared](../src/renderer/shared/)   | Renderer-wide utilities such as the playback clock and cue identity                            |
-| [renderer/assets](../src/renderer/assets/)   | Semantic CSS tokens and the master app icon                                                    |
+| Folder                                       | Responsibility                                                                                   |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| [renderer](../src/renderer/)                 | React bootstrap and shell, shortcut dispatch, and screen recovery                                |
+| [renderer/screens](../src/renderer/screens/) | Welcome, Workspace, Jobs, Settings, Logs, and About screen composition                           |
+| [renderer/components](#renderer-components)  | App components and design-system blocks                                                          |
+| [renderer/state](../src/renderer/state/)     | Jotai state domains for workspace, playback, subtitles, jobs, workspace history, and preferences |
+| [renderer/api](../src/renderer/api/)         | Typed bridge wrappers called by state modules                                                    |
+| [renderer/shared](../src/renderer/shared/)   | Renderer-wide utilities such as the playback clock and cue identity                              |
+| [renderer/assets](../src/renderer/assets/)   | Semantic CSS tokens and the master app icon                                                      |
 
 ### Shared contracts
 

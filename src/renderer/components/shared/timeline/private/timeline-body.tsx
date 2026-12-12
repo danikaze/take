@@ -16,6 +16,7 @@ import { Tooltip } from '@renderer/components/ui/tooltip';
 import { cueKey, cueTimingSource } from '@renderer/shared/cue-identity';
 import { createCueSnap, findLinkedCueEdges } from '@renderer/shared/cue-move';
 import type {
+  ChangeTimelineCue,
   CueDragMode,
   CueSelectionModifiers,
   CueMoveTarget,
@@ -77,7 +78,7 @@ export type TimelineBodyProps = {
     seekToStart?: boolean
   ) => void;
   /** Edits the times of a cue in the lower lane. */
-  onChangeSecondaryCue?: (index: number, cue: SubtitleCue) => void;
+  onChangeSecondaryCue?: ChangeTimelineCue;
   onMoveSecondaryCueGroup?: MoveCueGroup;
   /** The playback clock, interpolated per animation frame while playing. */
   clock: PlaybackClock;
@@ -132,7 +133,7 @@ export type TimelineBodyProps = {
    * the whole cue (duration preserved), the left/right edge edits start/end
    * (the other bound preserved). Omit to disable drag-editing.
    */
-  onChangeCue?: (index: number, cue: SubtitleCue) => void;
+  onChangeCue?: ChangeTimelineCue;
   onMoveCueGroup?: MoveCueGroup;
   /** Called with the timestamp under the pointer while clicking or dragging the ruler (seek/scrub). */
   onSeek?: (position: Milliseconds) => void;
@@ -272,7 +273,9 @@ function packCueRows(
 type CueDrag = {
   /** The originating lane's handlers. */
   selectCue: TimelineBodyProps['onSelectCue'];
-  changeCue: (index: number, cue: SubtitleCue) => void;
+  changeCue: ChangeTimelineCue;
+  /** Identity shared by all live updates from this pointer gesture. */
+  gesture: object;
   /** What was grabbed: the body moves the cue, an edge resizes it. */
   mode: CueDragMode;
   group?: {
@@ -564,6 +567,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
       dragRef.current = {
         selectCue: keepSelection ? undefined : selectCue,
         changeCue,
+        gesture: {},
         mode,
         group,
         snap:
@@ -616,7 +620,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
         const shift =
           snap?.(rawDelta, minShift, maxShift) ??
           Math.min(Math.max(delta, minShift), maxShift);
-        move(targets, shift);
+        move(targets, shift, drag.gesture);
         return;
       }
       let { start, end } = drag.cue;
@@ -643,7 +647,7 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
             ? Math.max(minEnd, Math.min(duration, end + delta))
             : end + shift;
       }
-      drag.changeCue(drag.index, { ...drag.cue, start, end });
+      drag.changeCue(drag.index, { ...drag.cue, start, end }, drag.gesture);
     },
     [duration, onSnapInvertedChange, snapCues]
   );
@@ -694,8 +698,8 @@ export const TimelineBody: FC<TimelineBodyProps> = ({
       drag.cancelled = true;
       onSnapInvertedChange(false);
       if (!drag.moved) return;
-      if (drag.group) drag.group.move(drag.group.targets, 0);
-      else drag.changeCue(drag.index, drag.cue);
+      if (drag.group) drag.group.move(drag.group.targets, 0, drag.gesture);
+      else drag.changeCue(drag.index, drag.cue, drag.gesture);
     };
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') cancelDrag(event);
