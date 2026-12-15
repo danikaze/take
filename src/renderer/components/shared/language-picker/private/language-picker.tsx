@@ -2,7 +2,7 @@ import { useState, type FC } from 'react';
 
 import { Button } from '@renderer/components/ui/button';
 import { Dialog } from '@renderer/components/ui/dialog';
-import { CloseIcon, LanguageFlag } from '@renderer/components/ui/icons';
+import { LanguageFlag } from '@renderer/components/ui/icons';
 import { Input } from '@renderer/components/ui/input';
 import { MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
 import {
@@ -43,19 +43,13 @@ export const PreferredLanguageFlag: FC<{ code: string }> = ({ code }) => {
   );
 };
 
-export type RecentLanguages = {
-  codes: readonly string[];
-  onChange: (codes: string[]) => void;
-};
-
 type LanguagePickerProps = {
   title: string;
   excluded?: readonly string[];
   selectedCodes?: readonly string[];
   preferredCodes?: readonly string[];
-  allowClear?: boolean;
+  currentCode?: string;
   allowMultiple?: boolean;
-  recentLanguages?: RecentLanguages;
   onClose: () => void;
   onSelect: (code: string) => void;
 };
@@ -66,28 +60,30 @@ export const LanguagePicker: FC<LanguagePickerProps> = ({
   excluded = [],
   selectedCodes,
   preferredCodes = [],
-  allowClear,
+  currentCode,
   allowMultiple,
-  recentLanguages,
   onClose,
   onSelect,
 }) => {
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   const options = allowMultiple ? [multipleLanguages, ...languages] : languages;
-  const results = options.filter(
+  const unknown =
+    currentCode && !options.some(({ code }) => code === currentCode)
+      ? { code: currentCode, name: currentCode }
+      : undefined;
+  const results = (unknown ? [unknown, ...options] : options).filter(
     ({ code, name }) =>
       !excluded.includes(code) &&
       (name.toLowerCase().includes(query) ||
         code.includes(query) ||
         STREAM_LANGUAGE_TAGS[code]?.includes(query))
   );
-  const recentCodes = recentLanguages?.codes ?? [];
   const preferred = new Set(preferredCodes);
   const pinnedCodes = new Set([
+    ...(currentCode && preferred.has(currentCode) ? [currentCode] : []),
     ...preferred,
     ...(selectedCodes ?? []),
-    ...recentCodes,
   ]);
   const pinnedResults = [...pinnedCodes].flatMap((code) => {
     const option = results.find((result) => result.code === code);
@@ -95,7 +91,9 @@ export const LanguagePicker: FC<LanguagePickerProps> = ({
   });
   const orderedResults = [
     ...pinnedResults,
-    ...results.filter(({ code }) => !pinnedCodes.has(code)),
+    ...results.filter(
+      (option) => option !== unknown && !pinnedCodes.has(option.code)
+    ),
   ];
 
   const groups =
@@ -112,18 +110,9 @@ export const LanguagePicker: FC<LanguagePickerProps> = ({
         ]
       : [{ title: '', options: orderedResults }];
 
-  function selectLanguage(code: string): void {
-    if (
-      recentLanguages &&
-      code !== multipleLanguages.code &&
-      code !== recentCodes[0]
-    ) {
-      recentLanguages.onChange([
-        code,
-        ...recentCodes.filter((recent) => recent !== code),
-      ]);
-    }
-    onSelect(code);
+  const current = results.find(({ code }) => code === currentCode);
+  if (current && !preferred.has(current.code)) {
+    groups.unshift({ title: 'Current language', options: [current] });
   }
 
   return (
@@ -144,11 +133,6 @@ export const LanguagePicker: FC<LanguagePickerProps> = ({
           Done
         </Button>
       )}
-      {allowClear && (
-        <Button className="mt-2" variant="ghost" onClick={() => onSelect('')}>
-          Clear language tag
-        </Button>
-      )}
       {results.length > 0 ? (
         <div className="mt-2 max-h-[min(16rem,45vh)] overflow-auto">
           {groups
@@ -162,8 +146,11 @@ export const LanguagePicker: FC<LanguagePickerProps> = ({
                 )}
                 <ul>
                   {options.map(({ code, name }) => {
+                    const active = code === currentCode;
                     const label =
-                      code === multipleLanguages.code ? (
+                      code === unknown?.code ? (
+                        name
+                      ) : code === multipleLanguages.code ? (
                         `${name} (${code})`
                       ) : (
                         <>
@@ -171,43 +158,41 @@ export const LanguagePicker: FC<LanguagePickerProps> = ({
                           {name}
                         </>
                       );
+                    const control = selectedCodes ? (
+                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded px-3 py-1.5 text-sm text-ink-soft hover:bg-line-soft hover:text-ink has-[:focus-visible]:bg-line-soft">
+                        <input
+                          type="checkbox"
+                          className="outline-none"
+                          checked={selectedCodes.includes(code)}
+                          onChange={() => onSelect(code)}
+                        />
+                        {label}
+                      </label>
+                    ) : (
+                      <Button
+                        className="min-w-0 flex-1"
+                        variant="ghost"
+                        ariaPressed={
+                          currentCode === undefined ? undefined : active
+                        }
+                        onClick={() => onSelect(active ? '' : code)}
+                      >
+                        <span className="flex w-full items-center gap-2">
+                          {label}
+                          {active && (
+                            <span
+                              aria-hidden="true"
+                              className="ml-auto text-accent"
+                            >
+                              ✓
+                            </span>
+                          )}
+                        </span>
+                      </Button>
+                    );
                     return (
                       <li key={code} className="flex items-center gap-1">
-                        {selectedCodes ? (
-                          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded px-3 py-1.5 text-sm text-ink-soft hover:bg-line-soft hover:text-ink has-[:focus-visible]:bg-line-soft">
-                            <input
-                              type="checkbox"
-                              className="outline-none"
-                              checked={selectedCodes.includes(code)}
-                              onChange={() => selectLanguage(code)}
-                            />
-                            {label}
-                          </label>
-                        ) : (
-                          <Button
-                            className="min-w-0 flex-1"
-                            variant="ghost"
-                            onClick={() => selectLanguage(code)}
-                          >
-                            <span className="flex w-full items-center gap-2">
-                              {label}
-                            </span>
-                          </Button>
-                        )}
-                        {recentLanguages && recentCodes.includes(code) && (
-                          <Button
-                            variant="ghost"
-                            square
-                            ariaLabel={`Remove ${name} from recent languages`}
-                            onClick={() =>
-                              recentLanguages.onChange(
-                                recentCodes.filter((recent) => recent !== code)
-                              )
-                            }
-                          >
-                            <CloseIcon size={16} />
-                          </Button>
-                        )}
+                        {control}
                       </li>
                     );
                   })}

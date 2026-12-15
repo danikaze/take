@@ -175,7 +175,9 @@ async function copyAsset(fileName: string): Promise<string> {
 
 test('applies stream metadata and uses staged subtitle languages in Merge', async () => {
   const app = await electron.launch({
-    args: launchArgs(await createUserDataDir()),
+    args: launchArgs(
+      await createUserDataDir({ preferredLanguageOrder: ['es', 'ja'] })
+    ),
   });
   try {
     const window = await app.firstWindow();
@@ -207,11 +209,18 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
         .getByRole('list')
         .getByRole('button')
         .first();
-      await expect(firstLanguage).toHaveAccessibleName(
-        'Multiple languages (mul)'
-      );
+      await expect(firstLanguage).toHaveAccessibleName('English');
+      await expect(firstLanguage).toHaveAttribute('aria-pressed', 'true');
+      await expect(
+        picker.getByRole('button', { name: 'English', pressed: true })
+      ).toHaveCount(2);
+      await expect(
+        picker.getByRole('list').nth(1).getByRole('button').first()
+      ).toHaveAccessibleName('Spanish');
       if (type === 'Audio') {
-        await firstLanguage.click();
+        await picker
+          .getByRole('button', { name: 'Multiple languages (mul)' })
+          .click();
       } else {
         await picker.getByRole('searchbox').fill('jpn');
         await picker
@@ -245,15 +254,20 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
     await info.getByRole('button', { name: 'Language tag: None' }).click();
     const picker = window.getByRole('dialog', { name: 'Select language' });
     const firstLanguage = picker.getByRole('list').getByRole('button').first();
+    await expect(firstLanguage).toHaveAccessibleName('Spanish');
+    await expect(picker.getByRole('button', { pressed: true })).toHaveCount(0);
+    const japanese = picker.getByRole('button', {
+      name: 'Japanese',
+      exact: true,
+    });
+    await japanese.click();
+    await info.getByRole('button', { name: 'Language tag: Japanese' }).click();
     await expect(firstLanguage).toHaveAccessibleName('Japanese');
-    await picker
-      .getByRole('button', { name: 'Remove Japanese from recent languages' })
-      .click();
-    await expect(firstLanguage).toHaveAccessibleName(
-      'Multiple languages (mul)'
-    );
-    await picker.getByRole('searchbox').fill('jpn');
-    await picker.getByRole('button', { name: 'Japanese', exact: true }).click();
+    await expect(japanese).toHaveAttribute('aria-pressed', 'true');
+    await firstLanguage.click();
+    await info.getByRole('button', { name: 'Language tag: None' }).click();
+    await expect(firstLanguage).toHaveAccessibleName('Spanish');
+    await japanese.click();
     await info.getByRole('button', { name: 'Stage changes' }).click();
     await expect(staged.getByText('jpn', { exact: true })).toBeVisible();
     await streamRow(window, 5).click();

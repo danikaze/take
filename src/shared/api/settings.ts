@@ -203,8 +203,6 @@ export type AppSettings = {
   normalizeWaveform: boolean;
   /** Preferred language codes in priority order for the Streams organizer. */
   preferredLanguageOrder: string[];
-  /** Languages recently picked for stream metadata, most recent first. */
-  recentStreamLanguages: string[];
   /** When to measure and display stream sizes. */
   streamSizeMode: StreamSizeMode;
   cacheFolder: string;
@@ -273,7 +271,6 @@ export const SETTING_DEFAULTS: AppSettings = {
   waveformChannels: 'stereo',
   normalizeWaveform: true,
   preferredLanguageOrder: [],
-  recentStreamLanguages: [],
   streamSizeMode: 'on-click',
   cacheFolder: '',
   cacheMaxSizeMb: 1024,
@@ -464,15 +461,6 @@ const SETTING_VALIDATORS: {
     Array.from(value).every(
       (code: unknown) =>
         typeof code === 'string' && hasPreferredLanguageFlag(code)
-    ) &&
-    new Set(value).size === value.length,
-  recentStreamLanguages: (value): value is string[] =>
-    Array.isArray(value) &&
-    Array.from(value).every(
-      (code: unknown) =>
-        typeof code === 'string' &&
-        Object.hasOwn(ISO_639_1_LANGUAGE_NAMES, code) &&
-        hasPreferredLanguageFlag(code)
     ) &&
     new Set(value).size === value.length,
   streamSizeMode: isOneOf(STREAM_SIZE_MODES),
