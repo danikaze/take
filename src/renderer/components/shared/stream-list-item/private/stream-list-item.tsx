@@ -103,7 +103,7 @@ export type StreamListItemProps = {
   staged?: StreamStagedState;
   /** Called when the row is clicked. Ignored for read-only streams. */
   onSelect?: (event: MouseEvent<HTMLDivElement>) => void;
-  /** Opens the read-only stream details. */
+  /** Opens stream details. */
   onInfo?: () => void;
   /** Called by the row's "edit metadata" action; omitted = hidden. */
   onEdit?: () => void;
@@ -243,7 +243,7 @@ export const StreamListItem: FC<StreamListItemProps> = ({
             </TooltipIcon>
           )}
           {stream.flags?.map((flag) => (
-            <Tag key={flag}>{flag}</Tag>
+            <Tag key={flag}>{flagLabel(flag)}</Tag>
           ))}
           {staged === 'added' && <Tag className="text-ok">staged</Tag>}
           {stream.readonly && <Tag>read-only</Tag>}
@@ -313,3 +313,9 @@ export const StreamListItem: FC<StreamListItemProps> = ({
     </div>
   );
 };
+
+function flagLabel(flag: string): string {
+  if (flag === 'comment') return 'commentary';
+  if (flag === 'hearing_impaired') return 'sdh';
+  return flag.replaceAll('_', ' ');
+}

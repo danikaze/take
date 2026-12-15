@@ -1,5 +1,10 @@
-import { isFileDescriptor, isStreamDescriptor } from '@shared/media';
+import {
+  EDITABLE_FLAGS,
+  isFileDescriptor,
+  isStreamDescriptor,
+} from '@shared/media';
 import type {
+  FlagChanges,
   FileDescriptor,
   StreamDescriptor,
   SubtitleCue,
@@ -473,6 +478,7 @@ export function isJobSpec<T extends JobType>(
 /** Metadata override for an embedded index or an add-stream job ID. */
 export type StreamMetadataEdit = {
   target: number | string;
+  flagChanges?: FlagChanges;
   language?: string;
   title?: string;
 };
@@ -482,12 +488,29 @@ function isStreamMetadataEdit(
   streamOrder: readonly number[]
 ): value is StreamMetadataEdit {
   if (!value || typeof value !== 'object') return false;
-  const { target, language, title } = value as Record<string, unknown>;
+  const { target, language, title, flagChanges } = value as Record<
+    string,
+    unknown
+  >;
   return (
     (typeof target === 'number'
       ? streamOrder.includes(target)
       : typeof target === 'string' && target.length > 0) &&
-    (language !== undefined || title !== undefined) &&
+    (language !== undefined ||
+      title !== undefined ||
+      flagChanges !== undefined) &&
+    (flagChanges === undefined ||
+      (typeof flagChanges === 'object' &&
+        flagChanges !== null &&
+        !Array.isArray(flagChanges) &&
+        Object.keys(flagChanges).length > 0 &&
+        Object.entries(flagChanges).every(
+          ([flag, enabled]) =>
+            typeof enabled === 'boolean' &&
+            Object.values(EDITABLE_FLAGS)
+              .flat()
+              .some((name) => name === flag)
+        ))) &&
     (language === undefined ||
       (typeof language === 'string' && /^(?:[a-z]{3})?$/.test(language))) &&
     (title === undefined ||

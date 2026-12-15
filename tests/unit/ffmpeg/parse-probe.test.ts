@@ -209,10 +209,10 @@ describe('parseProbeOutput', () => {
       bitrate: 640000,
       flags: ['default'],
     });
-    // No channel_layout: derived from the channel count. `comment` → commentary.
+    // No channel_layout: derived from the channel count.
     expect(streamAt(streams, 2)).toMatchObject({
       channelLayout: 'stereo',
-      flags: ['commentary'],
+      flags: ['comment'],
     });
     expect(streamAt(streams, 3)).toMatchObject({
       index: 3,
@@ -229,7 +229,7 @@ describe('parseProbeOutput', () => {
     });
     expect(streamAt(streams, 5)).toMatchObject({
       codec: 'ass',
-      flags: ['sdh'],
+      flags: ['hearing_impaired'],
     });
     expect(streamAt(streams, 6)).toMatchObject({
       index: 6,

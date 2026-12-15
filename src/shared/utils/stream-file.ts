@@ -6,6 +6,13 @@ export function isMovTextContainer(path: string): boolean {
   return ['mp4', 'm4v', 'mov'].includes(fileExtension(path).toLowerCase());
 }
 
+/** Whether an added subtitle has a dot-separated forced marker. */
+export function inferForcedSubtitle(name: string): boolean {
+  return (
+    addedStreamType(name) === 'subtitle' && name.split('.').includes('forced')
+  );
+}
+
 const streamLanguageTags = new Set(Object.values(STREAM_LANGUAGE_TAGS));
 const languageNames = new Intl.DisplayNames('en', {
   type: 'language',

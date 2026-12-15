@@ -59,6 +59,7 @@ import type {
   StreamMetadataEdit,
 } from '@shared/jobs';
 import {
+  applyFlagChanges,
   moveStreamRows,
   isEditableSubtitle,
   isPreviewPlayableAudio,
@@ -1042,6 +1043,9 @@ function withStreamMetadata(
   if (organizedTitle === undefined && edit === undefined) return stream;
   return {
     ...stream,
+    ...(edit?.flagChanges
+      ? { flags: applyFlagChanges(stream.flags, edit.flagChanges) }
+      : {}),
     title: edit?.title ?? organizedTitle ?? stream.title,
     language: edit?.language ?? stream.language,
   };
@@ -2345,7 +2349,15 @@ async function editStreamMetadata(
   const metadata = new Map(
     existing?.input.streamMetadata?.map((entry) => [entry.target, entry])
   );
-  metadata.set(target, { ...metadata.get(target), ...edit, target });
+  const previous = metadata.get(target);
+  metadata.set(target, {
+    ...previous,
+    ...edit,
+    target,
+    ...(edit.flagChanges
+      ? { flagChanges: { ...previous?.flagChanges, ...edit.flagChanges } }
+      : {}),
+  });
   pendingReorders.add(media.file.path);
   try {
     const job = await stageJob('reorder-streams', {

@@ -98,6 +98,52 @@ describe('buildRunArgs', () => {
     ]);
   });
 
+  it('maps disposition changes across reordered, added and replaced tracks', () => {
+    const added = { input: 0, streamIndex: 0, flagChanges: { forced: true } };
+    const args = buildRunArgs({
+      source: { path: '/m/sample.mkv' },
+      inputs: [{ path: '/m/extra.srt' }, { path: '/m/cues.srt' }],
+      outputs: [
+        {
+          kind: 'edited',
+          path: '/m/edited.mkv',
+          removedStreams: [],
+          addedStreams: [added],
+          streamOrderWithAdditions: [2, added, 0],
+          defaultStreams: [2],
+          streamFlagChanges: new Map<
+            number,
+            { default?: boolean; comment?: boolean }
+          >([
+            [2, { default: false }],
+            [0, { comment: true }],
+          ]),
+          subtitleReplacements: new Map([
+            [
+              0,
+              {
+                input: 1,
+                streamIndex: 0,
+                flags: ['forced', 'hearing_impaired'],
+              },
+            ],
+          ]),
+        },
+      ],
+      overwrite: false,
+    });
+    expect(args.filter((arg) => arg.startsWith('-disposition'))).toEqual([
+      '-disposition:0',
+      '-disposition:1',
+      '-disposition:2',
+    ]);
+    expect(args[args.indexOf('-disposition:0') + 1]).toBe('-default');
+    expect(args[args.indexOf('-disposition:1') + 1]).toBe('+forced');
+    expect(args[args.indexOf('-disposition:2') + 1]).toBe(
+      'forced+hearing_impaired+comment'
+    );
+  });
+
   it('encodes only the newly mapped MP4 subtitle after reordering', () => {
     const added = { input: 0, streamIndex: 0, codec: 'mov_text' } as const;
     const plan: RunPlan = {

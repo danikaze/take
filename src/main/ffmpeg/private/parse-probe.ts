@@ -106,20 +106,12 @@ export function containerLabel(
   return names[0];
 }
 
-/** ffprobe `disposition` keys that display as flag tags, with their labels. */
-const FLAG_LABELS: readonly [disposition: string, label: string][] = [
-  ['default', 'default'],
-  ['forced', 'forced'],
-  ['hearing_impaired', 'sdh'],
-  ['comment', 'commentary'],
-];
-
-/** The set flags of a stream's `disposition` object, in {@link FLAG_LABELS} order. */
+/** Preserve FFmpeg names so subtitle replacements can restore every flag. */
 function streamFlags(stream: JsonRecord): string[] | undefined {
   const disposition = stream['disposition'];
   if (!isRecord(disposition)) return undefined;
-  const flags = FLAG_LABELS.filter(([key]) => disposition[key] === 1).map(
-    ([, label]) => label
+  const flags = Object.keys(disposition).filter(
+    (key) => disposition[key] === 1
   );
   return flags.length > 0 ? flags : undefined;
 }

@@ -13,7 +13,7 @@ import {
 } from '@shared/jobs';
 import type { ExtractStreamJob, Job } from '@shared/jobs';
 import { subtitleCodecKind } from '@shared/media';
-import type { SubtitleCue } from '@shared/media';
+import type { FlagChanges, SubtitleCue } from '@shared/media';
 import {
   combineOverlappingCues,
   hasOverlappingCues,
@@ -22,6 +22,7 @@ import { fileExtension } from '@shared/utils/file-path';
 import { formatTimecode } from '@shared/utils/format';
 import {
   addedStreamType,
+  inferForcedSubtitle,
   inferStreamLanguage,
   isMovTextContainer,
 } from '@shared/utils/stream-file';
@@ -157,9 +158,11 @@ export function planRun(jobs: readonly Job[]): RunPlan {
     for (const [index, title] of reorder?.input.streamTitles ?? []) {
       streamTitles.set(index, title);
     }
+    const streamFlagChanges = new Map<number, FlagChanges>();
     const streamLanguages: [number, string][] = [];
     for (const [target, edit] of metadata) {
       if (typeof target !== 'number') continue;
+      if (edit.flagChanges) streamFlagChanges.set(target, edit.flagChanges);
       if (edit.title !== undefined) streamTitles.set(target, edit.title);
       if (edit.language !== undefined)
         streamLanguages.push([target, edit.language]);
@@ -200,7 +203,17 @@ export function planRun(jobs: readonly Job[]): RunPlan {
             (job.input.cues
               ? (job.input.subtitleTitle ?? job.input.file.name)
               : undefined);
+          const inferredForced =
+            !job.input.cues && inferForcedSubtitle(job.input.file.name);
           const added: AddedStream = {
+            ...(inferredForced || edit?.flagChanges
+              ? {
+                  flagChanges: {
+                    ...(inferredForced ? { forced: true } : {}),
+                    ...edit?.flagChanges,
+                  },
+                }
+              : {}),
             input: inputs.length,
             streamIndex: 0,
             ...(codec === undefined ? {} : { codec }),
@@ -270,6 +283,7 @@ export function planRun(jobs: readonly Job[]): RunPlan {
       ...(reorder
         ? {
             defaultStreams: reorder.input.defaultStreams,
+            ...(streamFlagChanges.size ? { streamFlagChanges } : {}),
             ...(placements
               ? {
                   streamOrderWithAdditions: orderStreamReferences(

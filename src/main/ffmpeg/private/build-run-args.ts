@@ -1,3 +1,4 @@
+import { applyFlagChanges, type FlagChanges } from '@shared/media';
 import { fileExtension } from '@shared/utils/file-path';
 import { isMovTextContainer } from '@shared/utils/stream-file';
 
@@ -56,14 +57,6 @@ function editedArgs(output: EditedOutput, plan: RunPlan): string[] {
   args.push('-c', 'copy');
   const firstEmbedded =
     kept?.findIndex((stream) => typeof stream === 'number') ?? -1;
-  const sourceIndex = kept?.[firstEmbedded];
-  if (typeof sourceIndex === 'number' && output.defaultStreams !== undefined) {
-    // An explicit disposition suppresses FFmpeg's automatic default assignment.
-    args.push(
-      `-disposition:${firstEmbedded}`,
-      output.defaultStreams?.includes(sourceIndex) ? '+default' : '-default'
-    );
-  }
   const useHandlerName = isMovTextContainer(output.path);
   const titles = new Map(output.streamTitles);
   const languages = new Map(output.streamLanguages);
@@ -81,6 +74,7 @@ function editedArgs(output: EditedOutput, plan: RunPlan): string[] {
         // stream metadata map is present. Map the metadata for every track.
         if (output.subtitleReplacements?.size)
           args.push(`-map_metadata:s:${index}`, `0:s:${stream}`);
+        const changes = output.streamFlagChanges?.get(stream);
         if (replacement) {
           const flags = (replacement.flags ?? []).filter(
             (flag) => flag !== 'default' && /^[a-z_]+$/.test(flag)
@@ -89,7 +83,20 @@ function editedArgs(output: EditedOutput, plan: RunPlan): string[] {
             ? output.defaultStreams.includes(stream)
             : replacement.flags?.includes('default');
           if (isDefault) flags.unshift('default');
-          args.push(`-disposition:${index}`, flags.join('+') || '0');
+          args.push(
+            `-disposition:${index}`,
+            applyFlagChanges(flags, changes).join('+') || '0'
+          );
+        } else if (changes) {
+          writeFlags(index, changes);
+        } else if (
+          index === firstEmbedded &&
+          output.defaultStreams !== undefined
+        ) {
+          // Suppress automatic defaults even when the user cleared every default.
+          writeFlags(index, {
+            default: output.defaultStreams.includes(stream),
+          });
         }
         if (codec !== undefined) args.push(`-c:${index}`, codec);
         if (language !== undefined)
@@ -135,10 +142,18 @@ function editedArgs(output: EditedOutput, plan: RunPlan): string[] {
       args.push(`-metadata:s:${index}`, `handler_name=${title}`);
   }
 
+  function writeFlags(index: number, changes: FlagChanges): void {
+    const value = Object.entries(changes)
+      .map(([flag, enabled]) => (enabled ? '+' : '-') + flag)
+      .join('');
+    args.push('-disposition:' + index, value);
+  }
+
   function writeAddedTags(
     added: EditedOutput['addedStreams'][number],
     index: number
   ): void {
+    if (added.flagChanges) writeFlags(index, added.flagChanges);
     if (added.codec !== undefined) args.push(`-c:${index}`, added.codec);
     if (added.language !== undefined)
       args.push(`-metadata:s:${index}`, `language=${added.language}`);

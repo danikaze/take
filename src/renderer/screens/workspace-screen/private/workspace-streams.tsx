@@ -34,6 +34,7 @@ export const WorkspaceStreams: FC = memo(function WorkspaceStreams() {
   const generation = subtitleWorkspaceGeneration();
   const { navigate } = useNavigation();
   const [preferences] = useSetting('preferredLanguageOrder');
+  const [outputFormat] = useSetting('editedOutputFormat');
   const [streamSizeMode] = useSetting('streamSizeMode');
   const organizeDisabledReason =
     preferences.length === 0
@@ -80,6 +81,7 @@ export const WorkspaceStreams: FC = memo(function WorkspaceStreams() {
         }
         items={panel.items}
         file={panel.file}
+        outputFormat={outputFormat}
         getStreamSize={panel.getStreamSize}
         streamSizeMode={streamSizeMode}
         preferredLanguages={preferences}
