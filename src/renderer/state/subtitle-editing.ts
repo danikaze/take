@@ -1064,27 +1064,13 @@ async function stageCueEdits(
     source: {
       ...media.file,
       remuxStreams: media.streams.map(
-        ({ index, type, codec, title, flags, probeDetails }) => {
-          const disposition = probeDetails?.disposition;
-          return {
-            index,
-            type,
-            codec,
-            title,
-            flags:
-              disposition && typeof disposition === 'object'
-                ? Object.entries(disposition)
-                    .filter(([, value]) => value === 1)
-                    .map(([flag]) => flag)
-                : flags?.map((flag) =>
-                    flag === 'sdh'
-                      ? 'hearing_impaired'
-                      : flag === 'commentary'
-                        ? 'comment'
-                        : flag
-                  ),
-          };
-        }
+        ({ index, type, codec, title, flags }) => ({
+          index,
+          type,
+          codec,
+          title,
+          flags,
+        })
       ),
     },
     file: {

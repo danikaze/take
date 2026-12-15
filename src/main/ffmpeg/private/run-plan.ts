@@ -1,3 +1,4 @@
+import type { FlagChanges } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 
 /**
@@ -75,6 +76,7 @@ export type AddedStream = {
   codec?: 'mov_text' | 'webvtt';
   /** ISO 639 language to tag the added stream with (a bare subtitle file carries none). */
   language?: string;
+  flagChanges?: FlagChanges;
   /** Title to tag the added stream with. */
   title?: string;
 };
@@ -100,6 +102,7 @@ export type EditedOutput = {
   /** Explicit output order including additions, before removing embedded streams. */
   streamOrderWithAdditions?: readonly (number | AddedStream)[];
   defaultStreams?: readonly number[];
+  streamFlagChanges?: ReadonlyMap<number, FlagChanges>;
   streamTitles?: readonly (readonly [index: number, title: string])[];
   streamLanguages?: readonly (readonly [index: number, language: string])[];
   /** Codec overrides for embedded tracks, keyed by original stream index. */

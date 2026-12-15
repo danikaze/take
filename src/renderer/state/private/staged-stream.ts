@@ -6,6 +6,7 @@ import type {
 import { fileExtension } from '@shared/utils/file-path';
 import {
   addedStreamType,
+  inferForcedSubtitle,
   inferStreamLanguage,
 } from '@shared/utils/stream-file';
 
@@ -22,7 +23,6 @@ export function stagedStreamFromFile(
   file: FileDescriptor,
   index: number
 ): AudioStreamDescriptor | SubtitleStreamDescriptor {
-  const segments = file.name.split('.');
   const language = inferStreamLanguage(file.name);
   const extension = fileExtension(file.name).toLowerCase();
   if (addedStreamType(file.name) === 'audio') {
@@ -40,6 +40,6 @@ export function stagedStreamFromFile(
     codec: extension || 'srt',
     language,
     title: file.name,
-    flags: segments.includes('forced') ? ['forced'] : undefined,
+    flags: inferForcedSubtitle(file.name) ? ['forced'] : undefined,
   };
 }

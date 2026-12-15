@@ -173,7 +173,104 @@ async function copyAsset(fileName: string): Promise<string> {
   return target;
 }
 
-test('applies stream metadata and uses staged subtitle languages in Merge', async () => {
+test('clears paired MP4 accessibility flags without losing other track kinds', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 1280, height: 800 });
+    const status = await readFfmpegStatus(window);
+    test.skip(!isFfmpegReady(status), 'no ffmpeg/ffprobe install detected');
+    const ffmpeg = status.ffmpeg.path;
+    const ffprobe = status.ffprobe.path;
+    if (!ffmpeg || !ffprobe) throw new Error('binary path missing after setup');
+    const directory = await createTempDir('jobs');
+    const source = path.join(directory, 'paired.mp4');
+    await promisify(execFile)(ffmpeg, [
+      '-v',
+      'error',
+      '-i',
+      assetPath('sample-multitrack.mkv'),
+      '-map',
+      '0:v:0',
+      '-map',
+      '0:a:0',
+      '-map',
+      '0:s:0',
+      '-c',
+      'copy',
+      '-c:s',
+      'mov_text',
+      '-disposition:a:0',
+      'visual_impaired+comment',
+      '-disposition:s:0',
+      'hearing_impaired+forced',
+      source,
+    ]);
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      source
+    );
+    for (const [index, clear, enable] of [
+      [1, 'Visually impaired', 'Hearing impaired'],
+      [2, 'Captions', 'Descriptions'],
+    ] as const) {
+      const row = streamRow(window, index);
+      await row.hover();
+      await row.getByRole('button', { name: 'Stream info' }).click();
+      const flags = window.getByRole('group', { name: 'Flags' });
+      await expect(flags.getByRole('checkbox')).toHaveCount(5);
+      const checkbox = flags.getByRole('checkbox', { name: clear });
+      await expect(checkbox).toBeChecked();
+      await checkbox.uncheck();
+      await checkbox.check();
+      const stage = window.getByRole('button', { name: 'Stage changes' });
+      await expect(stage).toBeDisabled();
+      await checkbox.uncheck();
+      await flags.getByRole('checkbox', { name: enable }).check();
+      await stage.click();
+    }
+    await window.getByRole('button', { name: 'Run jobs', exact: true }).click();
+    await window
+      .getByRole('navigation', { name: 'Screens' })
+      .getByRole('button', { name: 'Jobs' })
+      .click();
+    await expect(
+      runCard(window, 'Update stream metadata').getByText('done', {
+        exact: true,
+      })
+    ).toBeVisible();
+    const { stdout } = await promisify(execFile)(ffprobe, [
+      '-v',
+      'error',
+      '-show_entries',
+      'stream_disposition',
+      '-of',
+      'json',
+      path.join(directory, 'paired.edited.mp4'),
+    ]);
+    const { streams } = JSON.parse(stdout);
+    expect(streams[1].disposition).toMatchObject({
+      comment: 1,
+      visual_impaired: 0,
+      descriptions: 0,
+      hearing_impaired: 1,
+      captions: 1,
+    });
+    expect(streams[2].disposition).toMatchObject({
+      forced: 1,
+      hearing_impaired: 0,
+      captions: 0,
+      visual_impaired: 1,
+      descriptions: 1,
+    });
+  } finally {
+    await closeAppDiscardingEdits(app);
+  }
+});
+
+test('stages independent stream flags and preserves them on export', async () => {
   const app = await electron.launch({
     args: launchArgs(await createUserDataDir()),
   });
@@ -189,8 +286,140 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
       window.getByText('Drop a video here to start working'),
       source
     );
+    const openFlags = async (index: number) => {
+      const row = streamRow(window, index);
+      await row.hover();
+      await row.getByRole('button', { name: 'Stream info' }).click();
+      return window.getByRole('group', { name: 'Flags' });
+    };
+    const stage = window.getByRole('button', { name: 'Stage changes' });
+    const mkv = await openFlags(3);
+    await expect(mkv.getByRole('checkbox')).toHaveCount(6);
+    await expect(
+      mkv.getByRole('checkbox', { name: /Lyrics|Karaoke|Captions/ })
+    ).toHaveCount(0);
+    await expect(mkv.getByRole('checkbox', { name: 'Original' })).toBeVisible();
+    await window.keyboard.press('Escape');
+    const nav = window.getByRole('navigation', { name: 'Screens' });
+    for (const format of ['.mp4', 'Same as input media']) {
+      await nav.getByRole('button', { name: 'Settings' }).click();
+      await window.getByRole('button', { name: 'Output format' }).click();
+      await window.getByRole('option', { name: format, exact: true }).click();
+      await nav.getByRole('button', { name: 'Workspace' }).click();
+      const flags = await openFlags(3);
+      await expect(
+        flags.getByRole('checkbox', { name: 'Captions' })
+      ).toHaveCount(format === '.mp4' ? 1 : 0);
+      await expect(
+        flags.getByRole('checkbox', { name: 'Original' })
+      ).toHaveCount(format === '.mp4' ? 0 : 1);
+      await window.keyboard.press('Escape');
+    }
+    const audio = await openFlags(2);
+    await expect(audio.getByRole('checkbox', { name: 'Forced' })).toHaveCount(
+      0
+    );
+    await audio.getByRole('checkbox', { name: 'Original' }).check();
+    await expect(
+      audio.getByRole('checkbox', { name: 'Dubbed' })
+    ).toBeDisabled();
+    await audio.getByRole('checkbox', { name: 'Original' }).uncheck();
+    await expect(audio.getByRole('checkbox', { name: 'Dubbed' })).toBeEnabled();
+    const defaultFlag = audio.getByRole('checkbox', { name: 'Default' });
+    await defaultFlag.check();
+    await defaultFlag.uncheck();
+    await expect(stage).toBeDisabled();
+    await defaultFlag.check();
+    await stage.click();
+    const badge = streamRow(window, 2).getByText('default', { exact: true });
+    await expect(badge).toBeVisible();
+    await window.keyboard.press('ControlOrMeta+Z');
+    await expect(badge).toHaveCount(0);
+    await window.keyboard.press('ControlOrMeta+Shift+Z');
+    await expect(badge).toBeVisible();
+    await openFlags(2);
+    await expect(defaultFlag).toBeChecked();
+    await audio.getByRole('checkbox', { name: 'Commentary' }).check();
+    await stage.click();
+    const subtitle = await openFlags(3);
+    await subtitle.getByRole('checkbox', { name: 'Default' }).uncheck();
+    await subtitle.getByRole('checkbox', { name: 'Hearing impaired' }).check();
+    await stage.click();
+    await expect(
+      streamRow(window, 3).getByText('sdh', { exact: true })
+    ).toBeVisible();
+    const extra = path.join(path.dirname(source), 'extra.forced.eng.srt');
+    await writeFile(extra, '1\n00:00:00,100 --> 00:00:00,400\nExtra cue\n');
+    await dropFile(window.getByRole('heading', { name: 'Preview' }), extra);
+    const added = await openFlags(7);
+    const forced = added.getByRole('checkbox', { name: 'Forced' });
+    await expect(forced).toBeChecked();
+    await forced.uncheck();
+    await added.getByRole('checkbox', { name: 'Commentary' }).check();
+    await stage.click();
+    const video = await openFlags(0);
+    await video.getByRole('checkbox', { name: 'Original' }).check();
+    await stage.click();
+    await window.getByRole('button', { name: 'Run jobs', exact: true }).click();
+    await window
+      .getByRole('navigation', { name: 'Screens' })
+      .getByRole('button', { name: 'Jobs' })
+      .click();
+    await expect(
+      runCard(window, 'Update stream metadata').getByText('done', {
+        exact: true,
+      })
+    ).toBeVisible();
+    const { stdout } = await promisify(execFile)(ffprobe, [
+      '-v',
+      'error',
+      '-show_entries',
+      'stream=index:stream_disposition',
+      '-of',
+      'json',
+      path.join(path.dirname(source), 'sample-multitrack.edited.mkv'),
+    ]);
+    const { streams } = JSON.parse(stdout);
+    expect(streams[0].disposition.original).toBe(1);
+    expect(streams[1].disposition.default).toBe(1);
+    expect(streams[2].disposition).toMatchObject({ default: 1, comment: 1 });
+    expect(streams[3].disposition).toMatchObject({
+      default: 0,
+      hearing_impaired: 1,
+    });
+    expect(streams[4].disposition.default).toBe(0);
+    expect(streams[7].disposition).toMatchObject({
+      default: 0,
+      forced: 0,
+      comment: 1,
+    });
+    expect(streams[5].disposition).toMatchObject({ default: 0, forced: 1 });
+  } finally {
+    await closeAppDiscardingEdits(app);
+  }
+});
+
+test('applies stream metadata and uses staged subtitle languages in Merge', async () => {
+  const app = await electron.launch({
+    args: launchArgs(
+      await createUserDataDir({ preferredLanguageOrder: ['es', 'ja'] })
+    ),
+  });
+  try {
+    const window = await app.firstWindow();
+    await window.setViewportSize({ width: 1280, height: 800 });
+    const status = await readFfmpegStatus(window);
+    test.skip(!isFfmpegReady(status), 'no ffmpeg/ffprobe install detected');
+    const ffprobe = status.ffprobe.path;
+    if (!ffprobe) throw new Error('ffprobe path missing after binary setup');
+    const source = await copyAsset('sample-multitrack.mkv');
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      source
+    );
 
     for (const [index, type, name, codec] of [
+      [0, 'Video', 'Main video', 'h264'],
       [1, 'Audio', 'Main audio', 'AAC (Advanced Audio Coding)'],
       [3, 'Subtitle', 'Main subtitles', 'SubRip subtitle'],
     ] as const) {
@@ -201,27 +430,35 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
         name: `${type} stream #${index}`,
       });
       await expect(info.getByText(codec, { exact: true })).toBeVisible();
-      await info.getByRole('button', { name: /Language tag/ }).click();
+      await info.getByRole('button', { name: /Language/ }).click();
       const picker = window.getByRole('dialog', { name: 'Select language' });
       const firstLanguage = picker
         .getByRole('list')
         .getByRole('button')
         .first();
-      await expect(firstLanguage).toHaveAccessibleName(
-        'Multiple languages (mul)'
-      );
+      if (type !== 'Video') {
+        await expect(firstLanguage).toHaveAccessibleName('English');
+        await expect(firstLanguage).toHaveAttribute('aria-pressed', 'true');
+        await expect(
+          picker.getByRole('button', { name: 'English', pressed: true })
+        ).toHaveCount(2);
+        await expect(
+          picker.getByRole('list').nth(1).getByRole('button').first()
+        ).toHaveAccessibleName('Spanish');
+      }
       if (type === 'Audio') {
-        await firstLanguage.click();
+        await picker
+          .getByRole('button', { name: 'Multiple languages (mul)' })
+          .click();
       } else {
         await picker.getByRole('searchbox').fill('jpn');
         await picker
           .getByRole('button', { name: 'Japanese', exact: true })
           .click();
       }
-      await info
-        .getByRole('textbox', { name: 'Description (name)' })
-        .fill(name);
+      await info.getByRole('textbox', { name: 'Title' }).fill(name);
       await info.getByRole('button', { name: 'Stage changes' }).click();
+      if (type === 'Video') continue;
       await expect(row).toContainText(name);
       const selector = window
         .locator('label')
@@ -242,18 +479,23 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
     await staged.hover();
     await staged.getByRole('button', { name: 'Stream info' }).click();
     const info = window.getByRole('dialog', { name: 'Subtitle stream #7' });
-    await info.getByRole('button', { name: 'Language tag: None' }).click();
+    await info.getByRole('button', { name: 'Language: None' }).click();
     const picker = window.getByRole('dialog', { name: 'Select language' });
     const firstLanguage = picker.getByRole('list').getByRole('button').first();
+    await expect(firstLanguage).toHaveAccessibleName('Spanish');
+    await expect(picker.getByRole('button', { pressed: true })).toHaveCount(0);
+    const japanese = picker.getByRole('button', {
+      name: 'Japanese',
+      exact: true,
+    });
+    await japanese.click();
+    await info.getByRole('button', { name: 'Language: Japanese' }).click();
     await expect(firstLanguage).toHaveAccessibleName('Japanese');
-    await picker
-      .getByRole('button', { name: 'Remove Japanese from recent languages' })
-      .click();
-    await expect(firstLanguage).toHaveAccessibleName(
-      'Multiple languages (mul)'
-    );
-    await picker.getByRole('searchbox').fill('jpn');
-    await picker.getByRole('button', { name: 'Japanese', exact: true }).click();
+    await expect(japanese).toHaveAttribute('aria-pressed', 'true');
+    await firstLanguage.click();
+    await info.getByRole('button', { name: 'Language: None' }).click();
+    await expect(firstLanguage).toHaveAccessibleName('Spanish');
+    await japanese.click();
     await info.getByRole('button', { name: 'Stage changes' }).click();
     await expect(staged.getByText('jpn', { exact: true })).toBeVisible();
     await streamRow(window, 5).click();
@@ -300,6 +542,7 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
     ]);
     expect(JSON.parse(stdout).streams).toEqual(
       expect.arrayContaining([
+        { index: 0, tags: { language: 'jpn', title: 'Main video' } },
         { index: 1, tags: { language: 'mul', title: 'Main audio' } },
         { index: 3, tags: { language: 'jpn', title: 'Main subtitles' } },
         { index: 8, tags: { language: 'mul', title: 'English + Japanese' } },

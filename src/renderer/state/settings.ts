@@ -132,7 +132,6 @@ const settingAtoms = {
   waveformChannels: settingAtom('waveformChannels'),
   normalizeWaveform: settingAtom('normalizeWaveform'),
   preferredLanguageOrder: settingAtom('preferredLanguageOrder'),
-  recentStreamLanguages: settingAtom('recentStreamLanguages'),
   streamSizeMode: settingAtom('streamSizeMode'),
   cacheFolder: settingAtom('cacheFolder'),
   cacheMaxSizeMb: settingAtom('cacheMaxSizeMb'),

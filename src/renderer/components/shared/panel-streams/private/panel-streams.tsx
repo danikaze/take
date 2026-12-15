@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 
-import type { RecentLanguages } from '@renderer/components/shared/language-picker';
 import { StreamListItem } from '@renderer/components/shared/stream-list-item';
 import type {
   ExtractBlockedReason,
@@ -22,7 +21,11 @@ import { Select } from '@renderer/components/ui/select';
 import type { SelectOption } from '@renderer/components/ui/select';
 import { Spinner } from '@renderer/components/ui/spinner';
 import { Tooltip } from '@renderer/components/ui/tooltip';
-import type { MediaQueryErrorKind, StreamSizeMode } from '@shared/api';
+import type {
+  EditedOutputFormat,
+  MediaQueryErrorKind,
+  StreamSizeMode,
+} from '@shared/api';
 import type { StreamMetadataEdit } from '@shared/jobs';
 import { canReorderStreamRow, moveStreamRows } from '@shared/media';
 import type {
@@ -30,6 +33,7 @@ import type {
   StreamDescriptor,
   StreamStagedState,
 } from '@shared/media';
+import { fileExtension } from '@shared/utils/file-path';
 
 import { SortableStreamRow, StreamDropList } from './sortable-stream-row';
 import { StreamInfoDialog } from './stream-info-dialog';
@@ -59,9 +63,9 @@ export type PanelStreamsProps = {
   /** The streams of the loaded file, with their staged states. */
   items: readonly PanelStreamsItem[];
   file?: FileDescriptor;
+  outputFormat?: EditedOutputFormat;
   streamSizeMode?: StreamSizeMode;
   preferredLanguages?: readonly string[];
-  recentLanguages?: RecentLanguages;
   getStreamSize?: (
     path: string,
     index: number,
@@ -200,9 +204,9 @@ const PROBE_FAILURE_COPY: Record<MediaQueryErrorKind, string> = {
 export const PanelStreams: FC<PanelStreamsProps> = ({
   items,
   file,
+  outputFormat = 'source',
   streamSizeMode = 'on-click',
   preferredLanguages,
-  recentLanguages,
   getStreamSize,
   onSaveStreamMetadata,
   loading,
@@ -241,6 +245,10 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
   }>();
   const inspectionRequest = useRef<AbortController | undefined>(undefined);
   const path = file?.path;
+  const outputExtension =
+    outputFormat === 'source'
+      ? fileExtension(file?.name ?? '').toLowerCase()
+      : outputFormat;
   useEffect(
     () => () => inspectionRequest.current?.abort(),
     [path, streamSizeMode]
@@ -493,8 +501,8 @@ export const PanelStreams: FC<PanelStreamsProps> = ({
       {inspectedItem && (
         <StreamInfoDialog
           preferredLanguages={preferredLanguages}
-          recentLanguages={recentLanguages}
           stream={inspectedItem.stream}
+          outputExtension={outputExtension}
           size={inspection?.size}
           showSize={streamSizeMode !== 'never'}
           loadingSize={inspection?.loadingSize}

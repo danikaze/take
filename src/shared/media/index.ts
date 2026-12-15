@@ -72,7 +72,7 @@ type StreamDescriptorBase = {
   language?: string;
   /** Human-readable stream title (e.g. `Japanese 5.1`). */
   title?: string;
-  /** Container flags shown as tags (e.g. `default`, `forced`). */
+  /** Enabled FFmpeg dispositions (e.g. `default`, `forced`). */
   flags?: readonly string[];
   /** Original ffprobe stream fields for read-only inspection. */
   probeDetails?: Readonly<Record<string, unknown>>;
@@ -142,6 +142,115 @@ export type StreamDescriptor =
 
 /** Kind of media stream — the {@link StreamDescriptor} discriminant values. */
 export type StreamType = StreamDescriptor['type'];
+
+/** User-editable dispositions by track type. Structural flags stay untouched. */
+export const EDITABLE_FLAGS = {
+  video: ['default', 'original', 'comment'],
+  audio: [
+    'default',
+    'original',
+    'dub',
+    'comment',
+    'hearing_impaired',
+    'visual_impaired',
+    'clean_effects',
+  ],
+  subtitle: [
+    'default',
+    'forced',
+    'original',
+    'comment',
+    'hearing_impaired',
+    'captions',
+    'descriptions',
+  ],
+  attachment: [],
+} as const;
+
+export type EditableFlag = (typeof EDITABLE_FLAGS)[StreamType][number];
+export type FlagChanges = Partial<Record<EditableFlag, boolean>>;
+
+type FlagOptions = {
+  flags: readonly EditableFlag[];
+  exclusive?: readonly EditableFlag[];
+  autoDefault?: boolean;
+  aliases?: Partial<Record<EditableFlag, EditableFlag>>;
+};
+
+/** Dispositions retained by the output muxer for this track, in display order. */
+export function streamFlagOptions(
+  extension: string,
+  stream: Pick<StreamDescriptor, 'type' | 'codec'>
+): FlagOptions {
+  const { type, codec } = stream;
+  const available: readonly EditableFlag[] = EDITABLE_FLAGS[type];
+  if (!available.length) return { flags: [] };
+  switch (extension) {
+    case 'mkv':
+      return {
+        flags: available.filter(
+          (flag) => flag !== 'clean_effects' && flag !== 'captions'
+        ),
+        exclusive: ['original', 'dub'],
+      };
+    case 'webm':
+      return type === 'subtitle'
+        ? {
+            flags: ['default', 'forced', 'captions', 'descriptions'],
+            exclusive: ['captions', 'descriptions'],
+          }
+        : { flags: ['default'] };
+    case 'mp4':
+      return {
+        // FFmpeg maps each pair to one MP4 track kind and reads both names back.
+        flags: available.filter(
+          (flag) =>
+            flag !== 'original' &&
+            flag !== 'clean_effects' &&
+            !(type === 'subtitle' && flag === 'hearing_impaired')
+        ),
+        aliases:
+          type === 'subtitle'
+            ? { captions: 'hearing_impaired', descriptions: 'visual_impaired' }
+            : { hearing_impaired: 'captions', visual_impaired: 'descriptions' },
+        autoDefault: true,
+      };
+    case 'mov':
+    case 'm4v':
+    case '3gp':
+    case '3g2':
+      return { flags: ['default'], autoDefault: true };
+    case 'ts':
+    case 'mts':
+    case 'm2ts': {
+      // MPEG-TS stores one audio type per ISO 639 language descriptor.
+      const audioFlags = [
+        'hearing_impaired',
+        'visual_impaired',
+        'clean_effects',
+      ] as const;
+      if (type === 'audio') return { flags: audioFlags, exclusive: audioFlags };
+      if (type === 'subtitle' && codec === 'dvb_subtitle')
+        return { flags: ['hearing_impaired'] };
+      return { flags: [] };
+    }
+    default:
+      return { flags: [] };
+  }
+}
+
+/** Apply only the toggled dispositions, preserving all other source flags. */
+export function applyFlagChanges(
+  flags: readonly string[] = [],
+  changes: FlagChanges = {}
+): string[] {
+  const result = new Set(flags);
+  for (const [flag, enabled] of Object.entries(changes)) {
+    if (enabled) result.add(flag);
+    else result.delete(flag);
+  }
+  return [...result];
+}
 
 /**
  * Staged (not yet applied) change on a stream: `added` marks a stream staged
