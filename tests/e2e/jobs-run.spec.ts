@@ -193,6 +193,7 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
     );
 
     for (const [index, type, name, codec] of [
+      [0, 'Video', 'Main video', 'h264'],
       [1, 'Audio', 'Main audio', 'AAC (Advanced Audio Coding)'],
       [3, 'Subtitle', 'Main subtitles', 'SubRip subtitle'],
     ] as const) {
@@ -203,20 +204,22 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
         name: `${type} stream #${index}`,
       });
       await expect(info.getByText(codec, { exact: true })).toBeVisible();
-      await info.getByRole('button', { name: /Language tag/ }).click();
+      await info.getByRole('button', { name: /Language/ }).click();
       const picker = window.getByRole('dialog', { name: 'Select language' });
       const firstLanguage = picker
         .getByRole('list')
         .getByRole('button')
         .first();
-      await expect(firstLanguage).toHaveAccessibleName('English');
-      await expect(firstLanguage).toHaveAttribute('aria-pressed', 'true');
-      await expect(
-        picker.getByRole('button', { name: 'English', pressed: true })
-      ).toHaveCount(2);
-      await expect(
-        picker.getByRole('list').nth(1).getByRole('button').first()
-      ).toHaveAccessibleName('Spanish');
+      if (type !== 'Video') {
+        await expect(firstLanguage).toHaveAccessibleName('English');
+        await expect(firstLanguage).toHaveAttribute('aria-pressed', 'true');
+        await expect(
+          picker.getByRole('button', { name: 'English', pressed: true })
+        ).toHaveCount(2);
+        await expect(
+          picker.getByRole('list').nth(1).getByRole('button').first()
+        ).toHaveAccessibleName('Spanish');
+      }
       if (type === 'Audio') {
         await picker
           .getByRole('button', { name: 'Multiple languages (mul)' })
@@ -227,10 +230,9 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
           .getByRole('button', { name: 'Japanese', exact: true })
           .click();
       }
-      await info
-        .getByRole('textbox', { name: 'Description (name)' })
-        .fill(name);
+      await info.getByRole('textbox', { name: 'Title' }).fill(name);
       await info.getByRole('button', { name: 'Stage changes' }).click();
+      if (type === 'Video') continue;
       await expect(row).toContainText(name);
       const selector = window
         .locator('label')
@@ -251,7 +253,7 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
     await staged.hover();
     await staged.getByRole('button', { name: 'Stream info' }).click();
     const info = window.getByRole('dialog', { name: 'Subtitle stream #7' });
-    await info.getByRole('button', { name: 'Language tag: None' }).click();
+    await info.getByRole('button', { name: 'Language: None' }).click();
     const picker = window.getByRole('dialog', { name: 'Select language' });
     const firstLanguage = picker.getByRole('list').getByRole('button').first();
     await expect(firstLanguage).toHaveAccessibleName('Spanish');
@@ -261,11 +263,11 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
       exact: true,
     });
     await japanese.click();
-    await info.getByRole('button', { name: 'Language tag: Japanese' }).click();
+    await info.getByRole('button', { name: 'Language: Japanese' }).click();
     await expect(firstLanguage).toHaveAccessibleName('Japanese');
     await expect(japanese).toHaveAttribute('aria-pressed', 'true');
     await firstLanguage.click();
-    await info.getByRole('button', { name: 'Language tag: None' }).click();
+    await info.getByRole('button', { name: 'Language: None' }).click();
     await expect(firstLanguage).toHaveAccessibleName('Spanish');
     await japanese.click();
     await info.getByRole('button', { name: 'Stage changes' }).click();
@@ -314,6 +316,7 @@ test('applies stream metadata and uses staged subtitle languages in Merge', asyn
     ]);
     expect(JSON.parse(stdout).streams).toEqual(
       expect.arrayContaining([
+        { index: 0, tags: { language: 'jpn', title: 'Main video' } },
         { index: 1, tags: { language: 'mul', title: 'Main audio' } },
         { index: 3, tags: { language: 'jpn', title: 'Main subtitles' } },
         { index: 8, tags: { language: 'mul', title: 'English + Japanese' } },

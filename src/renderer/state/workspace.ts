@@ -2332,7 +2332,7 @@ async function editStreamMetadata(
     media.probe.status !== 'ready' ||
     store.get(isDemoVideoAtom) ||
     !row ||
-    (row.stream.type !== 'audio' && row.stream.type !== 'subtitle') ||
+    row.stream.type === 'attachment' ||
     row.staged === 'removed' ||
     (addition && !addition.editable) ||
     pendingReorders.has(media.file.path) ||

@@ -132,9 +132,7 @@ test('applies the stream size setting when opening dialogs and files', async () 
     const openInfo = async () => {
       await subtitle.hover();
       await subtitle.getByRole('button', { name: 'Stream info' }).click();
-      await expect(
-        info.getByText('Language tag', { exact: true })
-      ).toBeVisible();
+      await expect(info.getByText('Language', { exact: true })).toBeVisible();
     };
 
     await setMode('Never');

@@ -180,11 +180,11 @@ export const StreamInfoDialog: FC<{
 }) => {
   const { label, Icon } = STREAM_TYPES[stream.type];
   const [language, setLanguage] = useState(stream.language ?? '');
-  const [description, setDescription] = useState(stream.title ?? '');
+  const [title, setTitle] = useState(stream.title ?? '');
   const [pickingLanguage, setPickingLanguage] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
-  const hasTagFields = stream.type === 'audio' || stream.type === 'subtitle';
+  const hasTagFields = stream.type !== 'attachment';
   const isMultiple = language === multipleLanguages.code;
   const languageOption = isMultiple
     ? multipleLanguages
@@ -193,7 +193,7 @@ export const StreamInfoDialog: FC<{
           code === language || STREAM_LANGUAGE_TAGS[code] === language
       );
   const changedLanguage = language !== (stream.language ?? '');
-  const changedTitle = description !== (stream.title ?? '');
+  const changedTitle = title !== (stream.title ?? '');
   async function save(): Promise<void> {
     if (!onSave || saving || (!changedLanguage && !changedTitle)) return;
     setSaving(true);
@@ -201,7 +201,7 @@ export const StreamInfoDialog: FC<{
     try {
       await onSave({
         ...(changedLanguage ? { language } : {}),
-        ...(changedTitle ? { title: description } : {}),
+        ...(changedTitle ? { title } : {}),
       });
       onClose();
     } catch {
@@ -303,22 +303,22 @@ export const StreamInfoDialog: FC<{
         <DetailRows rows={details} />
         {hasTagFields && (
           <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-x-4 gap-y-2 text-xs">
-            <span className="text-ink-soft">Language tag</span>
+            <span className="text-ink-soft">Language</span>
             <Button
               size="sm"
               className="justify-start"
               disabled={!onSave || saving}
-              ariaLabel={`Language tag: ${languageOption?.name ?? (language || 'None')}`}
+              ariaLabel={`Language: ${languageOption?.name ?? (language || 'None')}`}
               onClick={() => setPickingLanguage(true)}
             >
               {!isMultiple && languageFlag}
               <span className="truncate">{languageLabel}</span>
             </Button>
             <label className="contents">
-              <span className="text-ink-soft">Description (name)</span>
+              <span className="text-ink-soft">Title</span>
               <Input
-                value={description}
-                onChange={setDescription}
+                value={title}
+                onChange={setTitle}
                 size="sm"
                 disabled={!onSave || saving}
               />
