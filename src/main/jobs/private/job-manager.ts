@@ -91,6 +91,8 @@ export type RunExecutor = (
 
 /** Options of {@link createJobManager}. */
 export type JobManagerOptions = {
+  /** Resolve staged file contents only for execution, never for command previews. */
+  subtitleBytes?: (id: string) => Uint8Array;
   /**
    * Resolves the ffmpeg to spawn, asked right before EACH run (roadmap
    * 4.3's re-probe-before-each-job): `undefined` when none resolves, which
@@ -788,7 +790,7 @@ export function createJobManager(options: JobManagerOptions): JobManager {
     let plan: RunPlan;
     let args: string[];
     try {
-      plan = planRun(runMembers(runId));
+      plan = planRun(runMembers(runId), options.subtitleBytes);
       args = buildRunArgs(plan);
     } catch (error) {
       fail({ kind: 'exit', excerpt: errorMessage(error) });

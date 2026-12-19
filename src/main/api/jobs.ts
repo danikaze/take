@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 
 import { app, BrowserWindow } from 'electron';
@@ -18,6 +19,7 @@ import {
   subtitleSnapshotError,
 } from '@shared/jobs';
 import type { JobInputs, JobSpecs, JobType } from '@shared/jobs';
+import { addedStreamType } from '@shared/utils/stream-file';
 
 import { emitApiEvent } from './events';
 import { getBinaryResolver } from './ffmpeg';
@@ -33,11 +35,31 @@ import { getBinaryResolver } from './ffmpeg';
  */
 let manager: JobManager | undefined;
 
+// Keep bytes out of renderer job events. Discarded jobs remain undoable
+// until the workspace closes, while queued runs can outlive that workspace.
+const subtitles = new Map<string, { bytes: Buffer; session?: AbortSignal }>();
+
+export function stagedSubtitleBytes(id: string): Buffer {
+  const snapshot = subtitles.get(id);
+  if (!snapshot) throw new Error('Missing staged subtitle snapshot');
+  return snapshot.bytes;
+}
+
 let workspace: { path: string; signal: AbortSignal } | undefined;
 
 /** Associate saves with this particular open, including same-path reopens. */
 export function setJobWorkspace(path: string, signal: AbortSignal): void {
   workspace = { path, signal };
+  signal.addEventListener(
+    'abort',
+    () => {
+      const live = new Set(manager?.list().map((job) => job.id));
+      for (const [id, snapshot] of subtitles) {
+        if (snapshot.session === signal && !live.has(id)) subtitles.delete(id);
+      }
+    },
+    { once: true }
+  );
 }
 
 /** Whether a run is executing or queued for execution. */
@@ -66,6 +88,7 @@ function getManager(): JobManager {
   if (manager) return manager;
   const jobs = createJobManager({
     binaries: resolveRunBinaries,
+    subtitleBytes: stagedSubtitleBytes,
     workspaceSignal: (path) =>
       workspace?.path === path ? workspace.signal : undefined,
     afterSave: () => readSetting('afterSave'),
@@ -77,8 +100,15 @@ function getManager(): JobManager {
   onSettingChange('editedOutputFormat', (format) =>
     jobs.setEditedOutputFormat(format)
   );
-  manager.on('changed', (job) => emitApiEvent('jobs.changed', job));
-  manager.on('removed', (id) => emitApiEvent('jobs.removed', { id }));
+  manager.on('changed', (job) => {
+    if (job.status === 'done') subtitles.delete(job.id);
+    emitApiEvent('jobs.changed', job);
+  });
+  manager.on('removed', (id) => {
+    const session = subtitles.get(id)?.session;
+    if (!session || session.aborted) subtitles.delete(id);
+    emitApiEvent('jobs.removed', { id });
+  });
   manager.on('runChanged', (run) => emitApiEvent('jobs.runChanged', run));
   manager.on('runRemoved', (id) => emitApiEvent('jobs.runRemoved', { id }));
   return manager;
@@ -191,7 +221,22 @@ export const jobsHandlers: AppApi['jobs'] = {
       );
     }
     assertJobPaths(type, spec);
-    return getManager().create(type, spec);
+    const jobs = getManager();
+    if (type === 'add-stream') {
+      const { file, cues, replacesStream } = spec as JobSpecs['add-stream'];
+      if (
+        !cues &&
+        replacesStream === undefined &&
+        addedStreamType(file.path) === 'subtitle'
+      ) {
+        const session = workspace?.signal;
+        const bytes = await readFile(file.path, { signal: session });
+        const job = jobs.create(type, spec);
+        if (!subtitles.has(job.id)) subtitles.set(job.id, { bytes, session });
+        return job;
+      }
+    }
+    return jobs.create(type, spec);
   },
 
   async updateSubtitleCues(jobId, cues) {

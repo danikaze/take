@@ -9,7 +9,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 
 import { log } from '@main/logs';
 import type { BinaryPaths } from '@shared/api';
@@ -265,15 +265,18 @@ export async function executeRun(
   );
   try {
     const inputs = [...plan.inputs];
-    if (inputs.some((input) => input.srt !== undefined)) {
+    if (inputs.some((input) => input.srt !== undefined || input.snapshot)) {
       const root = join(tmpdir(), TEMP_FOLDER_NAME, 'generated-subtitles');
       await mkdir(root, { recursive: true });
       generatedDir = await mkdtemp(join(root, 'run-'));
       for (const [index, input] of inputs.entries()) {
-        if (input.srt === undefined) continue;
-        const path = join(generatedDir, `${index}.srt`);
+        const content = input.srt ?? input.snapshot;
+        if (content === undefined) continue;
+        const extension =
+          input.srt === undefined ? extname(input.path) : '.srt';
+        const path = join(generatedDir, `${index}${extension}`);
         generatedFiles.push(path);
-        await writeFile(path, input.srt, { signal });
+        await writeFile(path, content, { signal });
         inputs[index] = { ...input, path };
       }
     }
