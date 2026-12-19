@@ -823,8 +823,12 @@ test('marks later matching subtitle streams while leaving the first unmarked', a
     streamRow(window, 3).getByLabel('Duplicate subtitle')
   ).toHaveCount(0);
 
-  await dropFile(preview, firstExternal);
-  await dropFile(preview, secondExternal);
+  await dropFile(window.getByRole('heading', { name: 'Streams' }), [
+    firstExternal,
+    secondExternal,
+  ]);
+  await expect(streamRow(window, 8)).toContainText('first.srt');
+  await expect(streamRow(window, 9)).toContainText('second.srt');
   const secondWarning = streamRow(window, 9).getByLabel('Duplicate subtitle');
   await expect(secondWarning).toBeVisible();
   await expect(

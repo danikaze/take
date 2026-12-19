@@ -48,18 +48,19 @@ export function assetPath(fileName: string): string {
  * moved into a script-made `DataTransfer` for `dispatchEvent`.
  *
  * @param target - Any element of the page (only its page matters).
- * @param filePath - Absolute path of the file to carry.
+ * @param filePath - Absolute path or ordered paths to carry.
  * @returns A handle to the `DataTransfer`, for `dispatchEvent` options.
  */
 export async function createFileDataTransfer(
   target: Locator,
-  filePath: string
+  filePath: string | string[]
 ): Promise<JSHandle> {
   const page = target.page();
   await page.evaluate((attribute) => {
     const { document } = globalThis as unknown as { document: DocumentLike };
     const input = document.createElement('input');
     input.type = 'file';
+    input.setAttribute('multiple', '');
     input.hidden = true;
     input.setAttribute(attribute, '');
     document.body.append(input);
@@ -87,11 +88,11 @@ export async function createFileDataTransfer(
  * of the loaded workspace.
  *
  * @param target - Where to drop.
- * @param filePath - Absolute path of the file to drop.
+ * @param filePath - Absolute path or ordered paths to drop.
  */
 export async function dropFile(
   target: Locator,
-  filePath: string
+  filePath: string | string[]
 ): Promise<void> {
   await target.waitFor({ state: 'visible' });
   const dataTransfer = await createFileDataTransfer(target, filePath);

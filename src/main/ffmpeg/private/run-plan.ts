@@ -37,6 +37,8 @@ export type RunSource = {
 export type RunInput = {
   /** Demuxer to use when an empty external input cannot be auto-detected. */
   format?: 'srt';
+  /** Original subtitle bytes, materialized with the source extension. */
+  snapshot?: Uint8Array;
   /** Generated SRT materialized only for execution. */
   srt?: string;
   /** Absolute path of the file. */

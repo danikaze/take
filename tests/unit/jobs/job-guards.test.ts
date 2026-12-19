@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { isJobSpec, isJobType, JOB_TYPES } from '@shared/jobs';
+import {
+  isJobSpec,
+  isJobType,
+  JOB_TYPES,
+  subtitleSnapshotError,
+} from '@shared/jobs';
 import { isFileDescriptor, isStreamDescriptor } from '@shared/media';
 
 const SOURCE = { path: '/media/sample.mkv', name: 'sample.mkv' };
@@ -33,6 +38,25 @@ describe('isStreamDescriptor', () => {
 });
 
 describe('isJobSpec', () => {
+  it('preserves zero-duration cues and identifies reversed timings without text', () => {
+    const cue = { start: 100, end: 100, text: 'private' };
+    const file = {
+      path: '/media/merged.srt',
+      name: 'merged.srt',
+      container: 'srt',
+    };
+    const spec = {
+      source: SOURCE,
+      file,
+      cues: [cue, { ...cue, text: '日本語' }],
+      subtitleTitle: 'English + Japanese',
+    };
+    expect(isJobSpec('add-stream', spec)).toBe(true);
+    const cues = [cue, { ...cue, end: 99 }];
+    expect(isJobSpec('add-stream', { ...spec, cues })).toBe(false);
+    expect(subtitleSnapshotError(cues)).toBe('cue 2 ends before it starts');
+  });
+
   it('accepts a spec with the fields its type needs', () => {
     expect(
       isJobSpec('extract-stream', { source: SOURCE, stream: STREAM })

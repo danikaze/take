@@ -3,7 +3,7 @@ import type { FC, ReactNode } from 'react';
 
 import { useFileDrop } from '@renderer/screens/use-file-drop';
 import {
-  addDroppedStream,
+  addDroppedStreams,
   openDroppedFile,
   toggleWorkspacePanel,
   useLayoutPreset,
@@ -126,7 +126,7 @@ export const WorkspaceScreen: FC<WorkspaceScreenProps> = ({ media }) => {
   };
   const { dropHandlers, isDragOver, UnsupportedFileDialog } = useFileDrop({
     onOpen: openDroppedFile,
-    onAddStream: addDroppedStream,
+    onAddStreams: addDroppedStreams,
   });
 
   const columnContent: Record<(typeof columns)[number], ReactNode> = {

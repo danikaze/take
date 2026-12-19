@@ -89,7 +89,10 @@ function runSource(job: Job): RunSource {
  * // one `edited` output for the structural jobs, one `extract` per extract job
  * ```
  */
-export function planRun(jobs: readonly Job[]): RunPlan {
+export function planRun(
+  jobs: readonly Job[],
+  subtitleBytes?: (id: string) => Uint8Array
+): RunPlan {
   const [first] = jobs;
   if (!first) {
     throw new Error('A run needs at least one job');
@@ -233,11 +236,16 @@ export function planRun(jobs: readonly Job[]): RunPlan {
               )?.flags,
             });
           }
+          const snapshot =
+            !cues && addedStreamType(job.input.file.path) === 'subtitle'
+              ? subtitleBytes?.(job.id)
+              : undefined;
           inputs.push({
             path: job.input.file.path,
+            ...(snapshot && { snapshot }),
             ...(cues
               ? { srt: serializeSrt(cues) }
-              : job.input.file.size === 0 &&
+              : (snapshot?.byteLength ?? job.input.file.size) === 0 &&
                   fileExtension(job.input.file.path).toLowerCase() === 'srt'
                 ? { format: 'srt' as const }
                 : {}),

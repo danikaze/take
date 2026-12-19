@@ -136,7 +136,7 @@ export const CueTable: FC<CueTableProps> = memo(function CueTable({
               selectedIndices?.has(index) ?? index === selectedIndex;
             const background = selected
               ? selectedBackground
-              : overlaps
+              : overlaps || cue.end === cue.start
                 ? 'bg-danger-soft'
                 : 'hover:bg-app';
             return (
@@ -208,7 +208,13 @@ const CueRow = memo(function CueRow({
       <td className="w-24 border-b border-line-soft px-2 py-1 font-mono text-[11px] whitespace-nowrap">
         {formatTimecode(cue.end)}
       </td>
-      <td className="w-14 border-b border-line-soft px-2 py-1 font-mono text-[11px] text-ink-soft">
+      <td
+        title={cue.end === cue.start ? 'Zero-duration cue' : undefined}
+        className={clsx(
+          'w-14 border-b border-line-soft px-2 py-1 font-mono text-[11px]',
+          cue.end === cue.start ? 'text-danger font-bold' : 'text-ink-soft'
+        )}
+      >
         {formatSecondsBrief((cue.end - cue.start) / 1000)}
       </td>
       <td

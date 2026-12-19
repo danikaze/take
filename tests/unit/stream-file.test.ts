@@ -16,6 +16,17 @@ describe('inferStreamLanguage', () => {
     expect(inferStreamLanguage('commentary.eng.m4a')).toBe('eng');
   });
 
+  it('prefers a hyphenated language suffix over earlier filename tokens', () => {
+    expect(inferStreamLanguage('Police Story 2013 BR 1080p-en.srt')).toBe(
+      'eng'
+    );
+    expect(inferStreamLanguage('Police Story 2013 BR 1080p-ja.srt')).toBe(
+      'jpn'
+    );
+    expect(inferStreamLanguage('movie-JPN.SRT')).toBe('jpn');
+    expect(inferStreamLanguage('Spider-Man.1080p.srt')).toBeUndefined();
+  });
+
   it('skips unknown tokens and unsupported file types', () => {
     expect(inferStreamLanguage('movie.zzz.srt')).toBeUndefined();
     expect(inferStreamLanguage('ja.txt')).toBeUndefined();

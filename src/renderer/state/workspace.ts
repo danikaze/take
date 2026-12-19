@@ -2053,7 +2053,7 @@ export function openDroppedFile(file: File): void {
 }
 
 /**
- * Stages a dropped subtitle or audio `File` as a new stream of the loaded
+ * Stages dropped subtitle or audio files as new streams of the loaded
  * file — a pending add-stream job for the file at its OS path (see
  * {@link droppedFilePath}), shown as a staged "added" row like every other
  * staged change. Nothing is opened or replaced, so nothing asks for
@@ -2062,20 +2062,24 @@ export function openDroppedFile(file: File): void {
  * and only while a file is loaded (with none, they're rejected like any
  * other non-video file); a no-op with nothing loaded.
  *
- * @param file - The dropped file (see `useFileDrop` in the workspace screen).
+ * @param files - Accepted files in drop order.
  */
-export function addDroppedStream(file: File): void {
+export function addDroppedStreams(files: readonly File[]): void {
   if (!store.get(loadedMediaAtom)) return;
-  const path = droppedFilePath(file);
-  if (path === undefined) return;
-  void recordPendingAction(() =>
-    stageAddition({
+  const generation = loadGeneration;
+  const additions: FileDescriptor[] = [];
+  for (const file of files) {
+    const path = droppedFilePath(file);
+    if (path === undefined) continue;
+    additions.push({
       path,
       name: file.name,
       container: fileExtension(file.name).toLowerCase(),
       size: file.size,
-    })
-  );
+    });
+  }
+  if (additions.length)
+    void recordPendingAction(() => stageStreamAdditions(generation, additions));
 }
 
 /**
@@ -2666,7 +2670,7 @@ function settledMedia(): Promise<LoadedMedia | undefined> {
 /**
  * Stages adding `file` to the loaded file as a new stream (pending
  * add-stream job) — shared by "+ Add" ({@link stageAddStream}) and drops
- * ({@link addDroppedStream}). Waits for a running probe first (see
+ * ({@link addDroppedStreams}). Waits for a running probe first (see
  * {@link settledMedia}): the edited copy places the added stream after the
  * source's own, so the job needs the PROBED source (its `streamCount`) — and
  * after a failed probe those are unknown, so nothing is staged. A no-op with
@@ -2743,14 +2747,14 @@ export async function stageDownloadedSubtitles(
 ): Promise<number> {
   return (
     (await recordPendingAction(() =>
-      addDownloadedSubtitles(generation, files)
+      stageStreamAdditions(generation, files)
     )) ?? 0
   );
 }
 
-async function addDownloadedSubtitles(
+async function stageStreamAdditions(
   generation: number,
-  files: readonly DownloadedSubtitle[]
+  files: readonly (FileDescriptor & { sourceFps?: number })[]
 ): Promise<number> {
   let staged = 0;
   for (const { sourceFps, ...file } of files) {
@@ -3108,10 +3112,10 @@ export type LoadedMediaState = {
    */
   openDroppedFile: (file: File) => void;
   /**
-   * Stages a dropped subtitle or audio `File` as a new stream of the loaded
-   * file (see {@link addDroppedStream}).
+   * Stages dropped subtitle or audio files as new streams of the loaded
+   * file (see {@link addDroppedStreams}).
    */
-  addDroppedStream: (file: File) => void;
+  addDroppedStreams: (files: readonly File[]) => void;
   /** Opens the built-in demo file (dev-only, see {@link openDemoMedia}). */
   openDemoMedia: () => void;
   /**
@@ -3143,7 +3147,7 @@ export function useLoadedMedia(): LoadedMediaState {
     media: useAtomValue(loadedMediaAtom),
     pickAndOpenMedia,
     openDroppedFile,
-    addDroppedStream,
+    addDroppedStreams,
     openDemoMedia,
     videoUrl: useAtomValue(videoUrlAtom),
     isDemoVideo: useAtomValue(isDemoVideoAtom),

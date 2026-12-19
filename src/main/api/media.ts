@@ -1,8 +1,16 @@
 import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
 import type { ReadStream } from 'node:fs';
-import { access, constants, stat } from 'node:fs/promises';
-import { dirname, isAbsolute, join } from 'node:path';
+import {
+  access,
+  constants,
+  mkdir,
+  mkdtemp,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
+import { dirname, extname, isAbsolute, join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import { app, BrowserWindow, protocol, shell } from 'electron';
@@ -56,13 +64,17 @@ import { TEMP_FOLDER_NAME } from '@shared/constants';
 import type { FileDescriptor, WaveformChannels } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
 import { parseByteRange } from '@shared/utils/byte-range';
-import { fileBaseName, fileExtension } from '@shared/utils/file-path';
+import { fileBaseName } from '@shared/utils/file-path';
 import { addedStreamType } from '@shared/utils/stream-file';
 import { videoMimeType } from '@shared/utils/video-file';
 
 import { emitApiEvent } from './events';
 import { getBinaryResolver } from './ffmpeg';
-import { findStagedAddStream, setJobWorkspace } from './jobs';
+import {
+  findStagedAddStream,
+  setJobWorkspace,
+  stagedSubtitleBytes,
+} from './jobs';
 
 /**
  * Path of THE open media file — what `media.open` accepted last, forgotten
@@ -545,12 +557,29 @@ export const mediaHandlers: AppApi['media'] = {
     }
     const cues = input.editedCues ?? input.cues;
     if (cues) return { ok: true, cues };
-    if (fileExtension(input.file.path).toLowerCase() === 'srt') {
-      const stats = await stat(input.file.path).catch(() => undefined);
+    const bytes = stagedSubtitleBytes(jobId);
+    const extension = extname(input.file.path);
+    if (!bytes.length && extension.toLowerCase() === '.srt')
+      return { ok: true, cues: [] };
+    const root = join(
+      app.getPath('temp'),
+      TEMP_FOLDER_NAME,
+      'generated-subtitles'
+    );
+    await mkdir(root, { recursive: true });
+    const directory = await mkdtemp(join(root, 'preview-'));
+    try {
+      const path = join(directory, 'track' + extension);
+      await writeFile(path, bytes, { signal: query?.signal });
+      return await querySubtitles(path, 0, query?.signal);
+    } catch (error) {
       if (query?.signal.aborted) return cancelledQuery(input.source.path);
-      if (stats?.isFile() && stats.size === 0) return { ok: true, cues: [] };
+      throw error;
+    } finally {
+      await rm(directory, { recursive: true, force: true }).catch((error) =>
+        log.warn('Could not remove temporary subtitle preview', error)
+      );
     }
-    return querySubtitles(input.file.path, 0, query?.signal);
   },
 
   async readWaveform(path, streamIndex, channels, cacheOnly, requestId) {

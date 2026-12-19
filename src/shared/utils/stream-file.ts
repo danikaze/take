@@ -22,7 +22,10 @@ const languageNames = new Intl.DisplayNames('en', {
 /** Finds the nearest recognized language token before the file extension. */
 export function inferStreamLanguage(name: string): string | undefined {
   if (!addedStreamType(name)) return undefined;
-  for (const token of fileStem(name).toLowerCase().split(/[. ]/).reverse()) {
+  const stem = fileStem(name).toLowerCase();
+  // Only split a trailing language suffix so hyphenated titles stay intact.
+  const tokens = stem.replace(/-(?=[a-z]{2,3}$)/, '.').split(/[. ]/);
+  for (const token of tokens.reverse()) {
     if (!/^[a-z]{2,3}$/.test(token)) continue;
     const tag =
       STREAM_LANGUAGE_TAGS[token] ??
