@@ -22,5 +22,6 @@ export type {
   RunBinaries,
   RunExecutor,
 } from './private/job-manager';
+export { convertSubtitleToUtf8 } from './private/subtitle-encoding';
 export { planRun } from './private/plan-run';
 export type { Unsubscribe } from '@shared/utils/emitter';

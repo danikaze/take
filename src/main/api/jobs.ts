@@ -4,7 +4,7 @@ import { isAbsolute } from 'node:path';
 import { app, BrowserWindow } from 'electron';
 import type { Event } from 'electron';
 
-import { createJobManager } from '@main/jobs';
+import { convertSubtitleToUtf8, createJobManager } from '@main/jobs';
 import type { JobManager, RunBinaries } from '@main/jobs';
 import { log } from '@main/logs';
 import { onSettingChange, readSetting } from '@main/settings';
@@ -230,7 +230,9 @@ export const jobsHandlers: AppApi['jobs'] = {
         addedStreamType(file.path) === 'subtitle'
       ) {
         const session = workspace?.signal;
-        const bytes = await readFile(file.path, { signal: session });
+        const convert = readSetting('convertAddedSubtitlesToUtf8');
+        const original = await readFile(file.path, { signal: session });
+        const bytes = convert ? convertSubtitleToUtf8(original) : original;
         const job = jobs.create(type, spec);
         if (!subtitles.has(job.id)) subtitles.set(job.id, { bytes, session });
         return job;

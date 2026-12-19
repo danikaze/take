@@ -4,11 +4,16 @@ import { join } from 'node:path';
 
 import { expect, it, vi } from 'vitest';
 
-import { jobsHandlers, setJobWorkspace } from '@main/api/jobs';
+import {
+  jobsHandlers,
+  setJobWorkspace,
+  stagedSubtitleBytes,
+} from '@main/api/jobs';
 import { mediaHandlers } from '@main/api/media';
 
 import { createTempDir } from './helpers/temp-dir';
 
+const settings = vi.hoisted(() => ({ convert: false }));
 const spawn = vi.hoisted(() => vi.fn());
 vi.mock('@main/ffmpeg/private/spawn-binary', () => ({
   spawnBinary: spawn,
@@ -17,7 +22,8 @@ vi.mock('@main/ffmpeg/private/spawn-binary', () => ({
 vi.mock('electron', () => ({ app: { getPath: () => tmpdir() } }));
 vi.mock('@main/api/events', () => ({ emitApiEvent: vi.fn() }));
 vi.mock('@main/settings', () => ({
-  readSetting: () => 'source',
+  readSetting: (key: string) =>
+    key === 'convertAddedSubtitlesToUtf8' ? settings.convert : 'source',
   onSettingChange: vi.fn(),
 }));
 vi.mock('@main/api/ffmpeg', () => ({
@@ -71,5 +77,28 @@ it('previews and muxes the original ASS bytes after removal and redo', async () 
     expect(copy.bytes).toEqual(bytes);
     await expect(readFile(copy.path)).rejects.toMatchObject({ code: 'ENOENT' });
   }
+  session.abort();
+});
+
+it('converts only the staged copy and freezes the choice at staging', async () => {
+  const dir = await createTempDir('staged-encoding');
+  const source = {
+    path: join(dir, 'input.mkv'),
+    name: 'input.mkv',
+    streamCount: 1,
+  };
+  const file = { path: join(dir, 'track.ssa'), name: 'track.ssa' };
+  const original = Buffer.from('[Events]\r\nDialogue: Caf\xe9\r\n', 'latin1');
+  const session = new AbortController();
+  setJobWorkspace(source.path, session.signal);
+  await writeFile(file.path, original);
+  settings.convert = true;
+  const job = await jobsHandlers.create('add-stream', { source, file });
+  settings.convert = false;
+  expect(stagedSubtitleBytes(job.id)).toEqual(
+    Buffer.from('[Events]\r\nDialogue: Café\r\n')
+  );
+  expect(await readFile(file.path)).toEqual(original);
+  await jobsHandlers.discard(job.id);
   session.abort();
 });
