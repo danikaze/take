@@ -358,23 +358,30 @@ export function isSubtitleSnapshot(
   value: unknown,
   allowEmpty = false
 ): value is readonly SubtitleCue[] {
-  return (
-    Array.isArray(value) &&
-    (allowEmpty || value.length > 0) &&
-    value.every((cue: unknown) => {
-      if (typeof cue !== 'object' || cue === null) return false;
-      const { start, end, text } = cue as Record<string, unknown>;
-      return (
-        typeof start === 'number' &&
-        Number.isSafeInteger(start) &&
-        start >= 0 &&
-        typeof end === 'number' &&
-        Number.isSafeInteger(end) &&
-        end > start &&
-        typeof text === 'string'
-      );
-    })
-  );
+  return subtitleSnapshotError(value, allowEmpty) === undefined;
+}
+
+/** Describe the first invalid cue without exposing subtitle text in IPC errors. */
+export function subtitleSnapshotError(
+  value: unknown,
+  allowEmpty = false
+): string | undefined {
+  if (!Array.isArray(value)) return 'expected a cue list';
+  if (!allowEmpty && !value.length) return 'empty cue list';
+  for (let i = 0; i < value.length; i++) {
+    const cue: unknown = value[i];
+    if (typeof cue !== 'object' || cue === null)
+      return 'cue ' + (i + 1) + ' must be an object';
+    const { start, end, text } = cue as Record<string, unknown>;
+    if (typeof start !== 'number' || !Number.isSafeInteger(start) || start < 0)
+      return 'cue ' + (i + 1) + ' has an invalid start time';
+    if (typeof end !== 'number' || !Number.isSafeInteger(end))
+      return 'cue ' + (i + 1) + ' has an invalid end time';
+    if (end < start) return 'cue ' + (i + 1) + ' ends before it starts';
+    if (typeof text !== 'string')
+      return 'cue ' + (i + 1) + ' must have string text';
+  }
+  return undefined;
 }
 
 /**

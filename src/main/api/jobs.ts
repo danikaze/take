@@ -15,7 +15,7 @@ import {
   isJobSpec,
   isJobType,
   isStructuralJob,
-  isSubtitleSnapshot,
+  subtitleSnapshotError,
 } from '@shared/jobs';
 import type { JobInputs, JobSpecs, JobType } from '@shared/jobs';
 
@@ -173,9 +173,21 @@ export const jobsHandlers: AppApi['jobs'] = {
   },
 
   async create(type, spec) {
-    if (!isJobType(type) || !isJobSpec(type, spec)) {
+    if (!isJobType(type)) throw new Error('Invalid job type');
+    if (!isJobSpec(type, spec)) {
+      const input = spec as Record<string, unknown> | null;
+      const reason =
+        input?.cues !== undefined
+          ? subtitleSnapshotError(input.cues)
+          : input?.editedCues !== undefined
+            ? subtitleSnapshotError(input.editedCues, true)
+            : undefined;
       throw new Error(
-        `Invalid job: ${JSON.stringify(type)} ${JSON.stringify(spec)}`
+        'Invalid job: ' +
+          type +
+          ' (' +
+          (reason ?? 'invalid job parameters') +
+          ')'
       );
     }
     assertJobPaths(type, spec);
@@ -184,8 +196,9 @@ export const jobsHandlers: AppApi['jobs'] = {
 
   async updateSubtitleCues(jobId, cues) {
     assertId(jobId);
-    if (cues !== undefined && !isSubtitleSnapshot(cues, true)) {
-      throw new Error('Invalid edited subtitle cues');
+    if (cues !== undefined) {
+      const reason = subtitleSnapshotError(cues, true);
+      if (reason) throw new Error('Invalid edited subtitle cues: ' + reason);
     }
     getManager().updateSubtitleCues(jobId, cues);
   },
