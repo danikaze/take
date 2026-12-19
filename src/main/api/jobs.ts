@@ -10,7 +10,8 @@ import { onSettingChange, readSetting } from '@main/settings';
 import { isFfmpegReady } from '@shared/api';
 import type { AppApi } from '@shared/api';
 import {
-  ACTIVE_JOB_STATUSES,
+  isEditableJob,
+  isWorkspaceJob,
   isJobSpec,
   isJobType,
   isStructuralJob,
@@ -31,6 +32,13 @@ import { getBinaryResolver } from './ffmpeg';
  * 5.12, commit 3) — a run on their demo path would only fail.
  */
 let manager: JobManager | undefined;
+
+let workspace: { path: string; signal: AbortSignal } | undefined;
+
+/** Associate saves with this particular open, including same-path reopens. */
+export function setJobWorkspace(path: string, signal: AbortSignal): void {
+  workspace = { path, signal };
+}
 
 /** Whether a run is executing or queued for execution. */
 export function hasActiveRuns(): boolean {
@@ -58,6 +66,11 @@ function getManager(): JobManager {
   if (manager) return manager;
   const jobs = createJobManager({
     binaries: resolveRunBinaries,
+    workspaceSignal: (path) =>
+      workspace?.path === path ? workspace.signal : undefined,
+    afterSave: () => readSetting('afterSave'),
+    openOutput: (source, path) =>
+      emitApiEvent('jobs.openOutput', { source, path }),
     editedOutputFormat: readSetting('editedOutputFormat'),
   });
   manager = jobs;
@@ -84,7 +97,7 @@ export function findStagedAddStream(
 ): JobInputs['add-stream'] | undefined {
   assertId(id);
   const job = manager?.list().find((entry) => entry.id === id);
-  if (job?.type !== 'add-stream' || !ACTIVE_JOB_STATUSES.includes(job.status)) {
+  if (job?.type !== 'add-stream' || !isWorkspaceJob(job)) {
     return undefined;
   }
   return job.input;
@@ -220,7 +233,7 @@ export const jobsHandlers: AppApi['jobs'] = {
         if (
           !job ||
           job.id !== change.id ||
-          job.status !== 'pending' ||
+          !isEditableJob(job) ||
           !isJobType(job.type) ||
           !isJobSpec(job.type, job.input) ||
           typeof job.input.outputPath !== 'string' ||

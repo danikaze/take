@@ -15,7 +15,7 @@ import { playbackPositionAt } from '@renderer/shared/playback';
 import { matchCueLanguages } from '@renderer/shared/subtitle-cue-languages';
 import type { CueLanguages } from '@renderer/shared/subtitle-cue-languages';
 import type { MediaSubtitlesResult } from '@shared/api';
-import { MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
+import { isEditableJob, MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
 import { cueIndicesByStart, subtitleCodecKind } from '@shared/media';
 import type { SubtitleCue, SubtitleStreamDescriptor } from '@shared/media';
 import type { Milliseconds } from '@shared/types';
@@ -34,7 +34,6 @@ import {
   type CueEdits,
 } from './private/cue-edits';
 import {
-  appliedCueEditsAtom,
   cueEditsAtom,
   cueSearchAtom,
   editingSecondarySubtitleAtom,
@@ -154,7 +153,9 @@ function hasFrozenSubtitleJob(get: Getter, index: number | undefined): boolean {
       job.input.source.path === path &&
       job.input.replacesStream !== undefined &&
       job.input.replacesStream === index &&
-      (job.status === 'queued' || job.status === 'running')
+      (job.status === 'queued' ||
+        job.status === 'running' ||
+        job.workspaceFailure === true)
   );
 }
 
@@ -358,11 +359,7 @@ const hasPendingCueEditsAtom = atom((get) => {
   const key = get(editedCueKeyAtom);
   if (key === undefined) return false;
   const edits = get(cueEditsAtom).get(key);
-  return (
-    edits !== undefined &&
-    !isEmptyCueEdits(edits) &&
-    edits !== get(appliedCueEditsAtom).get(key)
-  );
+  return edits !== undefined && !isEmptyCueEdits(edits);
 });
 
 const canRevertCuesAtom = atom((get) => {
@@ -431,14 +428,13 @@ store.sub(jobsAtom, () => {
       !haveSameCues(applyCueEdits(original, edits), job.input.editedCues)
     )
       continue;
-    if (job.status !== 'done' && current?.status === 'done') {
-      store.set(appliedCueEditsAtom, (applied) =>
-        new Map(applied).set(key, edits)
-      );
-    } else if (
-      !current &&
-      !discardedCueJobs.has(job.id) &&
-      (job.status === 'pending' || job.status === 'queued')
+    if (
+      (job.status !== 'done' && current?.status === 'done') ||
+      (!current &&
+        !discardedCueJobs.has(job.id) &&
+        (isEditableJob(job) ||
+          job.status === 'queued' ||
+          job.workspaceFailure === true))
     ) {
       const next = new Map(revisions);
       next.delete(key);
@@ -1045,7 +1041,7 @@ async function stageCueEdits(
       .find(
         (job) =>
           job.type === 'add-stream' &&
-          job.status === 'pending' &&
+          isEditableJob(job) &&
           job.input.source.path === media.file.path &&
           job.input.replacesStream === key
       );

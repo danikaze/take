@@ -143,6 +143,91 @@ describe('createJobManager', () => {
     ) => manager.create('add-stream', { source, file }),
   };
 
+  it.each(['keep', 'open', 'revert'] as const)(
+    'handles %s after a mixed save',
+    async (mode) => {
+      const openOutput = vi.fn();
+      const session = new AbortController();
+      manager = create(executor, {
+        workspaceSignal: () => session.signal,
+        afterSave: () => mode,
+        openOutput,
+      });
+      const add = stage.add();
+      const remove = stage.remove();
+      const extract = stage.extract();
+      manager.run(add.runId);
+      (await executor.started(1)).resolve(done(add.input.outputPath));
+      await vi.waitFor(() =>
+        expect(
+          manager.list().filter((job) => job.status === 'done')
+        ).toHaveLength(3)
+      );
+      expect(openOutput).toHaveBeenCalledTimes(mode === 'open' ? 1 : 0);
+      if (mode === 'open')
+        expect(openOutput).toHaveBeenCalledWith(
+          SOURCE.path,
+          add.input.outputPath
+        );
+      expect(manager.list().find((job) => job.id === extract.id)?.status).toBe(
+        'done'
+      );
+      manager.dismissDone();
+      expect(manager.list().map((job) => job.id)).toEqual(
+        mode === 'keep' ? [add.id, remove.id] : []
+      );
+      expect(manager.runs()).toEqual([]);
+      expect(manager.list().every((job) => job.status === 'saved')).toBe(true);
+    }
+  );
+
+  it('keeps saved changes out of Run all until the revision changes', async () => {
+    const session = new AbortController();
+    manager = create(executor, {
+      workspaceSignal: () => session.signal,
+      afterSave: () => 'keep',
+    });
+    const add = stage.add();
+    manager.runAll();
+    (await executor.started(1)).resolve(done(add.input.outputPath));
+    await vi.waitFor(() => expect(manager.list()[0]?.status).toBe('saved'));
+    manager.dismissDone();
+    manager.runAll();
+    expect(manager.runs()).toEqual([]);
+    const extract = stage.extract();
+    expect(manager.runs()[0]?.jobIds).toEqual([extract.id]);
+    manager.discard(extract.id);
+    const removal = stage.remove();
+    expect(manager.runs()[0]?.jobIds).toEqual([add.id, removal.id]);
+    manager.discard(removal.id);
+    expect(manager.runs()).toEqual([]);
+    stage.remove();
+    manager.runAll();
+    (await executor.started(2)).resolve({
+      ok: false,
+      error: { kind: 'output-exists', excerpt: 'file exists' },
+    });
+    await vi.waitFor(() => expect(runStatuses(manager)).toEqual(['failed']));
+    expect(manager.list().every((job) => job.workspaceFailure)).toBe(true);
+    session.abort();
+    expect(manager.list().some((job) => job.workspaceFailure)).toBe(false);
+  });
+
+  it('ignores a save after replacing the workspace', async () => {
+    const session = new AbortController();
+    manager = create(executor, {
+      workspaceSignal: () => session.signal,
+      afterSave: () => 'keep',
+    });
+    const add = stage.add();
+    manager.run(add.runId);
+    const running = await executor.started(1);
+    session.abort();
+    running.resolve(done(add.input.outputPath));
+    await vi.waitFor(() => expect(manager.list()[0]?.status).toBe('done'));
+    expect(manager.list()).toHaveLength(1);
+  });
+
   it('restores discarded jobs with their original IDs and positions', () => {
     const first = stage.add();
     const second = stage.remove();

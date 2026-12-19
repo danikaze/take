@@ -46,7 +46,8 @@ import type {
   ProxyWaveformRequest,
 } from '@shared/api';
 import {
-  ACTIVE_JOB_STATUSES,
+  isEditableJob,
+  isWorkspaceJob,
   isStructuralJob,
   MERGED_SUBTITLE_LANGUAGE,
   orderStreamReferences,
@@ -89,7 +90,7 @@ import { addedStreamType } from '@shared/utils/stream-file';
 import { readAppInfo } from './app-info';
 import { jobsAtom, runOnly, stageJob } from './jobs';
 import { log } from './logs';
-import { applyCueEdits } from './private/cue-edits';
+import { applyCueEdits, haveSameCues } from './private/cue-edits';
 import {
   MOCK_CUES_BY_STREAM,
   MOCK_FILE,
@@ -98,10 +99,8 @@ import {
 } from './private/mock-media';
 import { stagedStreamFromFile } from './private/staged-stream';
 import {
-  appliedCueEditsAtom,
   cueEditsAtom,
   editingSecondarySubtitleAtom,
-  hasAnyCueEditsAtom,
   primarySubtitleIndexAtom,
   resetSubtitleEditingAtom,
   selectedCueIndexAtom,
@@ -586,11 +585,11 @@ const isDemoVideoAtom = atom(false);
 const isStagedAdd = (job: Job): job is AddStreamJob =>
   job.type === 'add-stream' &&
   job.input.replacesStream === undefined &&
-  ACTIVE_JOB_STATUSES.includes(job.status);
+  isWorkspaceJob(job);
 
 /** See {@link isStagedAdd}. */
 const isStagedRemove = (job: Job): job is RemoveStreamJob =>
-  job.type === 'remove-stream' && ACTIVE_JOB_STATUSES.includes(job.status);
+  job.type === 'remove-stream' && isWorkspaceJob(job);
 
 /** Same staged set (by job ids, which never mutate)? */
 const sameJobIds = (
@@ -614,7 +613,7 @@ const activeAddJobsAtom = selectAtom(
       cues: job.input.editedCues ?? job.input.cues,
       originalCues: job.input.cues,
       merged: job.input.cues !== undefined,
-      editable: job.status === 'pending',
+      editable: isEditableJob(job),
       subtitleTitle: job.input.subtitleTitle,
     })),
   (a, b) =>
@@ -902,7 +901,7 @@ const stagedReorderAtom = atom((get) => {
     (entry) =>
       entry.type === 'reorder-streams' &&
       entry.input.source.path === path &&
-      ACTIVE_JOB_STATUSES.includes(entry.status)
+      isWorkspaceJob(entry)
   );
   return job?.type === 'reorder-streams' ? job : undefined;
 });
@@ -970,7 +969,6 @@ const workspaceStreamItemsAtom = atom<readonly WorkspaceStreamItem[]>((get) => {
     )
   );
   const cueEdits = get(cueEditsAtom);
-  const applied = get(appliedCueEditsAtom);
   for (const [key, item] of [...embedded, ...added]) {
     if (item.stream.type !== 'subtitle' || item.staged === 'removed') continue;
     const edits = cueEdits.get(key);
@@ -989,7 +987,7 @@ const workspaceStreamItemsAtom = atom<readonly WorkspaceStreamItem[]>((get) => {
       item.stream = {
         ...item.stream,
         cueCount: applyCueEdits(original, edits).length,
-        cuesEdited: applied.get(key) !== edits,
+        cuesEdited: true,
       };
     }
   }
@@ -1052,12 +1050,50 @@ function withStreamMetadata(
 }
 
 /** Whether the loaded file has staged (unapplied) stream changes. */
-const hasStagedChangesAtom = atom(
-  (get) =>
-    get(stagedAdditionsAtom).length > 0 ||
-    get(stagedRemovalsAtom).size > 0 ||
-    get(stagedReorderAtom) !== undefined
-);
+const hasStagedChangesAtom = atom((get) => {
+  const path = get(loadedPathAtom);
+  return get(jobsAtom).some(
+    (job) =>
+      isStructuralJob(job) &&
+      job.input.source.path === path &&
+      isWorkspaceJob(job) &&
+      job.status !== 'saved' &&
+      (job.type !== 'add-stream' || job.input.replacesStream === undefined)
+  );
+});
+
+/** A cue change can precede its job update or survive a staging failure. */
+const hasAnyCueEditsAtom = atom((get) => {
+  const media = get(loadedMediaAtom);
+  for (const [key, edits] of get(cueEditsAtom)) {
+    const saved = get(jobsAtom).find(
+      (job) =>
+        job.type === 'add-stream' &&
+        job.status === 'saved' &&
+        job.input.source.path === media?.file.path &&
+        (typeof key === 'number'
+          ? job.input.replacesStream === key
+          : job.id === key)
+    );
+    if (saved?.type !== 'add-stream' || !saved.input.editedCues) return true;
+    const result =
+      typeof key === 'string'
+        ? getStagedSubtitle(get, key)?.original
+        : undefined;
+    const original =
+      typeof key === 'number'
+        ? media?.cuesByStream.get(key)
+        : result?.ok
+          ? result.cues
+          : undefined;
+    if (
+      !original ||
+      !haveSameCues(applyCueEdits(original, edits), saved.input.editedCues)
+    )
+      return true;
+  }
+  return false;
+});
 
 /**
  * Whether the loaded file has ANY unsaved work — staged stream changes or
@@ -1221,7 +1257,7 @@ function discardStagedJobs(): void {
     .filter(
       (job) =>
         isStructuralJob(job) &&
-        (job.status === 'pending' || job.status === 'queued') &&
+        (isEditableJob(job) || job.status === 'queued') &&
         job.input.source.path === media.file.path
     );
   for (const job of staged) discardWithoutHistory(job.id);
@@ -1422,6 +1458,14 @@ async function loadOpenedMedia(file: FileDescriptor): Promise<void> {
 
 /** Restores the initial workspace before first paint and probes in the background. */
 export async function restoreWorkspaceOnStartup(): Promise<void> {
+  onApiEvent('jobs.openOutput', ({ source, path }) => {
+    if (
+      store.get(loadedPathAtom) === source &&
+      !store.get(pendingMediaRequestAtom) &&
+      !pickingFile
+    )
+      openMedia(path);
+  });
   const file = await restoreMediaOnStartup();
   if (!file) return;
   void loadOpenedMedia(file).catch((error: unknown) => {
@@ -2243,7 +2287,7 @@ async function reorderStreams(from: number, to: number): Promise<void> {
   if (
     !media ||
     pendingReorders.has(media.file.path) ||
-    (existing && existing.status !== 'pending')
+    (existing && !isEditableJob(existing))
   )
     return;
 
@@ -2340,7 +2384,7 @@ async function editStreamMetadata(
     row.staged === 'removed' ||
     (addition && !addition.editable) ||
     pendingReorders.has(media.file.path) ||
-    (existing && existing.status !== 'pending')
+    (existing && !isEditableJob(existing))
   ) {
     throw new Error('This stream is unavailable for editing.');
   }
@@ -2401,7 +2445,7 @@ async function organizeStreams(start: boolean): Promise<void> {
     media.probe.status !== 'ready' ||
     store.get(isDemoVideoAtom) ||
     pendingReorders.has(media.file.path) ||
-    (existing && existing.status !== 'pending')
+    (existing && !isEditableJob(existing))
   )
     return;
 
@@ -3264,13 +3308,13 @@ export function useStreamsPanel(): StreamsPanelState {
     stageAddStream,
     stageRemoveStream,
     organizeStreams:
-      demo || (reorder && reorder.status !== 'pending')
+      demo || (reorder && !isEditableJob(reorder))
         ? undefined
         : async (start) => {
             await recordPendingAction(() => organizeStreams(start));
           },
     reorderStreams:
-      demo || (reorder && reorder.status !== 'pending')
+      demo || (reorder && !isEditableJob(reorder))
         ? undefined
         : async (from, to, drag) => {
             await recordPendingAction(() => reorderStreams(from, to), {
@@ -3280,7 +3324,7 @@ export function useStreamsPanel(): StreamsPanelState {
     extractStream,
     getStreamSize: demo ? undefined : getStreamSize,
     editStreamMetadata:
-      demo || (reorder && reorder.status !== 'pending')
+      demo || (reorder && !isEditableJob(reorder))
         ? undefined
         : async (index, edit) => {
             await recordPendingAction(() => editStreamMetadata(index, edit));

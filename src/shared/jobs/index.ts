@@ -30,18 +30,29 @@ export type PendingJobChange = {
  * (see "State management" in AGENTS.md). Design: roadmap 5.4, 5.7 and 5.12.
  */
 
+/** Workspace revisions that can still be changed, including saved edits. */
+export function isEditableJob(job: Job): boolean {
+  return job.status === 'pending' || job.status === 'saved';
+}
+
+/** Failed revisions remain visible until retry, dismissal or replacement. */
+export function isWorkspaceJob(job: Job): boolean {
+  return (
+    ACTIVE_JOB_STATUSES.includes(job.status) ||
+    job.status === 'saved' ||
+    job.workspaceFailure === true
+  );
+}
+
 /** ISO 639-2 tag for merged subtitle tracks. */
 export const MERGED_SUBTITLE_LANGUAGE = 'mul';
 
 /** Lifecycle state of a job (matches the `Tag` status variants). */
-export type JobStatus = 'pending' | 'queued' | 'running' | 'done' | 'failed';
+export type JobStatus =
+  'saved' | 'pending' | 'queued' | 'running' | 'done' | 'failed';
 
 /**
- * Statuses that count as "active" — not yet finished (`done`/`failed`): a
- * structural job in one of these doubles as a staged stream change (see
- * "State management" in AGENTS.md), and it's also what the nav-rail badge and
- * the job manager's dedup counts. ONE shared list so main's dedup, the
- * renderer's staged marks, and the badge count can't drift apart.
+ * Work waiting for execution or in progress. Saved edits have no run.
  */
 export const ACTIVE_JOB_STATUSES: readonly JobStatus[] = [
   'pending',
@@ -189,10 +200,12 @@ export type JobOf<T extends JobType> = {
   type: T;
   /** Lifecycle state — its run's, `pending` for a `planned` run; decides the row's actions. */
   status: JobStatus;
+  /** A failed structural revision still displayed in its original workspace. */
+  workspaceFailure?: boolean;
   /** What the job operates on. */
   input: JobInputs[T];
   /**
-   * The run this job belongs to — ALWAYS one: a pending job sits in a
+   * Empty for saved workspace edits. Otherwise a pending job sits in a
    * `planned` run (the compiler's grouping, roadmap 5.12), an executing or
    * finished job in the run that executed it.
    */

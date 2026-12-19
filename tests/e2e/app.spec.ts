@@ -853,6 +853,11 @@ test('persists settings across restarts and applies the default workspace layout
   await window
     .getByRole('option', { name: LAYOUT_PRESET_LABELS.all, exact: true })
     .click();
+  const afterSave = (page: Page) =>
+    page.getByRole('button', { name: 'After save' });
+  await expect(afterSave(window)).toHaveText('Keep original file with changes');
+  await afterSave(window).click();
+  await window.getByRole('option', { name: 'Open saved file' }).click();
   const outputFormat = (page: Page) =>
     page.getByRole('button', { name: 'Output format' });
   await expect(outputFormat(window)).toHaveText('Same as input media');
@@ -892,6 +897,7 @@ test('persists settings across restarts and applies the default workspace layout
   navRail = window.getByRole('navigation', { name: 'Screens' });
   await navRail.getByRole('button', { name: 'Settings' }).click();
   await expect(outputFormat(window)).toHaveText('.mkv');
+  await expect(afterSave(window)).toHaveText('Open saved file');
   await window
     .getByRole('button', { name: LAYOUT_PRESET_LABELS.all, exact: true })
     .click();

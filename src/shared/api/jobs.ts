@@ -90,6 +90,8 @@ export const JOBS_METHOD_NAMES = [
  * and hydrates from `list()`/`runs()` second without a gap.
  */
 export type JobsApiEvents = {
+  /** One-shot request after all completed job snapshots have arrived. */
+  'jobs.openOutput': { source: string; path: string };
   /** A job was created or changed — its complete new snapshot. */
   'jobs.changed': Job;
   /** A job left the list (discarded or dismissed with its run). */
@@ -107,6 +109,7 @@ export type JobsApiEvents = {
  * `API_EVENT_NAMES` in `./index`.
  */
 export const JOBS_EVENT_NAMES = [
+  'jobs.openOutput',
   'jobs.changed',
   'jobs.removed',
   'jobs.order',

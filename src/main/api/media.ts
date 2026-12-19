@@ -62,7 +62,7 @@ import { videoMimeType } from '@shared/utils/video-file';
 
 import { emitApiEvent } from './events';
 import { getBinaryResolver } from './ffmpeg';
-import { findStagedAddStream } from './jobs';
+import { findStagedAddStream, setJobWorkspace } from './jobs';
 
 /**
  * Path of THE open media file — what `media.open` accepted last, forgotten
@@ -297,6 +297,7 @@ function acceptOpenFile(file: FileDescriptor): void {
   forgetOpenFile();
   openPath = file.path;
   openQueries = new AbortController();
+  setJobWorkspace(file.path, openQueries.signal);
   streamSizeQueries = new AbortController();
   startAutomaticStreamSizes();
   rememberOpenPath(file.path);
