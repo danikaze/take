@@ -27,11 +27,11 @@ export type UseFileDropOptions = {
    */
   onOpen: (file: File) => void;
   /**
-   * Receives an accepted subtitle or audio file (see `addDroppedStream` in
+   * Receives accepted subtitle and audio files (see `addDroppedStreams` in
    * `state/workspace.ts`) — pass it only while a video is loaded: without
    * it, those files are rejected like any other non-video file.
    */
-  onAddStream?: (file: File) => void;
+  onAddStreams?: (files: readonly File[]) => void;
 };
 
 /** What {@link useFileDrop} returns. */
@@ -71,7 +71,7 @@ function hasFiles(event: DragEvent): boolean {
  * video still only surfaces through the `<video>` element, see
  * `WorkspacePreview`): a recognized video file (`isVideoFileName`) goes to
  * `onOpen`; a subtitle or audio file (`addedStreamType`) goes to
- * `onAddStream` when one is given (a video is loaded); anything else is
+ * `onAddStreams` when one is given (a video is loaded); anything else is
  * rejected right here with a dialog naming it, and neither callback runs
  * for it — so the workspace never asks about discarding changes for a file
  * it couldn't open anyway.
@@ -82,7 +82,7 @@ function hasFiles(event: DragEvent): boolean {
  * ```tsx
  * const { dropHandlers, isDragOver, UnsupportedFileDialog } = useFileDrop({
  *   onOpen: openDroppedFile,
- *   onAddStream: media ? addDroppedStream : undefined,
+ *   onAddStreams: media ? addDroppedStreams : undefined,
  * });
  * return (
  *   <section {...dropHandlers} className={clsx(isDragOver && 'border-accent')}>
@@ -94,7 +94,7 @@ function hasFiles(event: DragEvent): boolean {
  */
 export function useFileDrop({
   onOpen,
-  onAddStream,
+  onAddStreams,
 }: UseFileDropOptions): UseFileDropResult {
   const [isDragOver, setIsDragOver] = useState(false);
   const dragDepth = useRef(0);
@@ -147,24 +147,23 @@ export function useFileDrop({
     const { files } = event.dataTransfer;
     const file = files[0];
     if (!file) return;
-    if (files.length > 1) {
-      log.debug(`${files.length} files dropped: only ${file.name} is used`);
-    }
     if (isVideoFileName(file.name)) {
       onOpen(file);
       return;
     }
-    if (onAddStream && addedStreamType(file.name)) {
-      onAddStream(file);
+    if (onAddStreams && addedStreamType(file.name)) {
+      onAddStreams(
+        Array.from(files).filter(({ name }) => addedStreamType(name))
+      );
       return;
     }
     // Expected, and the user is told: a note, not a malfunction.
     log.info(
-      onAddStream
+      onAddStreams
         ? `Rejected the dropped ${file.name}: not a supported video, subtitle or audio file`
         : `Rejected the dropped ${file.name}: not a supported video file`
     );
-    setRejected({ name: file.name, couldAdd: onAddStream !== undefined });
+    setRejected({ name: file.name, couldAdd: onAddStreams !== undefined });
     show();
   };
 
