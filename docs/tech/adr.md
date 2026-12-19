@@ -30,7 +30,7 @@
 
 ## Pending workspace history
 
-**Current.** The renderer records pending job changes together with cue-overlay revisions in one chronological history. The job manager compares expected pending inputs before restoring a group and replans once after applying it. Restoration preserves job IDs because track positions and metadata refer to them. Admitted and completed jobs remain under the run lifecycle. See [renderer state](renderer.md#state-management).
+**Current.** The renderer records pending job changes together with cue-overlay revisions in one chronological history. The job manager compares expected pending inputs before restoring a group and replans once after applying it. Restoration preserves job IDs because track positions and metadata refer to them. For the same reason, keeping edits after save preserves workspace IDs and gives the finished run separate snapshots with remapped track references. Saved revisions have no planned run. Comparing subsequent edits with those revisions allows undo to clear pending work, and clearing history leaves the workspace intact. Admitted and completed jobs remain under the run lifecycle. See [renderer state](renderer.md#state-management).
 
 ## Native preview and audio fallback
 

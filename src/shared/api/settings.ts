@@ -34,6 +34,9 @@ export type ThemeName = (typeof THEME_NAMES)[number];
 export const STARTUP_MODES = ['welcome', 'resume'] as const;
 export type StartupMode = (typeof STARTUP_MODES)[number];
 
+const AFTER_SAVE_MODES = ['revert', 'keep', 'open'] as const;
+export type AfterSaveMode = (typeof AFTER_SAVE_MODES)[number];
+
 export const EDITED_OUTPUT_FORMATS = ['source', 'mkv', 'mp4'] as const;
 export type EditedOutputFormat = (typeof EDITED_OUTPUT_FORMATS)[number];
 
@@ -168,6 +171,8 @@ export type AppSettings = {
   theme: ThemeName;
   /** Whether startup opens Welcome or resumes the file left open. */
   startupMode: StartupMode;
+  /** Workspace behavior after writing an edited copy. */
+  afterSave: AfterSaveMode;
   /** Container for edited media copies. */
   editedOutputFormat: EditedOutputFormat;
   /** Main-owned path of the file left open; empty when there is none. */
@@ -254,6 +259,7 @@ export type SettingKey = keyof AppSettings;
 export const SETTING_DEFAULTS: AppSettings = {
   theme: 'system',
   startupMode: 'resume',
+  afterSave: 'keep',
   editedOutputFormat: 'source',
   resumeFilePath: '',
   recentFileLimit: 10,
@@ -436,6 +442,7 @@ const SETTING_VALIDATORS: {
 } = {
   theme: isOneOf(THEME_NAMES),
   startupMode: isOneOf(STARTUP_MODES),
+  afterSave: isOneOf(AFTER_SAVE_MODES),
   editedOutputFormat: isOneOf(EDITED_OUTPUT_FORMATS),
   resumeFilePath: isString,
   recentFileLimit: (value): value is number =>

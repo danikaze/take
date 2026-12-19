@@ -1,6 +1,7 @@
 import { getDefaultStore } from 'jotai';
 
 import { listJobs, restorePendingJobs } from '@renderer/api';
+import { isEditableJob } from '@shared/jobs';
 import type { Job, PendingJobChange } from '@shared/jobs';
 
 import { log } from '../logs';
@@ -85,8 +86,8 @@ function jobChanges(
     const original = before.get(id);
     const current = after.get(id);
     if (
-      (original && original.status !== 'pending') ||
-      (current && current.status !== 'pending')
+      (original && !isEditableJob(original)) ||
+      (current && !isEditableJob(current))
     )
       return [];
     return sameJob(original, current)

@@ -637,7 +637,7 @@ test('Ctrl-click starts only the jobs from the single or bulk extract action', a
  */
 test('previews the merged run, runs an extraction alone and a removal for real, and refuses to overwrite without consent', async () => {
   const app = await electron.launch({
-    args: launchArgs(await createUserDataDir()),
+    args: launchArgs(await createUserDataDir({ afterSave: 'revert' })),
   });
   const window = await app.firstWindow();
   await window.setViewportSize({ width: 1280, height: 800 });
@@ -786,7 +786,7 @@ Au revoir.
 
 test('marks later matching subtitle streams while leaving the first unmarked', async () => {
   const app = await electron.launch({
-    args: launchArgs(await createUserDataDir()),
+    args: launchArgs(await createUserDataDir({ afterSave: 'open' })),
   });
   const window = await app.firstWindow();
   await window.setViewportSize({ width: 1280, height: 800 });
@@ -840,7 +840,10 @@ test('marks later matching subtitle streams while leaving the first unmarked', a
   await window.getByRole('button', { name: 'Run now' }).click();
   await expect(window.getByText('done', { exact: true })).toBeVisible();
   await nav.getByRole('button', { name: 'Workspace' }).click();
-  await dropFile(preview, path.join(directory, 'sample-multitrack.edited.mkv'));
+  await expect(window.locator('video')).toHaveAttribute(
+    'src',
+    /sample-multitrack\.edited\.mkv$/
+  );
   const embeddedWarnings = window.getByLabel('Duplicate subtitle');
   await expect(embeddedWarnings).toHaveCount(2);
   await expect(
@@ -899,6 +902,29 @@ test('adds the first cue to an empty SRT', async () => {
     await expect(
       runCard(window, 'Add empty.eng.srt').getByText('done', { exact: true })
     ).toBeVisible();
+    await window.getByRole('button', { name: 'Clear finished' }).click();
+    await window
+      .getByRole('navigation', { name: 'Screens' })
+      .getByRole('button', { name: 'Workspace' })
+      .click();
+    await expect(streamRow(window, 7)).toContainText('1 cue · edited');
+    await expect(window.getByRole('cell', { name: 'First cue' })).toBeVisible();
+    await expect(
+      window.getByRole('button', { name: 'Run jobs', exact: true })
+    ).toHaveCount(0);
+    await expect(window.getByText('no background jobs')).toBeVisible();
+    const runJobs = window.getByRole('button', {
+      name: 'Run jobs',
+      exact: true,
+    });
+    await window.locator('textarea').fill('Changed after saving');
+    await expect(runJobs).toBeEnabled();
+    await window.locator('textarea').fill('First cue');
+    await expect(runJobs).toHaveCount(0);
+    await window.getByRole('button', { name: 'Close file' }).click();
+    await expect(window.getByRole('heading', { name: 'Preview' })).toHaveCount(
+      0
+    );
   } finally {
     await closeAppDiscardingEdits(app);
   }
@@ -1163,7 +1189,7 @@ test('pastes copied cues at the playhead after opening another media file', asyn
 
 test('stages embedded subtitle edits from cue row actions', async () => {
   const app = await electron.launch({
-    args: launchArgs(await createUserDataDir()),
+    args: launchArgs(await createUserDataDir({ afterSave: 'revert' })),
   });
   try {
     const window = await app.firstWindow();
@@ -1269,7 +1295,7 @@ test('stages embedded subtitle edits from cue row actions', async () => {
     await expect(replaceMatch).toBeDisabled();
     await findReplace.getByRole('button', { name: 'Close' }).click();
     await details.press('ControlOrMeta+f');
-    await expect(findReplace).toBeVisible();
+    await expect(findReplace.getByLabel('Find', { exact: true })).toBeVisible();
     await findReplace.getByRole('button', { name: 'Close' }).click();
     await details.fill('Revision to revert');
     await expect(window.getByText('1 job pending')).toBeVisible();
@@ -1529,7 +1555,7 @@ test('stages embedded subtitle edits from cue row actions', async () => {
 
 test('adds streams through the picker and drop, then runs the subtitle add', async () => {
   const app = await electron.launch({
-    args: launchArgs(await createUserDataDir()),
+    args: launchArgs(await createUserDataDir({ afterSave: 'revert' })),
   });
   const window = await app.firstWindow();
   await window.setViewportSize({ width: 1280, height: 800 });
@@ -1772,7 +1798,7 @@ test('loads embedded subtitles together and then enables Merge', async () => {
 
 test('merges selected subtitles and exports the staged SRT independently', async () => {
   const app = await electron.launch({
-    args: launchArgs(await createUserDataDir()),
+    args: launchArgs(await createUserDataDir({ afterSave: 'revert' })),
   });
   try {
     const window = await app.firstWindow();
@@ -1977,7 +2003,7 @@ for (const [sourceExtension, extension] of [
 ] as const) {
   test(`remuxes overlapping merged subtitles from ${sourceExtension} to ${extension} without prompting`, async () => {
     const app = await electron.launch({
-      args: launchArgs(await createUserDataDir()),
+      args: launchArgs(await createUserDataDir({ afterSave: 'revert' })),
     });
     try {
       const window = await app.firstWindow();

@@ -64,12 +64,14 @@ State is the only caller of renderer IPC wrappers. Fetch-on-read atoms can cache
   UI state (selection, filter, search, layout, playback position/volume,
   timeline zoom). Streams-panel rows, staged marks, edited cues, overlay
   text, badge counts, … are derived atoms (memoized selectors, no storage).
-- **Staged stream changes ARE the pending jobs (decided).** There is no
+- **Stream edits derive from the job mirror.** There is no
   separate "staged changes" store: staging a removal/addition asks main to
   create a pending remove/add-stream job (`stageJob`), which arrives back
   through the mirror, and the workspace DERIVES the panel's
-  staged marks from the active jobs. Run-to-done or Discard on the Jobs
-  screen clears the marks automatically — nothing to keep in sync.
+  staged marks from workspace jobs. Saved revisions remain editable without
+  contributing to pending counts or discard confirmation. Completion without retention clears
+  matching embedded cue revisions. A one-shot open request follows job
+  updates and uses the normal replacement confirmation.
 - **Unapplied cue edits are an overlay, not a mutated copy (decided).**
   `cueEditsAtom` holds, per stream, a global offset, per-cue text overrides,
   and per-cue time shifts (kept RELATIVE to pristine ⊕ offset, so a later

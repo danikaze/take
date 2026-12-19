@@ -13,9 +13,15 @@ import type {
   RunPlan,
 } from '@main/ffmpeg';
 import { log } from '@main/logs';
-import type { BinaryPaths, EditedOutputFormat } from '@shared/api';
+import type {
+  AfterSaveMode,
+  BinaryPaths,
+  EditedOutputFormat,
+} from '@shared/api';
 import {
   ACTIVE_JOB_STATUSES,
+  isEditableJob,
+  isWorkspaceJob,
   isStructuralJob,
   runOnlyGroup,
 } from '@shared/jobs';
@@ -93,6 +99,9 @@ export type JobManagerOptions = {
   binaries: () => Promise<RunBinaries | undefined>;
   /** Initial format for planned edited copies. */
   editedOutputFormat?: EditedOutputFormat;
+  workspaceSignal?: (source: string) => AbortSignal | undefined;
+  afterSave?: () => AfterSaveMode;
+  openOutput?: (source: string, path: string) => void;
   /**
    * Jobs to start with — a restored session (roadmap "Known TODOs"). A job
    * restored as `queued`/`running` comes back `pending` and is re-planned:
@@ -268,7 +277,9 @@ export const NO_FFMPEG_EXCERPT =
   'No ffmpeg binary resolves (Settings → FFmpeg)';
 
 /** The fields a transition patches on a job. */
-type JobPatch = Partial<Pick<Job, 'status' | 'runId' | 'result'>>;
+type JobPatch = Partial<
+  Pick<Job, 'status' | 'runId' | 'result' | 'workspaceFailure'>
+>;
 
 /** The fields a transition patches on a run. */
 type RunPatch = Partial<Omit<Run, 'id'>>;
@@ -451,6 +462,9 @@ export function createJobManager(options: JobManagerOptions): JobManager {
   const emitter = createEmitter<JobManagerEvents>();
   let jobs: readonly Job[] = [];
   const jobOrder = new Map<string, number>();
+  // Only the currently open workspace can retain an editable saved revision.
+  let savedRevision: readonly Job[] = [];
+  let workspaceSession: AbortSignal | undefined;
   const dismissedCompletedJobs = new Set<string>();
   let runs: readonly Run[] = [];
   let editedOutputFormat = options.editedOutputFormat ?? 'source';
@@ -534,6 +548,30 @@ export function createJobManager(options: JobManagerOptions): JobManager {
    * how a NEW job's first snapshot goes out, its run id set.
    */
   function replan(): void {
+    // Remuxing always starts from the original source. A change to any
+    // member needs the whole revision, while an extract is independent.
+    const source = savedRevision[0]?.input.source.path;
+    if (source !== undefined) {
+      const editable = jobs.filter(
+        (job) =>
+          isEditableJob(job) &&
+          isStructuralJob(job) &&
+          job.input.source.path === source
+      );
+      const unchanged =
+        editable.length === savedRevision.length &&
+        editable.every((job, index) => {
+          const saved = savedRevision[index];
+          return (
+            saved?.id === job.id && isDeepStrictEqual(saved.input, job.input)
+          );
+        });
+      const status = unchanged ? 'saved' : 'pending';
+      patchJobs((job) => editable.includes(job) && job.status !== status, {
+        status,
+        runId: '',
+      });
+    }
     const pending = jobs.filter((job) => job.status === 'pending');
     const adjustedPaths = new Map<string, string>();
     const groups = compileRuns(
@@ -640,6 +678,44 @@ export function createJobManager(options: JobManagerOptions): JobManager {
     updateRun(attempt.runId, patch);
   }
 
+  /**
+   * Keep workspace IDs stable for track placements, selections and undo.
+   * Give the finished run independent snapshots so dismissing it is harmless.
+   */
+  function retainEdits(runId: string): void {
+    const members = runMembers(runId);
+    savedRevision = members.filter(isStructuralJob);
+    const ids = new Map(savedRevision.map((job) => [job.id, newId()]));
+    const snapshots: Job[] = [];
+    jobs = jobs.map((job) => {
+      const id = ids.get(job.id);
+      if (!id) return job;
+      const snapshot = { ...job, id };
+      if (
+        snapshot.type === 'reorder-streams' &&
+        snapshot.input.addedStreamPlacements
+      ) {
+        snapshot.input = {
+          ...snapshot.input,
+          addedStreamPlacements: snapshot.input.addedStreamPlacements.map(
+            (placement) => ({
+              ...placement,
+              jobId: ids.get(placement.jobId) ?? placement.jobId,
+            })
+          ),
+        };
+      }
+      snapshots.push(snapshot);
+      jobOrder.set(id, jobOrder.size);
+      return { ...job, status: 'pending', runId: '' };
+    });
+    jobs = [...jobs, ...snapshots];
+    updateRun(runId, {
+      jobIds: members.map((job) => ids.get(job.id) ?? job.id),
+    });
+    replan();
+  }
+
   /** Ends a live attempt's run: its final patch plus the elapsed time, then the next queued run. */
   function finishRun(
     attempt: RunAttempt,
@@ -672,11 +748,33 @@ export function createJobManager(options: JobManagerOptions): JobManager {
    */
   async function executeAttempt(attempt: RunAttempt): Promise<void> {
     const { runId, controller } = attempt;
+    const edited = runMembers(runId).find(isStructuralJob);
+    const session =
+      edited && options.workspaceSignal?.(edited.input.source.path);
+    if (session && !session.aborted && workspaceSession !== session) {
+      workspaceSession = session;
+      session.addEventListener(
+        'abort',
+        () => {
+          if (workspaceSession !== session) return;
+          savedRevision = [];
+          workspaceSession = undefined;
+          patchJobs((job) => job.workspaceFailure === true, {
+            workspaceFailure: undefined,
+          });
+        },
+        { once: true }
+      );
+    }
     const startedAt = now();
     patchAttemptRun(attempt, { startedAt });
     const fail = (error: RunError): void => {
-      finishRun(attempt, startedAt, 'failed', { error }, () => ({
+      finishRun(attempt, startedAt, 'failed', { error }, (job) => ({
         status: 'failed',
+        workspaceFailure:
+          session && !session.aborted && isStructuralJob(job)
+            ? true
+            : undefined,
       }));
     };
 
@@ -723,6 +821,11 @@ export function createJobManager(options: JobManagerOptions): JobManager {
       fail(result.error);
       return;
     }
+    if (!isLive(attempt)) return;
+    const mode =
+      session && !session.aborted ? options.afterSave?.() : undefined;
+    if (mode === 'keep') retainEdits(runId);
+    else if (session && !session.aborted) savedRevision = [];
     const sizes = new Map(
       result.value.outputs.map((output) => [output.outputPath, output.size])
     );
@@ -736,6 +839,9 @@ export function createJobManager(options: JobManagerOptions): JobManager {
         },
       };
     });
+    if (mode === 'open' && edited) {
+      options.openOutput?.(edited.input.source.path, edited.input.outputPath);
+    }
   }
 
   /** Registers and starts an attempt for the run that just became `running`. */
@@ -840,11 +946,11 @@ export function createJobManager(options: JobManagerOptions): JobManager {
         const previous = jobs.findLast(
           (job) =>
             job.type === 'reorder-streams' &&
-            ACTIVE_JOB_STATUSES.includes(job.status) &&
+            isWorkspaceJob(job) &&
             job.input.source.path === spec.source.path
         );
         if (previous) {
-          if (previous.status !== 'pending') {
+          if (!isEditableJob(previous)) {
             throw new Error('The stream reorder is already queued or running');
           }
           const updated = {
@@ -866,8 +972,7 @@ export function createJobManager(options: JobManagerOptions): JobManager {
           ? undefined
           : jobs.find(
               (job) =>
-                ACTIVE_JOB_STATUSES.includes(job.status) &&
-                stagingKey(job.type, job.input) === key
+                isWorkspaceJob(job) && stagingKey(job.type, job.input) === key
             );
       if (existing) {
         if (type === 'add-stream') {
@@ -915,7 +1020,7 @@ export function createJobManager(options: JobManagerOptions): JobManager {
       const job = findJob(jobId);
       if (
         job?.type !== 'add-stream' ||
-        job.status !== 'pending' ||
+        !isEditableJob(job) ||
         addedStreamType(job.input.file.path) !== 'subtitle'
       ) {
         throw new Error('Only pending subtitle additions can be edited');
@@ -947,7 +1052,11 @@ export function createJobManager(options: JobManagerOptions): JobManager {
         log: undefined,
         elapsed: undefined,
       });
-      patchRunJobs(runId, { status: 'pending', result: undefined });
+      patchRunJobs(runId, {
+        status: 'pending',
+        result: undefined,
+        workspaceFailure: undefined,
+      });
       replan();
       const targets = new Set<string>();
       for (const id of memberIds) {
@@ -1058,7 +1167,7 @@ export function createJobManager(options: JobManagerOptions): JobManager {
         if (
           !current ||
           !expected ||
-          current.status !== 'pending' ||
+          !isEditableJob(current) ||
           current.type !== expected.type
         )
           return false;

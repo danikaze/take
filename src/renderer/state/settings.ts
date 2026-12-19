@@ -114,6 +114,7 @@ function settingAtom<K extends RendererSettingKey>(key: K): SettingAtom<K> {
 const settingAtoms = {
   theme: settingAtom('theme'),
   startupMode: settingAtom('startupMode'),
+  afterSave: settingAtom('afterSave'),
   editedOutputFormat: settingAtom('editedOutputFormat'),
   recentFileLimit: settingAtom('recentFileLimit'),
   shortcuts: settingAtom('shortcuts'),

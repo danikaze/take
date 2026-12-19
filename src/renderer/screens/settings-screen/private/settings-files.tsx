@@ -9,13 +9,23 @@ import { Select } from '@renderer/components/ui/select';
 import type { SelectOption } from '@renderer/components/ui/select';
 import { TooltipIcon } from '@renderer/components/ui/tooltip-icon';
 import { useSetting } from '@renderer/state/settings';
-import type { EditedOutputFormat, StartupMode } from '@shared/api';
+import type {
+  AfterSaveMode,
+  EditedOutputFormat,
+  StartupMode,
+} from '@shared/api';
 
 import { rowMatches } from './settings-section';
 import type { SettingsSectionProps } from './settings-section';
 
 const RECENT_FILES_LABEL = 'Recent files';
 const STARTUP_LABEL = 'On startup';
+const AFTER_SAVE_LABEL = 'After save';
+const AFTER_SAVE_OPTIONS: SelectOption<AfterSaveMode>[] = [
+  { value: 'revert', label: 'Revert to original file' },
+  { value: 'keep', label: 'Keep original file with changes' },
+  { value: 'open', label: 'Open saved file' },
+];
 const OUTPUT_FORMAT_LABEL = 'Output format';
 const OUTPUT_FORMAT_OPTIONS: SelectOption<EditedOutputFormat>[] = [
   { value: 'source', label: 'Same as input media' },
@@ -36,6 +46,7 @@ const STARTUP_OPTIONS: SelectOption<StartupMode>[] = [
 const SettingsFiles: FC<SettingsSectionProps> = ({ query }) => {
   const [limit, setLimit] = useSetting('recentFileLimit');
   const [startupMode, setStartupMode] = useSetting('startupMode');
+  const [afterSave, setAfterSave] = useSetting('afterSave');
   const [outputFormat, setOutputFormat] = useSetting('editedOutputFormat');
 
   return (
@@ -48,6 +59,17 @@ const SettingsFiles: FC<SettingsSectionProps> = ({ query }) => {
             options={STARTUP_OPTIONS}
             value={startupMode}
             onChange={setStartupMode}
+          />
+        </SettingsRow>
+      )}
+      {rowMatches(query, FILES_SECTION, AFTER_SAVE_LABEL) && (
+        <SettingsRow label={AFTER_SAVE_LABEL}>
+          <Select
+            aria-label={AFTER_SAVE_LABEL}
+            size="sm"
+            options={AFTER_SAVE_OPTIONS}
+            value={afterSave}
+            onChange={setAfterSave}
           />
         </SettingsRow>
       )}
@@ -107,7 +129,12 @@ const SettingsFiles: FC<SettingsSectionProps> = ({ query }) => {
 export const FILES_SECTION = {
   id: 'files',
   label: 'Files & output',
-  rows: [STARTUP_LABEL, RECENT_FILES_LABEL, OUTPUT_FORMAT_LABEL],
+  rows: [
+    STARTUP_LABEL,
+    AFTER_SAVE_LABEL,
+    RECENT_FILES_LABEL,
+    OUTPUT_FORMAT_LABEL,
+  ],
   alsoMatches: ['history', 'welcome', 'resume'],
   View: SettingsFiles,
 } as const;
