@@ -136,7 +136,8 @@ export const Select = <T extends string = string>({
             value={option.value}
             disabled={option.disabled}
             className={clsx(
-              'flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 text-sm whitespace-nowrap text-ink',
+              'flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 whitespace-nowrap text-ink',
+              size === 'sm' ? 'text-xs' : 'text-sm',
               'data-focus:bg-accent-soft data-selected:font-semibold',
               'data-disabled:cursor-not-allowed data-disabled:opacity-40'
             )}

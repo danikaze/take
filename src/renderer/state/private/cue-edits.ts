@@ -4,6 +4,7 @@ import {
 } from '@renderer/shared/cue-identity';
 import type { CueMoveTarget } from '@renderer/shared/cue-move';
 import type { SubtitleCue } from '@shared/media';
+import type { SubtitleEncoding } from '@shared/media/subtitle-encodings';
 import type { Milliseconds } from '@shared/types';
 
 /**
@@ -27,6 +28,12 @@ export type CueTimeShift = {
  * cue list for insertions, removals, and retiming.
  */
 export type CueEdits = {
+  /** Embedded source decoding retained with the replacement and its undo entry. */
+  encoding?: {
+    value: SubtitleEncoding;
+    source: string;
+    cues: readonly SubtitleCue[];
+  };
   /** Cue list after a whole-list edit, before subsequent overrides. */
   cueList?: readonly SubtitleCue[];
   /** The target frame rate of the most recent conversion. */

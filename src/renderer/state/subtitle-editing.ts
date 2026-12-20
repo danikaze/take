@@ -3,7 +3,7 @@ import { atomFamily } from 'jotai-family';
 import type { Getter } from 'jotai/vanilla';
 import { useCallback } from 'react';
 
-import { discardJob } from '@renderer/api';
+import { discardJob, readMediaSubtitles } from '@renderer/api';
 import { cueKey, preserveCueKey } from '@renderer/shared/cue-identity';
 import type {
   ChangeTimelineCue,
@@ -18,6 +18,7 @@ import type { MediaSubtitlesResult } from '@shared/api';
 import { isEditableJob, MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
 import { cueIndicesByStart, subtitleCodecKind } from '@shared/media';
 import type { SubtitleCue, SubtitleStreamDescriptor } from '@shared/media';
+import type { SubtitleEncodingChoice } from '@shared/media/subtitle-encodings';
 import type { Milliseconds } from '@shared/types';
 import { fileStem, siblingFilePath } from '@shared/utils/file-path';
 import { stripSubtitleMarkup } from '@shared/utils/subtitle-markup';
@@ -51,12 +52,15 @@ import {
   downloadedSubtitleRatesAtom,
   extractStream,
   loadedMediaAtom,
+  isDemoVideoAtom,
+  subtitleWorkspaceGeneration,
   mediaFrameRateAtom,
   overlayStagedSubtitleAtom,
   overlaySubtitleKeyAtom,
   playbackClockAtom,
   playbackDurationAtom,
   primaryStagedSubtitleAtom,
+  reopenSubtitle,
   secondarySubtitleAtom,
   seek,
   selectedWaveformAtom,
@@ -186,9 +190,9 @@ const editedReadStateAtom = atom<SubtitleReadState | undefined>((get) => {
       : { status: 'failed', error: staged.result.error };
   }
   const index = get(editedSubtitleIndexAtom);
-  return index === undefined
-    ? undefined
-    : get(loadedMediaAtom)?.subtitleReads.get(index);
+  if (index === undefined) return undefined;
+  if (get(cueEditsAtom).get(index)?.cueList) return { status: 'ready' };
+  return get(loadedMediaAtom)?.subtitleReads.get(index);
 });
 
 /** Applies cue edits to the staged track's original content. */
@@ -343,6 +347,56 @@ const clampedSelectedCueAtom = atom<number | undefined>((get) => {
     : undefined;
 });
 
+/** Re-read the original packets. Never apply a late result over another revision. */
+async function reopenEmbeddedSubtitle(
+  index: number,
+  encoding: SubtitleEncodingChoice
+): Promise<string | undefined> {
+  const media = store.get(loadedMediaAtom);
+  const generation = subtitleWorkspaceGeneration();
+  const previous = store.get(cueEditsAtom).get(index);
+  if (!media || store.get(readOnlySubtitleAtom)) return;
+  if (encoding === 'original') {
+    if (previous?.encoding) revertCues();
+    return;
+  }
+  const result = await readMediaSubtitles(media.file.path, index, encoding);
+  if (
+    generation !== subtitleWorkspaceGeneration() ||
+    store.get(editedCueKeyAtom) !== index ||
+    store.get(cueEditsAtom).get(index) !== previous ||
+    store.get(readOnlySubtitleAtom)
+  )
+    return;
+  const original = media.cuesByStream.get(index);
+  if (
+    !result.ok ||
+    !result.cues.length ||
+    result.cues.length < (original?.length ?? 0)
+  ) {
+    return 'Could not read all cues. Try another encoding.';
+  }
+  if (!original) {
+    // A failed initial scan has no base list. Keep its failure state for Revert.
+    const current = store.get(loadedMediaAtom);
+    if (!current) return;
+    store.set(loadedMediaAtom, {
+      ...current,
+      cuesByStream: new Map(current.cuesByStream).set(index, NO_CUES),
+    });
+  }
+  updateCueEdits(index, () => ({
+    ...EMPTY_CUE_EDITS,
+    cueList: result.cues,
+    encoding: {
+      value: encoding,
+      source: result.sourceEncoding ?? encoding,
+      cues: result.cues,
+    },
+  }));
+  clearCueSelection();
+}
+
 /** Whether the edited stream has unapplied cue edits. */
 const hasUnsavedCueEditsAtom = atom((get) => {
   const key = get(editedCueKeyAtom);
@@ -451,8 +505,11 @@ function updateCueEdits(
 ): void {
   if (typeof key === 'number' && hasFrozenSubtitleJob(store.get, key)) return;
   const previous = store.get(cueEditsAtom).get(key);
-  const next = update(previous ?? EMPTY_CUE_EDITS);
+  let next = update(previous ?? EMPTY_CUE_EDITS);
   if (next === previous) return;
+  if (previous?.encoding && !next.encoding && !isEmptyCueEdits(next)) {
+    next = { ...next, encoding: previous.encoding };
+  }
   const original = originalCues(store.get, key);
   if (!original) return;
   const cues = applyCueEdits(original, next);
@@ -1125,6 +1182,43 @@ export function zoomOut(): void {
   zoomBy(2);
 }
 
+const embeddedEncodingAtom = atom<SubtitleEditing['encoding']>((get) => {
+  const index = get(editedSubtitleIndexAtom);
+  const stream = get(editedStreamAtom);
+  if (
+    index === undefined ||
+    get(editedStagedSubtitleAtom) ||
+    get(isDemoVideoAtom) ||
+    !stream ||
+    subtitleCodecKind(stream.codec) !== 'text'
+  )
+    return;
+  const edits = get(cueEditsAtom).get(index);
+  const encoding = edits?.encoding;
+  const canReopen =
+    !get(hasUnsavedCueEditsAtom) ||
+    (encoding &&
+      edits?.cueList &&
+      !edits.offset &&
+      !edits.textOverrides.size &&
+      !edits.timeShifts.size &&
+      !edits.frameRate &&
+      !edits.distributionSource &&
+      edits.cueList === encoding.cues);
+  const warning =
+    !encoding && get(editedCuesAtom).some((cue) => cue.text.includes('�'));
+  const decoded = get(editedReadStateAtom)?.status === 'ready' && !warning;
+  return {
+    embedded: true,
+    value: encoding?.value ?? 'original',
+    source: encoding?.source ?? (decoded ? 'utf-8' : undefined),
+    warning,
+    onChange: canReopen
+      ? (value) => reopenEmbeddedSubtitle(index, value)
+      : undefined,
+  };
+});
+
 /** What {@link useSubtitleEditing} returns — feeds `PanelSubtitle`. */
 export type SubtitleEditing = {
   /** Whether the panel is showing the Timeline's second subtitle track. */
@@ -1174,6 +1268,15 @@ export type SubtitleEditing = {
   /** Stages an export of the edited stream (see {@link exportCues}). */
   exportCues: (start?: boolean) => void;
   canRevert: boolean;
+  encoding?: {
+    value: SubtitleEncodingChoice;
+    embedded?: boolean;
+    source?: string;
+    warning?: boolean;
+    onChange?: (
+      value: SubtitleEncodingChoice
+    ) => void | Promise<string | undefined>;
+  };
   edited: boolean;
   canExport: boolean;
 };
@@ -1186,7 +1289,23 @@ export type SubtitleEditing = {
  */
 export function useSubtitleEditing(): SubtitleEditing {
   const [search, setSearch] = useAtom(cueSearchAtom);
+  const staged = useAtomValue(editedStagedSubtitleAtom);
+  const hasEdits = useAtomValue(hasUnsavedCueEditsAtom);
+  const embeddedEncoding = useAtomValue(embeddedEncodingAtom);
   return {
+    encoding: staged?.encoding
+      ? {
+          value: staged.encoding,
+          source: staged.original?.sourceEncoding,
+          warning: staged.original?.decodingWarning,
+          onChange:
+            staged.editable && !hasEdits
+              ? (value) => {
+                  if (value !== 'original') reopenSubtitle(staged.jobId, value);
+                }
+              : undefined,
+        }
+      : embeddedEncoding,
     secondaryTrack: useAtomValue(editingSecondarySubtitleAtom),
     readOnly: useAtomValue(readOnlySubtitleAtom),
     stream: useAtomValue(editedStreamAtom),

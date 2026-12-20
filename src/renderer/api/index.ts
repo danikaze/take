@@ -66,6 +66,7 @@ export {
   prepareMediaAudioProxy,
   prepareStagedAudioProxy,
   probeMediaFile,
+  readMediaSubtitles,
   readMediaSubtitleTracks,
   readStagedSubtitles,
   readMediaWaveform,

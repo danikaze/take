@@ -65,15 +65,40 @@ export async function readSubtitleStream(
   binaries: Pick<BinaryPaths, 'ffmpeg'>,
   path: string,
   streamIndex: number,
-  { signal }: ReadSubtitleStreamOptions = {}
+  options: ReadSubtitleStreamOptions = {}
 ): Promise<ReadSubtitlesResult> {
-  const stdout: string[] = [];
+  const result = await readSubtitleData(binaries, path, streamIndex, options);
+  return result.ok
+    ? { ok: true, value: parseSrt(result.value.toString('utf8')) }
+    : result;
+}
+
+/** Keep cue bytes intact until the requested source charset is applied. */
+export async function readSubtitleData(
+  binaries: Pick<BinaryPaths, 'ffmpeg'>,
+  path: string,
+  streamIndex: number,
+  {
+    signal,
+    utf16,
+    strict,
+  }: ReadSubtitleStreamOptions & {
+    utf16?: 'utf-16le' | 'utf-16be';
+    strict?: boolean;
+  } = {}
+): Promise<ReadSubtitlesResult<Buffer>> {
+  const stdout: Buffer[] = [];
   try {
     await spawnBinary(
       binaries.ffmpeg,
       [
         '-v',
         'error',
+        ...(strict ? ['-xerror'] : []),
+        // UTF-16 must be decoded before FFmpeg inserts ASCII timing lines.
+        ...(utf16
+          ? [`-sub_charenc:${streamIndex}`, utf16]
+          : [`-sub_charenc_mode:${streamIndex}`, 'ignore']),
         '-i',
         path,
         '-map',
@@ -85,8 +110,8 @@ export async function readSubtitleStream(
       {
         signal,
         timeout: READ_SUBTITLES_TIMEOUT,
-        onStdout: (line) => {
-          stdout.push(line);
+        onStdoutData: (chunk) => {
+          stdout.push(chunk);
         },
       }
     );
@@ -96,7 +121,7 @@ export async function readSubtitleStream(
     }
     return { ok: false, error: classifyQueryFailure(error) };
   }
-  return { ok: true, value: parseSrt(stdout.join('\n')) };
+  return { ok: true, value: Buffer.concat(stdout) };
 }
 
 /**
@@ -127,7 +152,15 @@ export async function readSubtitleTracks(
   const outputs: string[] = [];
   try {
     directory = await mkdtemp(join(tmpdir(), 'take-subtitle-tracks-'));
-    const args = ['-v', 'error', '-n', '-i', path];
+    const args = [
+      '-v',
+      'error',
+      '-n',
+      '-sub_charenc_mode:s',
+      'ignore',
+      '-i',
+      path,
+    ];
     for (const index of streamIndexes) {
       const output = join(directory, `track-${index}.srt`);
       outputs.push(output);

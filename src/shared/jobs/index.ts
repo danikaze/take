@@ -9,6 +9,10 @@ import type {
   StreamDescriptor,
   SubtitleCue,
 } from '@shared/media';
+import {
+  isSubtitleEncoding,
+  type SubtitleEncoding,
+} from '@shared/media/subtitle-encodings';
 import type { Bytes, Milliseconds, Seconds } from '@shared/types';
 import { isOneOf } from '@shared/utils/one-of';
 
@@ -85,6 +89,8 @@ export type JobInputs = {
     source: FileDescriptor;
     /** The external file being added (subtitle or audio). */
     file: FileDescriptor;
+    /** Decode from the original staged file when this selection changes. */
+    subtitleEncoding?: SubtitleEncoding;
     /** Saved edits to the staged subtitle, used in place of the original input. */
     editedCues?: readonly SubtitleCue[];
     /** Source index whose subtitle content this job replaces. */
@@ -470,6 +476,8 @@ export function isJobSpec<T extends JobType>(
     case 'add-stream':
       return (
         isFileDescriptor(candidate.file) &&
+        (candidate.subtitleEncoding === undefined ||
+          isSubtitleEncoding(candidate.subtitleEncoding)) &&
         (candidate.replacesStream === undefined ||
           (typeof candidate.replacesStream === 'number' &&
             Number.isInteger(candidate.replacesStream) &&

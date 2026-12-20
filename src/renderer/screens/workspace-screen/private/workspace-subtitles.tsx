@@ -28,6 +28,7 @@ export const WorkspaceSubtitles: FC = memo(function WorkspaceSubtitles() {
     <PanelSubtitle
       unsupportedKind={unsupportedKind}
       stream={editing.stream}
+      encoding={editing.encoding}
       secondaryTrack={editing.secondaryTrack}
       cues={editing.cues}
       cueLanguages={editing.cueLanguages}

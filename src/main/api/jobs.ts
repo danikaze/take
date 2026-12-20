@@ -4,7 +4,7 @@ import { isAbsolute } from 'node:path';
 import { app, BrowserWindow } from 'electron';
 import type { Event } from 'electron';
 
-import { createJobManager } from '@main/jobs';
+import { convertSubtitleToUtf8, createJobManager } from '@main/jobs';
 import type { JobManager, RunBinaries } from '@main/jobs';
 import { log } from '@main/logs';
 import { onSettingChange, readSetting } from '@main/settings';
@@ -19,6 +19,7 @@ import {
   subtitleSnapshotError,
 } from '@shared/jobs';
 import type { JobInputs, JobSpecs, JobType } from '@shared/jobs';
+import type { SubtitleEncoding } from '@shared/media/subtitle-encodings';
 import { addedStreamType } from '@shared/utils/stream-file';
 
 import { emitApiEvent } from './events';
@@ -37,12 +38,37 @@ let manager: JobManager | undefined;
 
 // Keep bytes out of renderer job events. Discarded jobs remain undoable
 // until the workspace closes, while queued runs can outlive that workspace.
-const subtitles = new Map<string, { bytes: Buffer; session?: AbortSignal }>();
+const subtitles = new Map<
+  string,
+  {
+    original: Buffer;
+    result: ReturnType<typeof convertSubtitleToUtf8>;
+    encoding: SubtitleEncoding;
+    session?: AbortSignal;
+  }
+>();
+
+function logSubtitleEncoding(
+  name: string,
+  result: ReturnType<typeof convertSubtitleToUtf8>
+): void {
+  log[result.level](`Subtitle encoding for ${name}: ${result.summary}`);
+}
+
+export function stagedSubtitlePreview(id: string) {
+  const result = subtitles.get(id)?.result;
+  if (!result) throw new Error('Missing staged subtitle snapshot');
+  return {
+    bytes: result.bytes,
+    sourceEncoding: result.sourceEncoding,
+    decodingWarning: result.level === 'warn',
+  };
+}
 
 export function stagedSubtitleBytes(id: string): Buffer {
   const snapshot = subtitles.get(id);
   if (!snapshot) throw new Error('Missing staged subtitle snapshot');
-  return snapshot.bytes;
+  return snapshot.result.bytes;
 }
 
 let workspace: { path: string; signal: AbortSignal } | undefined;
@@ -102,6 +128,16 @@ function getManager(): JobManager {
   );
   manager.on('changed', (job) => {
     if (job.status === 'done') subtitles.delete(job.id);
+    const snapshot = subtitles.get(job.id);
+    if (snapshot && job.type === 'add-stream') {
+      const encoding = job.input.subtitleEncoding ?? 'auto';
+      if (snapshot.encoding !== encoding) {
+        const result = convertSubtitleToUtf8(snapshot.original, encoding);
+        snapshot.result = result;
+        logSubtitleEncoding(job.input.file.name, result);
+        snapshot.encoding = encoding;
+      }
+    }
     emitApiEvent('jobs.changed', job);
   });
   manager.on('removed', (id) => {
@@ -230,9 +266,19 @@ export const jobsHandlers: AppApi['jobs'] = {
         addedStreamType(file.path) === 'subtitle'
       ) {
         const session = workspace?.signal;
-        const bytes = await readFile(file.path, { signal: session });
-        const job = jobs.create(type, spec);
-        if (!subtitles.has(job.id)) subtitles.set(job.id, { bytes, session });
+        const original = await readFile(file.path, { signal: session });
+        const encoding = 'auto';
+        const result = convertSubtitleToUtf8(original, encoding);
+        const job = jobs.create(type, { ...spec, subtitleEncoding: encoding });
+        if (!subtitles.has(job.id)) {
+          subtitles.set(job.id, {
+            original,
+            result,
+            encoding,
+            session,
+          });
+          logSubtitleEncoding(file.name, result);
+        }
         return job;
       }
     }

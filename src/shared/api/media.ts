@@ -16,6 +16,7 @@ import type {
   Waveform,
   WaveformChannels,
 } from '@shared/media';
+import type { SubtitleEncoding } from '@shared/media/subtitle-encodings';
 import type { Bytes, Milliseconds } from '@shared/types';
 
 /**
@@ -95,7 +96,12 @@ export type MediaProbeResult =
     };
 
 /** Result of `media.readSubtitles` (see {@link MediaApiNamespace}). */
-export type MediaSubtitlesResult =
+export type MediaSubtitlesResult = {
+  /** Original charset of a staged file, if known. */
+  sourceEncoding?: string;
+  /** Detection failed or decoding encountered replacement characters. */
+  decodingWarning?: boolean;
+} & (
   | {
       /** Discriminant. */
       ok: true;
@@ -107,7 +113,8 @@ export type MediaSubtitlesResult =
       ok: false;
       /** Why the stream could not be read. */
       error: MediaQueryError;
-    };
+    }
+);
 
 /** Result of reading embedded text subtitle tracks together. */
 export type MediaSubtitleTracksResult =
@@ -252,7 +259,8 @@ export type MediaApiNamespace = {
    */
   readSubtitles(
     path: string,
-    streamIndex: number
+    streamIndex: number,
+    encoding?: SubtitleEncoding
   ): Promise<MediaSubtitlesResult>;
   /** Reads the requested embedded text subtitle tracks in a single pass. */
   readSubtitleTracks(
