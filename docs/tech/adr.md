@@ -10,7 +10,7 @@
 
 ## Typed and limited Electron boundary
 
-**Current.** Keep services Electron-free and inject runtime dependencies through adapters so Vitest can load them directly. Allowlist typed IPC methods and namespaced events. Send self-contained snapshots to support hydration and idempotent merging. Use result unions for expected query failures because Electron preserves only the message of a thrown error. See [IPC](architecture.md#ipc--application-api-pattern-important).
+**Current.** Keep services Electron-free and inject runtime dependencies through adapters so Vitest can load them directly. Allowlist typed IPC methods and namespaced events. Send self-contained snapshots to support hydration and idempotent merging. Use result unions for expected query failures because Electron preserves only the message of a thrown error. See [IPC](ipc.md).
 
 ## Application-owned streaming protocol
 
@@ -22,15 +22,15 @@
 
 ## Native desktop navigation and playback clock
 
-**Current.** Jotai navigation can be written from native events and code outside React. A router would assume URL history or hash routes the desktop app does not need. Preserve static context for injectable app constants without a runtime re-render fan-out. Store playback as a clock anchor and interpolate locally rather than broadcasting animation ticks to unrelated panels. See [renderer](renderer.md).
+**Current.** Jotai navigation can be written from native events and code outside React. A router would assume URL history or hash routes the desktop app does not need. Preserve static context for injectable app constants without a runtime re-render fan-out. Store playback as a clock anchor and interpolate locally rather than broadcasting animation ticks to unrelated panels. See [renderer state](state-management.md).
 
 ## Serial runs with multiple outputs
 
-**Current.** Main owns queue state. Serial admission avoids dependency and concurrency complexity. Runs became first-class when same-source structural changes and extraction could share one FFmpeg pass and avoid competing remux outputs. Grouping couples all outputs' failure and completion and makes consent a run-level concern. The original one-card-per-job display was superseded by run groups. See [queue internals](media-pipeline.md#planning-and-queue).
+**Current.** Main owns queue state. Serial admission avoids dependency and concurrency complexity. Runs became first-class when same-source structural changes and extraction could share one FFmpeg pass and avoid competing remux outputs. Grouping couples all outputs' failure and completion and makes consent a run-level concern. The original one-card-per-job display was superseded by run groups. See [queue internals](jobs.md).
 
 ## Pending workspace history
 
-**Current.** The renderer records pending job changes together with cue-overlay revisions in one chronological history. The job manager compares expected pending inputs before restoring a group and replans once after applying it. Restoration preserves job IDs because track positions and metadata refer to them. For the same reason, keeping edits after save preserves workspace IDs and gives the finished run separate snapshots with remapped track references. Saved revisions have no planned run. Comparing subsequent edits with those revisions allows undo to clear pending work, and clearing history leaves the workspace intact. Admitted and completed jobs remain under the run lifecycle. See [renderer state](renderer.md#state-management).
+**Current.** The renderer records pending job changes together with cue-overlay revisions in one chronological history. The job manager compares expected pending inputs before restoring a group and replans once after applying it. Restoration preserves job IDs because track positions and metadata refer to them. For the same reason, keeping edits after save preserves workspace IDs and gives the finished run separate snapshots with remapped track references. Saved revisions have no planned run. Comparing subsequent edits with those revisions allows undo to clear pending work, and clearing history leaves the workspace intact. Admitted and completed jobs remain under the run lifecycle. See [renderer state](state-management.md).
 
 ## Native preview and audio fallback
 
@@ -38,7 +38,7 @@
 
 ## Packaged demos and build metadata
 
-**Current.** Gate the demo on app.isPackaged. Vite DEV was false in baked e2e bundles and hid their demo. Keep a static preload bridge for build labels, and use a fixed take: IPC prefix independent of the app title. Keep one icon master. See [identity](architecture.md#app-identity--build-info).
+**Current.** Gate the demo on app.isPackaged. Vite DEV was false in baked e2e bundles and hid their demo. Keep a static preload bridge for build labels, and use a fixed take: IPC prefix independent of the app title. Keep one icon master. See [identity](build-info.md).
 
 ## React DevTools
 

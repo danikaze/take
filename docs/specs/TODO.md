@@ -11,7 +11,7 @@
   see "App identity & build info") — before first real release.
 - **Replace-the-source mode (DISCUSSED 2026-09, DEFERRED — an improvement AFTER every
   basic feature works, not part of steps 5/6).** Today every run writes a NEW file and
-  the source stays byte-identical ([output policy](product.md#jobs-and-output)). The wish: edits that FEEL in-place —
+  the source stays byte-identical ([output policy](jobs.md)). The wish: edits that FEEL in-place —
   save subtitles/streams into the media you're looking at. Facts to remember when it
   comes up:
   - ffmpeg CANNOT edit a container in place. Every remux demuxes and muxes the whole
