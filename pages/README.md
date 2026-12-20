@@ -1,0 +1,18 @@
+# Take website
+
+The Astro site uses its own dependencies and lockfile. Run these commands
+from the repository root, or use the equivalent commands inside `pages/`.
+
+| Repository root              | Inside `pages/`        | Purpose                            |
+| ---------------------------- | ---------------------- | ---------------------------------- |
+| `npm run pages:install`      | `npm ci`               | Install locked dependencies        |
+| `npm run pages:dev`          | `npm run dev`          | Start the development server       |
+| `npm run pages:check`        | `npm run check`        | Check Astro and TypeScript         |
+| `npm run pages:format`       | `npm run format`       | Format website sources             |
+| `npm run pages:format:check` | `npm run format:check` | Check formatting                   |
+| `npm run pages:build`        | `npm run build`        | Generate static files in `.build/` |
+| `npm run pages:preview`      | `npm run preview`      | Serve the most recent build        |
+
+Root formatting and application lint checks exclude this directory. Run the
+website checks separately. The disposable `.build/` directory keeps local
+builds separate from `dist/`, reserved for versioned release snapshots.

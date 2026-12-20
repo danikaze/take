@@ -38,6 +38,10 @@ The approved interactive wireframe v4 was recorded at `docs/ui-wireframe.html`. 
 
 For intended user-visible behavior, see the [specification index](#product-specifications).
 
+## Product website
+
+The [Astro project](../pages/README.md) contains the public website and its independent build and formatting tools.
+
 ## Source code
 
 The app runs in Electron main, preload, and renderer processes. Cross-process contracts and pure logic live under shared. See the [technical index](#technical-documentation) for architecture and engineering rules.

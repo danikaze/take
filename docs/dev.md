@@ -17,6 +17,11 @@ npm run dev      # Electron + Vite dev server with HMR
 > runs `install-electron` explicitly. If `npm run dev` ever fails with
 > `Error: Electron uninstall`, re-run `npm install` (or `npx install-electron`).
 
+## Product website
+
+Run `npm run pages:install` and `npm run pages:dev` from the root. See the
+[website guide](../pages/README.md) for checks, formatting, and production builds.
+
 ## Component library (Storybook)
 
 ```sh

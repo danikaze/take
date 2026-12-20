@@ -90,7 +90,8 @@ project (a staged file can break a module that isn't staged), and `npm run lint`
 `eslint .`. Their task is a function that ignores the matched file list, so each script
 runs exactly once per commit however many files are staged. The check glob
 (`*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}`, `tsconfig*.json`, `package.json`)
-only decides _whether_ they run — doc- or asset-only commits skip both checks. Because
+only decides _whether_ they run. Changes confined to docs, assets, or the
+[website](../../pages/README.md) skip the application checks. Because
 lint-staged stashes unstaged changes first, the checks see exactly what is being committed.
 
 The e2e suite is intentionally in neither hook: it requires `npm run build` first and is
