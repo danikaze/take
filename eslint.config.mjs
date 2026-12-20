@@ -70,6 +70,7 @@ export default tseslint.config(
       'node_modules/**',
       'out/**',
       'dist/**',
+      'pages/**',
       'coverage/**',
       'playwright-report/**',
       'test-results/**',

@@ -33,6 +33,13 @@
     "assets:mixed-audio": "sh scripts/generate-mixed-audio-asset.sh",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
+    "pages:install": "npm --prefix pages ci",
+    "pages:dev": "npm --prefix pages run dev",
+    "pages:build": "npm --prefix pages run build",
+    "pages:preview": "npm --prefix pages run preview",
+    "pages:check": "npm --prefix pages run check",
+    "pages:format": "npm --prefix pages run format",
+    "pages:format:check": "npm --prefix pages run format:check",
     "prepare": "husky"
   },
   "dependencies": {

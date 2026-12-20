@@ -4,36 +4,46 @@ Use this index to locate documentation, source, tests, and tooling by responsibi
 
 ## Documentation
 
-Start with the [development guide](dev.md) for local setup, tests, and packaging. See [versioning and releases](versioning.md) for app version bumps and publishing. The specs cover intended product behavior. The technical docs cover implementation and design decisions.
+Start with the [development guide](dev.md) for local setup, tests, and packaging. See [Git workflow](git.md) for commit messages and pull request descriptions, and [versioning and releases](versioning.md) for app version bumps and publishing. The specs cover intended product behavior. The technical docs cover implementation and design decisions.
 
 ### Product specifications
 
-[Product specification](specs/product.md) covers current behavior. Jump to the relevant section:
-
-- [Opening, replacing, and resuming media](specs/product.md#open-replace-close-and-resume)
-- [Shell and workspace layout](specs/product.md#shell-and-layout)
-- [Settings, About, and logs](specs/product.md#settings-shortcuts-about-and-logs) and [keyboard shortcuts](specs/product.md#shortcuts)
-- [Streams](specs/product.md#streams), including information, selection, metadata, additions, and Organize
-- [Playback and subtitles](specs/product.md#playback-and-subtitles), including Preview, the cue editor, Timeline, and merging
-- [Jobs and output](specs/product.md#jobs-and-output), including staging, extraction, edited copies, and run controls
-- [FFmpeg setup and updates](specs/product.md#ffmpeg-availability-and-setup)
+- [Workspace](specs/workspace.md) covers opening, replacing, closing, and resuming media and the [shell layout](specs/workspace.md#shell-and-layout).
+- [Settings](specs/settings.md) covers portable mode, About, logs, and [keyboard shortcuts](specs/settings.md#shortcuts).
+- [Streams](specs/streams.md) covers stream information, cache settings, selection, metadata, ordering, additions, and Organize.
+- [Playback](specs/playback.md) covers Preview, audio conversion, waveforms, and subtitle rendering.
+- [Subtitles](specs/subtitles.md) covers the cue editor, [Timeline](specs/subtitles.md#timeline), duplication, and merging.
+- [Jobs and output](specs/jobs.md) covers staging, extraction, edited copies, and run controls.
+- [FFmpeg](specs/ffmpeg.md) covers tool discovery, setup, the [managed installer](specs/ffmpeg.md#managed-installer), and [updates](specs/ffmpeg.md#updates).
 
 [Future plans](specs/TODO.md) tracks deferred features and remaining work.
 
-The approved interactive wireframe v4 was recorded at `docs/ui-wireframe.html`. That path is absent in this working tree. The product specification includes subsequent owner-approved behavior.
+The approved interactive wireframe v4 was recorded at `docs/ui-wireframe.html`. That path is absent in this working tree. The product specifications include subsequent owner-approved behavior.
 
 ### Technical documentation
 
-| Document                                         | Consult for                                                                        |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| [Architecture](tech/architecture.md)             | Process boundaries, IPC, settings, application identity, and logging               |
-| [Media and job services](tech/media-pipeline.md) | FFmpeg resolution, protocol, probes, cache, process execution, and job compilation |
-| [Renderer](tech/renderer.md)                     | Component boundaries, Jotai, playback clock, and UI performance                    |
-| [Coding conventions](tech/coding-conventions.md) | Module layout, lint boundaries, aliases, design tokens, and TSDoc                  |
-| [Development workflow](tech/development.md)      | Stack, dependency updates, commands, hooks, fixtures, and testing                  |
-| [Architecture decision records](tech/adr.md)     | Decision context, superseded approaches, and trade-offs                            |
+| Document                                          | Consult for                                                                        |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [Architecture](tech/architecture.md)              | Process boundaries, portable mode, window state, settings, and app updates         |
+| [IPC](tech/ipc.md)                                | Preload security, API methods, push events, and debugging IPC traffic              |
+| [App identity and build info](tech/build-info.md) | Static build metadata, runtime facts, and app constants                            |
+| [Logging](tech/logging.md)                        | Transports, log levels, renderer history, and logged events                        |
+| [Renderer](tech/renderer.md)                      | Component layers, dependency rules, component anatomy, and Preview integration     |
+| [State management](tech/state-management.md)      | Jotai domains, IPC subscriptions, navigation, and the playback clock               |
+| [Media services](tech/media-pipeline.md)          | FFmpeg resolution, streaming, probes, subtitle downloads, cache, and audio proxies |
+| [Jobs](tech/jobs.md)                              | Planning, queue management, subprocess execution, and job compilation              |
+| [Coding conventions](tech/coding-conventions.md)  | Module layout, lint boundaries, aliases, design tokens, and TSDoc                  |
+| [Development workflow](tech/development.md)       | Stack, dependency updates, commands, hooks, fixtures, and testing                  |
+| [Architecture decision records](tech/adr.md)      | Decision context, superseded approaches, and trade-offs                            |
 
 For intended user-visible behavior, see the [specification index](#product-specifications).
+
+## Product website
+
+- [Website and offline manual specification](specs/website.md) covers readers, downloads, guides and version navigation.
+- [Website architecture](tech/website.md) covers URLs, generation and offline delivery. See the [deployment procedure](versioning.md#deploy-the-website) and [roadmap](specs/TODO.md#product-website-and-offline-manual).
+- [Website project](../pages/README.md) contains the independent tooling and [agent guide](../pages/AGENTS.md). [Source](../pages/src/) holds [routes, layouts, components, styles and site data](tech/website.md#status-and-phases) and [public files](../pages/public/) are served unchanged.
+- [Manual guides](../pages/src/guides/) supply the guide pages and homepage summaries. [Website captures](../pages/public/assets/) illustrate the released application.
 
 ## Source code
 
@@ -120,7 +130,7 @@ Packaging artwork rendered from the master SVG.
 
 ## Root configuration
 
-- [GitHub Actions](../.github/workflows/) runs the [Windows and Linux checks](dev.md#github-actions) and publishes [tagged releases](versioning.md#github-actions-release-workflow).
+- [GitHub Actions](../.github/workflows/) runs the [Windows and Linux checks](dev.md#github-actions), publishes [tagged releases](versioning.md#github-actions-release-workflow) and [deploys the website](../.github/workflows/website.yml).
 - [Package manifest](../package.json), [lockfile](../package-lock.json), and [Node pin](../.nvmrc) define npm commands, dependencies, and the host runtime.
 - [Electron Vite](../electron.vite.config.ts) bundles the three processes. [Electron Builder](../electron-builder.yml) packages native distributables.
 - [TypeScript](../tsconfig.json) references the [Node](../tsconfig.node.json) and [web](../tsconfig.web.json) projects.

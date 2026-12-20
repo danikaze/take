@@ -1,0 +1,44 @@
+---
+title: Organize
+description: Put preferred languages first and apply consistent rules for track names and removals.
+order: 7
+---
+
+import Shot from '../components/Shot.astro';
+
+## Set a language order
+
+**Organize** starts disabled because the preferred language list is empty. To put Spanish first and English second, use this order.
+
+1. Open **Settings → Streams** or type _Organize_ in the settings filter.
+2. Under **Preferred languages**, add Spanish and English. Arrange Spanish above English.
+3. Leave both purge options off and keep **Name streams** set to **Don't change** for a first pass.
+
+## Apply the order
+
+Return to **Streams** and choose **Organize**. Use a regular click so you can review the jobs first. **Ctrl-click** starts the jobs immediately.
+
+<Shot name="organize" crop="organize">
+  Before organizing, English is above Spanish. The tooltip on Organize also explains how
+  to start the jobs immediately.
+</Shot>
+
+With the preferences above, the subtitles become Spanish, English, German and Italian. Audio follows its own order. Merged tracks come after preferred languages and before unlisted languages. Within a language, tracks named for that language come first, then unnamed tracks, then custom titles.
+
+## Clean up names
+
+In **Settings → Streams**, choose how to handle titles before running **Organize**.
+
+- **Add name when missing** fills in blank titles with the language name and corrects its capitalization.
+- **Remove name when canonical** clears a title like _Spanish_ when the language already says Spanish.
+- **Don't change** leaves titles alone.
+
+Use [Info](../streams/#select-and-label-tracks) for a specific title such as _Spanish commentary_. A title you set manually takes priority.
+
+## Remove unwanted tracks
+
+**Remove streams** matches text anywhere in an existing title, ignoring case. A rule for _commentary_ also matches _Director Commentary_, even in a preferred language. Matching uses the title before your edits.
+
+The **Audio streams** and **Subtitle streams** purge options remove tracks outside your preferred languages. Unknown languages and merged tracks survive language purging. A matching pending addition can be dropped too.
+
+Check the list and the [pending jobs](../jobs/) before running. Discard unwanted changes and adjust your rules before applying them again.

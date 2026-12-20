@@ -1,0 +1,198 @@
+---
+import Site from '../layouts/Site.astro';
+import Gallery from '../components/Gallery.astro';
+import Icon from '../components/Icon.astro';
+import { downloads } from '../lib/site';
+
+import { getGuides } from '../lib/guides';
+const guides = await getGuides();
+// A decorative waveform, drawn once at build time.
+const wave = Array.from({ length: 360 }, (_, i) => {
+  const level =
+    4 +
+    Math.abs(Math.sin(i * 0.071) * Math.cos(i * 0.039)) *
+      (42 + 46 * Math.sin(i * 13) ** 2);
+  return 'M' + i * 4 + ' ' + (100 - Math.round(level)) + 'v' + Math.round(level * 2);
+}).join('');
+---
+
+<Site
+  page="home"
+  title="Take — Edit video, audio and subtitle tracks"
+  description="Inspect, edit and extract tracks on your computer with Take, a free and open-source app for Windows, macOS and Linux."
+>
+  <section class="hero">
+    <svg
+      class="wave"
+      viewBox="0 0 1440 200"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      <path d={wave} stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
+    </svg>
+    <div class="wrap">
+      <h1>
+        Edit media, <span>track by track.</span>
+      </h1>
+      <p class="lead">
+        Inspect, edit and extract video, audio and subtitle tracks
+        <br /> right on your computer.
+      </p>
+      <a class="button" href={downloads}>
+        <Icon name="download" />
+        Download Take
+      </a>
+      <small>
+        Free for Windows, macOS and Linux ·{' '}
+        <a href="./getting-started/">Getting started</a>
+      </small>
+    </div>
+  </section>
+  <Gallery />
+  <section class="wrap manual" id="guides">
+    <h2>Take 1.0 user manual</h2>
+    <div class="features">
+      {guides.map(({ id, data }) => (
+        <a href={'./' + id + '/'}>
+          <h3>
+            {data.title} <Icon name="arrow" />
+          </h3>
+          <p>{data.description}</p>
+        </a>
+      ))}
+    </div>
+  </section>
+  <section class="wrap benefits">
+    <div>
+      <h3>Local processing</h3>
+      <p>
+        <em>Take</em> runs FFmpeg on your computer. Your media stays with you.
+      </p>
+    </div>
+    <div>
+      <h3>Original quality</h3>
+      <p>
+        <em>Take</em> writes a new file and copies compatible audio and video without
+        re-encoding.
+      </p>
+    </div>
+    <div>
+      <h3>Free and open source</h3>
+      <p>
+        Use <em>Take</em> under the MIT license. Portable ZIPs for Windows and Linux keep
+        settings beside the app.
+      </p>
+    </div>
+  </section>
+</Site>
+<style>
+  .hero {
+    position: relative;
+    text-align: center;
+    padding: clamp(44px, 5vw, 80px) 0 36px;
+  }
+  .hero .wrap {
+    position: relative;
+  }
+  .wave {
+    position: absolute;
+    width: 100%;
+    height: 180px;
+    top: 20%;
+    left: 0;
+    mask-image: linear-gradient(90deg, black, transparent 26%, transparent 74%, black);
+    color: var(--wave);
+    opacity: 0.67;
+  }
+  h1 {
+    font-size: clamp(46px, 5.3vw, 80px);
+    letter-spacing: -0.06em;
+    font-weight: 750;
+  }
+  h1 span {
+    color: var(--green);
+  }
+  .lead {
+    margin: 20px auto 26px;
+    line-height: 1.48;
+  }
+  small {
+    display: block;
+    margin-top: 12px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .features,
+  .benefits {
+    display: grid;
+    gap: 5%;
+    margin-top: 76px;
+  }
+  .manual {
+    margin-top: 64px;
+  }
+  .features a {
+    padding: 20px 0;
+    border-top: 1px solid var(--line);
+    text-decoration: none;
+  }
+  .features a:hover h3 {
+    text-decoration: underline;
+  }
+  .features h3 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 22px;
+    letter-spacing: -0.025em;
+  }
+  .features p {
+    font-weight: 400;
+    margin: 8px 0 0;
+  }
+  .features {
+    margin-top: 24px;
+    gap: 0 5%;
+    grid-template-columns: 1fr 1fr;
+  }
+  .benefits {
+    grid-template-columns: repeat(3, 1fr);
+    border-top: 1px solid var(--line);
+    padding-top: 44px;
+  }
+  section:not(.hero) p {
+    color: var(--muted);
+  }
+  @media (max-width: 760px) {
+    .wave {
+      top: 12%;
+      height: 120px;
+      mask-image: linear-gradient(90deg, black, transparent 14%, transparent 86%, black);
+    }
+    h1 span {
+      display: block;
+    }
+    h1 {
+      font-size: clamp(37px, 10vw, 58px);
+    }
+    br {
+      display: none;
+    }
+    .lead {
+      max-width: 30ch;
+    }
+    .features,
+    .benefits {
+      grid-template-columns: 1fr;
+      gap: 32px;
+      margin-top: 48px;
+    }
+    .features {
+      margin-top: 20px;
+      gap: 0;
+    }
+    .benefits p {
+      margin-bottom: 0;
+    }
+  }
+</style>

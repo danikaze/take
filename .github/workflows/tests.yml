@@ -38,13 +38,34 @@ jobs:
       - name: Run unit tests
         run: npm test
 
+  website:
+    name: Website
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pages
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: pages/package-lock.json
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run check
+      - run: npm run build
+
   required-checks:
     name: Required CI checks
-    needs: check
+    needs: [check, website]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - name: Require all checks to pass
         env:
           CHECK_RESULT: ${{ needs.check.result }}
-        run: test "$CHECK_RESULT" = success
+          WEBSITE_RESULT: ${{ needs.website.result }}
+        run: test "$CHECK_RESULT" = success && test "$WEBSITE_RESULT" = success

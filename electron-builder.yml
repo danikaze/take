@@ -8,6 +8,7 @@ directories:
   buildResources: build
   output: dist
 files:
+  - '!pages/**'
   - '!**/.env'
   - '!**/.env.*'
   - '!**/.vscode/*'

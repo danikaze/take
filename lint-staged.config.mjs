@@ -18,6 +18,7 @@
  * tsconfig, or package.json change triggers both. Because lint-staged stashes
  * unstaged changes first, everything sees exactly what is being committed.
  */
+import { relative, sep } from 'node:path';
 
 /** Staged paths that make a typecheck + lint run worthwhile. */
 const CHECKED_FILES =
@@ -27,7 +28,12 @@ const config = {
   // lint-staged appends the staged paths after the `--`; `npm run format` is
   // the single home of the prettier flags (repo-wide: `npm run format:all`).
   '*': 'npm run format --',
-  [CHECKED_FILES]: () => ['npm run typecheck', 'npm run lint'],
+  [CHECKED_FILES]: (files) =>
+    files.some(
+      (file) => !relative(import.meta.dirname, file).startsWith('pages' + sep)
+    )
+      ? ['npm run typecheck', 'npm run lint']
+      : [],
 };
 
 export default config;

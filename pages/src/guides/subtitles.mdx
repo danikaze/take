@@ -1,0 +1,56 @@
+---
+title: Subtitles
+description: Correct a line, shift the timing of a track or combine two translations.
+order: 5
+---
+
+import Shot from '../components/Shot.astro';
+
+## Edit a cue
+
+1. Choose a text subtitle in **Streams**. Open **Subtitles** with **E** and wait for the cues to load. Picture-based subtitles cannot be edited as text.
+2. Press **Ctrl+F** (**Command+F** on Mac) and search for a few words. The numbers still refer to the original sequence. Select a result to edit it below the table.
+3. Change the text, keeping any formatting tags you want to retain. Set **Start** and **End**, or enter **Duration** in seconds to move the end time.
+4. Select that same track in [Preview](../preview/) and replay the line. _Take_ stages your edits automatically.
+
+<Shot name="workspace full" crop="editor">
+  Cue 47 starts at 00:03:41.000 and lasts 2.917 seconds. The fields below the list let you
+  change the timing without dragging a block.
+</Shot>
+
+## Add or remove lines
+
+Pause at the first word and choose **Add cue** or press **N** to insert a cue at the playhead. To continue directly after an existing line, hover over or focus its row and choose **Add cue after**. The new line starts at the previous line’s end.
+
+Choose **Remove cue** on a row to delete just that line. To remove a whole track, use [Streams](../streams/#reorder-or-remove-tracks).
+
+## Shift an entire track
+
+If every line appears half a second late, click the **−** offset button five times. Each click moves all cues 100 milliseconds earlier. **+** moves them later.
+
+| Hold while clicking   | Step            |
+| --------------------- | --------------- |
+| Alt (Option on Mac)   | 10 milliseconds |
+| Shift                 | 1 second        |
+| Ctrl (Command on Mac) | 10 seconds      |
+
+A step that would push a cue outside the video is skipped. Check both ends of the video. If only part of the track is out of sync, [move a group on the Timeline](../timeline/#move-or-resize-cues).
+
+## Identify duplicates and merge translations
+
+A pale red stream row with a red **Info** icon indicates a duplicate. Hover over the icon to identify the earlier track with matching cue text and timing.
+
+To create a bilingual track from different translations, follow these steps.
+
+1. Select Spanish in **Streams**, then **Ctrl-click** Italian. Wait until both tracks are readable.
+2. [Compare their timing](../timeline/#compare-two-translations). Choose **Merge** in the Streams header to create a new multilingual track.
+3. Check the new track. It keeps each cue’s timing and sorts by start time. For simultaneous starts, selection order determines which line comes first.
+4. Export the result or [save an edited video](../jobs/). The original tracks remain unless you remove them.
+
+For bilingual subtitles, simultaneous lines are often intentional. **Settings → Subtitles → Warn on overlapping cues** defaults to checking only within the same language. Choose **Always** to catch overlaps across languages or **Never** to hide the warnings.
+
+## Export or revert
+
+Choose **Export subtitle cues** beside the offset controls to save the current text and timing separately. The export captures the cues as they are now. Later edits won't update that pending export. Review the destination in **Jobs**.
+
+To abandon all cue changes on the active track, choose **Revert subtitle edits** and confirm **Revert all edits**. If you added the track from a file, it remains staged with its original cues.

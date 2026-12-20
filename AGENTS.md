@@ -1,6 +1,6 @@
 # Take repository guide
 
-Take is a cross-platform Electron desktop app for inspecting video, audio, and subtitle streams, editing or extracting them, and writing edited copies. It invokes a pair of FFmpeg tools resolved at runtime.
+_Take_ is a cross-platform Electron desktop app for inspecting video, audio, and subtitle streams, editing or extracting them, and writing edited copies. It invokes a pair of FFmpeg tools resolved at runtime.
 
 ## Repository index
 
@@ -8,6 +8,7 @@ Take is a cross-platform Electron desktop app for inspecting video, audio, and s
 | --------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | [README.md](README.md)                                                | Product overview and user-facing features                           |
 | [Development guide](docs/dev.md)                                      | Setup, checks, tests, and packaging                                 |
+| [Git workflow](docs/git.md)                                           | Commit messages and pull request descriptions                       |
 | [Repository index](docs/README.md)                                    | Documentation, source, tests, scripts, resources, and configuration |
 | [CLAUDE.md](CLAUDE.md) and [GEMINI.md](GEMINI.md)                     | Entry points for other agents                                       |
 | [LICENSE](LICENSE) and [third-party notices](THIRD-PARTY-NOTICES.txt) | License terms and shipped dependency attributions                   |
@@ -23,8 +24,12 @@ Never open or read `.env` files, including environment-specific variants. They m
 3. Identify and report discrepancies across those sources. Preserve intended behavior when the implementation differs unless the task specifically authorizes a specification change.
 4. Update the relevant spec when behavior changes, technical docs when implementation decisions change, ADRs when significant decisions are made or superseded, and TODO when plans change status. Update the repository index and cross-references in the same change as additions, moves, renames, or removals.
 5. Keep related material together in specs and READMEs under 300 lines. Prefer headings and section links for navigation. Index folders by responsibility in [docs/README.md](docs/README.md). Describe stable responsibilities, boundaries, and behavior. Link to source for current exports and available functions. Keep component and implementation details in code, stories, and tests.
-6. Leave the Git index and history to the owner. Never stage, commit, stash, or perform other operations that change them.
+6. Leave the Git index and history to the owner. Never stage, unstage, commit, stash, or otherwise change them. Follow the [Git workflow](docs/git.md) when drafting commit messages or pull request descriptions.
+
+## Documentation style
+
+Use `_italic_` for italics and `**bold**` for bold in Markdown and MDX. Write `_Take_` in running text to distinguish the product from the verb. Keep branding, headings and button text in their usual style. Use bold for interface labels in instructions.
 
 ## References from existing source comments
 
-Older comments refer to sections of the previous guide. “App identity & build info” and API patterns are in [architecture](docs/tech/architecture.md). “State management” and “UI architecture” are in [renderer](docs/tech/renderer.md). “Conventions” is in [coding conventions](docs/tech/coding-conventions.md). The former roadmap's 3.x entries cover [workspace behavior](docs/specs/product.md) and [renderer](docs/tech/renderer.md), 4.x–5.x cover [media and jobs](docs/tech/media-pipeline.md), and 6.x covers [streams](docs/specs/product.md#streams) and [subtitles](docs/specs/product.md#playback-and-subtitles).
+Older comments refer to sections of the previous guide. See [App identity & build info](docs/tech/build-info.md), [API patterns](docs/tech/ipc.md), [State management](docs/tech/state-management.md), and [UI architecture](docs/tech/renderer.md). “Conventions” is in [coding conventions](docs/tech/coding-conventions.md). The former roadmap's 3.x entries cover [workspace behavior](docs/specs/workspace.md) and [renderer](docs/tech/renderer.md), 4.x–5.x cover [media](docs/tech/media-pipeline.md) and [jobs](docs/tech/jobs.md), and 6.x covers [streams](docs/specs/streams.md) and [subtitles](docs/specs/subtitles.md).

@@ -1,0 +1,50 @@
+---
+title: Streams
+description: Inspect codecs and sizes, label or reorder tracks, and extract a track as a separate file.
+order: 3
+---
+
+import Shot from '../components/Shot.astro';
+
+## Inspect a track
+
+Open **Streams** with **W**. Choose **All** to see everything, including attachments, or filter by type. Filtering only changes what you see.
+
+<Shot name="streams filter selector" crop="filter">
+  The filter sits beside Organize. Choose Subtitle streams to narrow this six-track file
+  to four subtitle tracks.
+</Shot>
+
+Open **Info** on a row to inspect its codec and metadata without changing your selection. For an embedded track, **Calculate size** starts a scan that measures all embedded streams. Their sizes exclude shared container overhead, so the total can differ from the file size. Change when the scan runs in **Settings → Streams → Show stream size**.
+
+## Select and label tracks
+
+1. Click a row. Hold **Ctrl** and click other rows to add them to your selection. Ctrl-click again to deselect one.
+2. Open **Info** on an audio or subtitle track. Choose **Language** and search for the language. Recently used languages appear near the top. Use **Clear language tag** to remove an incorrect tag.
+3. Enter a **Title** to distinguish tracks in the same language, such as _English commentary_ and _English dialogue_.
+
+<Shot name="workspace full" crop="streams">
+  Stream #2 is the selected English subtitle. Its row offers Info, Extract and removal.
+  The numbers identify tracks in this file.
+</Shot>
+
+## Add subtitles
+
+1. Open your video first. Drop a text subtitle file onto the Workspace or choose **+ Add**. Supported formats include SRT, ASS, SSA and VTT.
+2. For a file named `film.es.srt`, check that the language is Spanish. You can override a language inferred from the filename in **Info**.
+3. Select the new track in [Preview](../preview/) and check a few lines before [saving the copy](../jobs/).
+
+You can add a soundtrack the same way. Keep external files in place until the run finishes.
+
+## Reorder or remove tracks
+
+Hover over a stream number and drag the six-dot handle. With the handle focused, use **↑** or **↓**. Tracks move within their type. To move several audio tracks together, select them first and drag one of them.
+
+Use the trash button to leave a track out of the edited copy. Check the pending removal in **Jobs** and choose **Discard** there if you change your mind. To sort or remove tracks by language, see [Organize](../organize/).
+
+## Extract a track
+
+1. Choose **Extract** on an embedded track. For several tracks, select two or more that support extraction and use **Extract** in the header.
+2. Review the destinations in **Jobs** and choose **Run now**. You can extract a track even if you're also removing it from the edited copy.
+
+**Ctrl-click** on **Extract** starts those extractions immediately. Other pending changes stay pending. Bitmap subtitles cannot be extracted as text. To save edited lines, use [subtitle export](../subtitles/#export-or-revert).

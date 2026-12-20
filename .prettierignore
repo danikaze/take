@@ -1,4 +1,5 @@
 # Build / tool output (mirrors eslint ignores)
+pages/
 out/
 dist/
 coverage/

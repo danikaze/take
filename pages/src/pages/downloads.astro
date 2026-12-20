@@ -1,0 +1,156 @@
+---
+import Site from '../layouts/Site.astro';
+import { release, releases } from '../lib/site';
+const name = 'take-' + release;
+const url = releases + '/download/v' + release + '/';
+const platforms = [
+  {
+    system: 'Windows',
+    arch: 'x64',
+    links: [
+      ['Installer (.exe)', name + '-setup.exe'],
+      ['Portable ZIP', name + '-win-x64-portable.zip'],
+    ],
+  },
+  ...['arm64', 'x64'].map((arch) => ({
+    system: 'macOS',
+    arch: arch === 'arm64' ? 'Apple Silicon' : 'Intel',
+    links: [
+      ['Disk image (.dmg)', name + '-mac-' + arch + '.dmg'],
+      ['ZIP', name + '-mac-' + arch + '.zip'],
+    ],
+  })),
+  {
+    system: 'Linux',
+    arch: 'x64',
+    links: [
+      ['AppImage', name + '.AppImage'],
+      ['Debian (.deb)', 'take_' + release + '_amd64.deb'],
+      ['RPM', name + '.x86_64.rpm'],
+      ['Portable ZIP', name + '-linux-x64-portable.zip'],
+    ],
+  },
+];
+---
+
+<Site
+  page="downloads"
+  title="Download Take"
+  description="Download Take for Windows, macOS or Linux. Choose an installer, a package or a portable copy."
+>
+  <article class="wrap">
+    <h1>Download Take</h1>
+    <p class="lead">
+      Version {release} · <a href={releases + '/tag/v' + release}>Release notes</a> ·{' '}
+      <a href={releases}>Older releases</a>
+    </p>
+    {platforms.map(({ system, arch, links }) => (
+      <section>
+        <h2>
+          {system} <small>{arch}</small>
+        </h2>
+        <div>
+          {links.map(([label, file]) => (
+            <a href={url + file}>{label}</a>
+          ))}
+        </div>
+      </section>
+    ))}
+    <h2 id="install">Install Take</h2>
+    <h3>Windows</h3>
+    <p>
+      Open the setup EXE and follow the installer. Choose the portable ZIP if you want to
+      keep your preferences alongside the app.
+    </p>
+    <h3>macOS</h3>
+    <p>
+      Check <strong>About This Mac</strong> for an Apple chip or Intel processor. Open the
+      matching DMG and drag <em>Take</em> into Applications, or extract the ZIP and move
+      the app there.
+    </p>
+    <p>
+      This build is unnotarized. If Gatekeeper blocks the first launch, see the{' '}
+      <a href={releases + '/tag/v' + release}>macOS release instructions</a>.
+    </p>
+    <h3>Linux</h3>
+    <p>
+      For the AppImage, allow execution in the file's permissions and open it. For a
+      system installation, open the DEB on Debian or Ubuntu, or the RPM on Fedora, with
+      your package manager.
+    </p>
+    <h2 id="portable">Portable mode</h2>
+    <p>
+      Extract the entire Windows or Linux portable ZIP to a writable folder. Keep the
+      hidden <code>.portable</code> file beside the executable. Launch the app and look
+      for <strong>(portable)</strong> in the window title.
+    </p>
+    <p>
+      Settings, logs, managed FFmpeg tools and default caches stay in the adjacent{' '}
+      <code>data</code> folder. Keep it with the app when moving the folder. Custom cache
+      locations and media outputs remain separate.
+    </p>
+    <h2>First launch</h2>
+    <p>
+      Have a video ready and follow <a href="../getting-started/">Getting started</a> to
+      select FFmpeg and ffprobe and save your first edit.
+    </p>
+  </article>
+</Site>
+<style>
+  article {
+    max-width: 880px;
+    padding-top: 60px;
+  }
+  .lead {
+    margin-bottom: 40px;
+    font-size: 17px;
+  }
+  section {
+    display: flex;
+    gap: 18px;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    border-top: 1px solid var(--line);
+    padding: 24px 0;
+  }
+  section h2 {
+    font-size: 23px;
+  }
+  small {
+    font-size: 16px;
+    letter-spacing: 0;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  div {
+    display: flex;
+    gap: 12px 20px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  div a:first-child {
+    background: var(--soft);
+    border-radius: 8px;
+    padding: 8px 14px;
+    text-decoration: none;
+  }
+  div a:hover {
+    text-decoration: underline;
+  }
+  h3 {
+    margin-top: 26px;
+  }
+  article > h2 {
+    margin-top: 44px;
+  }
+  @media (max-width: 680px) {
+    section {
+      align-items: start;
+      flex-direction: column;
+    }
+    div {
+      gap: 10px 16px;
+    }
+  }
+</style>

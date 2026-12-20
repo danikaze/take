@@ -1,0 +1,88 @@
+---
+import logo from '../../../src/renderer/assets/app-icon.svg?url';
+import Icon from '../components/Icon.astro';
+import { github, releases, downloads } from '../lib/site';
+import '../styles/site.css';
+interface Props {
+  title: string;
+  description: string;
+  page: 'home' | 'guide' | 'downloads';
+}
+const { title, description, page } = Astro.props;
+const home = page === 'home' ? './' : '../';
+const guide = home + 'getting-started/';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <link rel="icon" href={logo} />
+    <title>{title}</title>
+    <script is:inline>
+      try {
+        const mode = localStorage.getItem('take-theme');
+        if (mode) document.documentElement.dataset.theme = mode;
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">
+      Skip to content
+    </a>
+    <header>
+      <nav class="wrap" aria-label="Main">
+        <a class="brand" href={home}>
+          <img src={logo} width="36" height="36" alt="" />
+          Take
+        </a>
+        <a href={guide} aria-current={page === 'guide' ? 'location' : undefined}>
+          Guide
+        </a>
+        <a href={downloads} aria-current={page === 'downloads' ? 'page' : undefined}>
+          Downloads
+        </a>
+        <a class="repo" href={github}>
+          GitHub <Icon name="external" />
+        </a>
+        <button class="theme" hidden aria-label="Toggle dark mode">
+          <Icon name="sun" />
+          <Icon name="moon" />
+        </button>
+      </nav>
+    </header>
+    <main id="main">
+      <slot />
+    </main>
+    <footer class="wrap">
+      <span>Take · MIT License</span>
+      <a href={github}>GitHub</a>
+      <a href={releases}>Release history</a>
+      <small>
+        Screenshots feature{' '}
+        <a href="https://studio.blender.org/projects/sprite-fright/">
+          <em>Sprite Fright</em>
+        </a>
+        , an open movie by Blender Studio.
+        <a href="https://studio.blender.org/projects/sprite-fright/pages/about/">
+          (CC) Blender Foundation
+        </a>
+        | <a href="https://studio.blender.org/">studio.blender.org</a>
+      </small>
+    </footer>
+    <script>
+      const toggle = document.querySelector<HTMLButtonElement>('.theme')!;
+      toggle.hidden = false;
+      toggle.onclick = () => {
+        const root = document.documentElement;
+        const mode = getComputedStyle(root).colorScheme === 'dark' ? 'light' : 'dark';
+        root.dataset.theme = mode;
+        try {
+          localStorage.setItem('take-theme', mode);
+        } catch {}
+      };
+    </script>
+  </body>
+</html>

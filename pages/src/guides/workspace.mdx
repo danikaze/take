@@ -1,0 +1,41 @@
+---
+title: Workspace
+description: Arrange the four panels, switch files and pick up where you left off.
+order: 2
+---
+
+import Shot from '../components/Shot.astro';
+
+## Follow one line through the workspace
+
+Choose **All** in the layout toolbar. Select a text subtitle in **Streams**, then click a cue in **Timeline**. A cue is a line or group of lines with a start and end time.
+
+<Shot name="workspace full">
+  Cue 47 starts at 00:03:41.000. The highlighted block below the video matches the
+  selected table row and the text on screen.
+</Shot>
+
+- **[Preview](../preview/)** plays the video with your choice of audio and subtitles.
+- **[Streams](../streams/)** lists the tracks you can inspect, edit or extract.
+- **[Subtitles](../subtitles/)** lets you edit the words and exact times of a cue.
+- **[Timeline](../timeline/)** shows where cues fall against the audio waveform.
+
+## Make room for a task
+
+1. Choose **Video + Streams** to inspect tracks or **Video + Subs** to concentrate on timing.
+2. Toggle individual panels with **Q**, **W**, **E** and **R** in toolbar order. Try hiding **Streams** after choosing your subtitles.
+3. Drag the gaps between panels to resize them. Choosing a preset resets the proportions.
+
+Under **Settings → Appearance → Default layout**, choose a fixed preset or **Restore the last layout**. The latter starts with **Video + Streams** until you have a layout to restore.
+
+## Switch files safely
+
+Hover over the filename to see its path. The buttons beside it copy the path or open the containing folder. Dropping another video replaces the current one. Dropping a supported audio or subtitle file onto the loaded Workspace [adds a track](../streams/#add-subtitles).
+
+Use **Open media…** to switch videos or the close button beside the filename to return to Welcome. If asked about pending work, cancel the switch and [run the jobs](../jobs/) to keep your changes. Confirming the discard loses those edits.
+
+## Resume a session
+
+Choose a recent file on Welcome to reopen it. A dimmed, crossed-out entry means the file is unavailable. If you moved it, browse to the new location.
+
+By default, quitting with a file open lets _Take_ reopen that file at startup. Closing the file first clears the resume path. Resuming a file does not restore discarded edits. Change startup and history preferences in [Settings](../settings/).

@@ -1,0 +1,191 @@
+---
+import { screenshot } from '../lib/screenshots';
+import Icon from './Icon.astro';
+const views = [
+  {
+    name: 'Workspace',
+    icon: 'workspace',
+    image: screenshot('workspace full'),
+    caption: 'See the selected line in the video, cue list and waveform.',
+    guide: 'workspace',
+  },
+  {
+    name: 'Timeline',
+    icon: 'timeline',
+    image: screenshot('dual timeline'),
+    caption: 'Compare Spanish and Italian cues against the same audio.',
+    guide: 'timeline',
+  },
+  {
+    name: 'Jobs',
+    icon: 'jobs',
+    image: screenshot('jobs'),
+    caption: 'Review a subtitle edit and a track removal before saving one copy.',
+    guide: 'jobs',
+  },
+] as const;
+---
+
+<figure class="wrap" aria-label="Take screenshots">
+  <div class="views" hidden>
+    {views.map((v, i) => (
+      <button aria-pressed={i === 0}>
+        <Icon name={v.icon} />
+        {v.name}
+      </button>
+    ))}
+  </div>
+  <div aria-live="polite">
+    {views.map((v, i) => (
+      <div class="slide" hidden={i !== 0}>
+        <a
+          class="shot"
+          href={v.image.src}
+          aria-label={'Enlarge ' + v.name + ' screenshot'}
+        >
+          <img
+            src={v.image.src}
+            width={v.image.width}
+            height={v.image.height}
+            alt={v.image.alt}
+            loading={i ? 'lazy' : 'eager'}
+          />
+          <span>
+            <Icon name="expand" />
+          </span>
+        </a>
+        <p>
+          {v.caption} <a href={'./' + v.guide + '/'}>{v.name} guide</a>
+        </p>
+      </div>
+    ))}
+  </div>
+  <noscript>
+    {views.slice(1).map((v) => (
+      <p>
+        <a href={v.image.src}>View {v.name} screenshot</a> ·{' '}
+        <a href={'./' + v.guide + '/'}>{v.name} guide</a>
+      </p>
+    ))}
+  </noscript>
+  <dialog aria-label="Enlarged screenshot">
+    <form method="dialog">
+      <button aria-label="Close">
+        <Icon name="close" />
+      </button>
+    </form>
+  </dialog>
+</figure>
+<script>
+  const views = document.querySelector<HTMLElement>('.views')!;
+  const slides = document.querySelectorAll<HTMLElement>('.slide');
+  const buttons = views.querySelectorAll('button');
+  views.hidden = false;
+  buttons.forEach(
+    (button, index) =>
+      (button.onclick = () => {
+        buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(index === i)));
+        slides.forEach((s, i) => (s.hidden = index !== i));
+      })
+  );
+  const dialog = document.querySelector('dialog')!;
+  document.querySelectorAll<HTMLAnchorElement>('.shot').forEach(
+    (link) =>
+      (link.onclick = (event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        dialog.querySelector('img')?.remove();
+        const img = link.querySelector('img')!.cloneNode() as HTMLImageElement;
+        img.loading = 'eager';
+        dialog.append(img);
+        dialog.showModal();
+      })
+  );
+  dialog.onclick = (event) => {
+    if (event.target === dialog) dialog.close();
+  };
+</script>
+<style>
+  figure {
+    text-align: center;
+    position: relative;
+    margin-block: 0;
+  }
+  .views {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 16px;
+  }
+  button {
+    border-radius: 8px;
+    padding: 9px clamp(5px, 1.6vw, 14px);
+    color: var(--muted);
+    font-size: 15px;
+  }
+  button[aria-pressed='true'] {
+    color: var(--green);
+    background: var(--soft);
+  }
+  .shot {
+    display: block;
+    position: relative;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow:
+      0 0 0 1px var(--line),
+      0 18px 50px -18px #16260d50;
+    cursor: zoom-in;
+  }
+  .shot span,
+  form {
+    position: absolute;
+    right: 12px;
+    top: 12px;
+    border-radius: 7px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    color: var(--ink);
+  }
+  .shot span {
+    display: flex;
+    padding: 7px;
+  }
+  .shot img {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  p {
+    font-size: 15px;
+    color: var(--muted);
+    margin: 24px auto 0;
+  }
+  dialog {
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    max-width: 96vw;
+    max-height: 94dvh;
+  }
+  dialog::backdrop {
+    background: #101113db;
+  }
+  dialog :global(img) {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+  @media (max-width: 760px) {
+    dialog :global(img) {
+      max-width: none;
+      width: 1000px;
+    }
+    form {
+      position: fixed;
+      top: 1rem;
+      right: 1rem;
+    }
+  }
+</style>

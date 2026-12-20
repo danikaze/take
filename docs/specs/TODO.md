@@ -5,13 +5,24 @@
 - Across-source parallelism and About's Copy info and Check for updates are deferred.
 - An older plan mentioned an immediate-run preference and a grouping hint. Current runs stage pending by default.
 
+## Product website and offline manual
+
+See the [product specification](website.md), [architecture](../tech/website.md) and [deployment procedure](../versioning.md#deploy-the-website).
+
+1. **Project integration — complete.** Independent Astro and MDX tooling, formatting, type checks and CI.
+2. **Prototype — complete.** Responsive homepage, screenshot gallery, direct downloads and Streams guide.
+3. **Initial deployment — workflow ready.** Configure Pages and manually publish the 1.0.0 site from the default branch. Verify the public routes and downloads. Future releases call the same workflow after publication.
+4. **Content refinement — ready for review.** The homepage, installation instructions and ten illustrated guides cover v1.0.0. Review the local site and publish the approved revision manually.
+5. **Versioning and release checks.** Aim to freeze the final 1.0 guides before 1.1.0. Track immutable series, shared assets and standalone Latest. Add the version manifest, selector, generation checks, tag-aware pre-push and release CI validation. Switch deployment to the complete tracked site.
+6. **Offline manual.** Package the matching guides and assets, add Help and the local protocol, and verify navigation and themes without a network connection.
+
 ## Deferred designs
 
 - macOS entitlements (`build/` buildResources dir, still empty — the app icon is done,
   see "App identity & build info") — before first real release.
 - **Replace-the-source mode (DISCUSSED 2026-09, DEFERRED — an improvement AFTER every
   basic feature works, not part of steps 5/6).** Today every run writes a NEW file and
-  the source stays byte-identical ([output policy](product.md#jobs-and-output)). The wish: edits that FEEL in-place —
+  the source stays byte-identical ([output policy](jobs.md)). The wish: edits that FEEL in-place —
   save subtitles/streams into the media you're looking at. Facts to remember when it
   comes up:
   - ffmpeg CANNOT edit a container in place. Every remux demuxes and muxes the whole
