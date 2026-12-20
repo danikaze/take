@@ -1,11 +1,20 @@
 # Future plans
 
-- Continue the [website and offline manual phases](../tech/website.md#status-and-phases) with prototype review, feature guides, snapshot generation, Help integration and release deployment.
-
 - Add a dedicated subtitle synchronization action. The subtitle editor already supports global offsets and individual cue timing edits.
 - Add native output selection for extract or export, explicit replacement consent, and a change-output action for structural runs. Add conflict checks at Run now, Run all, and Retry so the renderer can offer overwrite, another path, or cancel before admission. Today the runner rejects unconsented existing targets and output paths that match an input before spawning FFmpeg, and the queue reserves distinct extraction paths for active jobs.
 - Across-source parallelism and About's Copy info and Check for updates are deferred.
 - An older plan mentioned an immediate-run preference and a grouping hint. Current runs stage pending by default.
+
+## Product website and offline manual
+
+See the [product specification](website.md), [architecture](../tech/website.md) and [deployment procedure](../versioning.md#deploy-the-website).
+
+1. **Project integration — complete.** Independent Astro and MDX tooling, formatting, type checks and CI.
+2. **Prototype — complete.** Responsive homepage, screenshot gallery, direct downloads and Streams guide.
+3. **Initial deployment — workflow ready.** Configure Pages and manually publish the 1.0.0 site from the default branch. Verify the public routes and downloads. Future releases call the same workflow after publication.
+4. **Content refinement.** Improve the homepage, installation instructions and feature guides. Add real screenshots, check shortcuts, accessibility and mobile layouts, and publish revisions manually.
+5. **Versioning and release checks.** Aim to freeze the final 1.0 guides before 1.1.0. Track immutable series, shared assets and standalone Latest. Add the version manifest, selector, generation checks, tag-aware pre-push and release CI validation. Switch deployment to the complete tracked site.
+6. **Offline manual.** Package the matching guides and assets, add Help and the local protocol, and verify navigation and themes without a network connection.
 
 ## Deferred designs
 

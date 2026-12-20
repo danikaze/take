@@ -41,7 +41,7 @@ For intended user-visible behavior, see the [specification index](#product-speci
 ## Product website
 
 - [Website and offline manual specification](specs/website.md) covers readers, downloads, guides and version navigation.
-- [Website architecture and phases](tech/website.md) covers generation, URLs, snapshots, offline delivery and [release integration](versioning.md#website-and-manual-release-plan).
+- [Website architecture](tech/website.md) covers URLs, generation and offline delivery. See the [deployment procedure](versioning.md#deploy-the-website) and [roadmap](specs/TODO.md#product-website-and-offline-manual).
 - [Website project](../pages/README.md) contains the independent tooling and [agent guide](../pages/AGENTS.md). [Source](../pages/src/) holds [routes, layouts, components, styles and site data](tech/website.md#status-and-phases) and [public files](../pages/public/) are served unchanged.
 
 ## Source code
@@ -129,7 +129,7 @@ Packaging artwork rendered from the master SVG.
 
 ## Root configuration
 
-- [GitHub Actions](../.github/workflows/) runs the [Windows and Linux checks](dev.md#github-actions) and publishes [tagged releases](versioning.md#github-actions-release-workflow).
+- [GitHub Actions](../.github/workflows/) runs the [Windows and Linux checks](dev.md#github-actions), publishes [tagged releases](versioning.md#github-actions-release-workflow) and [deploys the website](../.github/workflows/website.yml).
 - [Package manifest](../package.json), [lockfile](../package-lock.json), and [Node pin](../.nvmrc) define npm commands, dependencies, and the host runtime.
 - [Electron Vite](../electron.vite.config.ts) bundles the three processes. [Electron Builder](../electron-builder.yml) packages native distributables.
 - [TypeScript](../tsconfig.json) references the [Node](../tsconfig.node.json) and [web](../tsconfig.web.json) projects.

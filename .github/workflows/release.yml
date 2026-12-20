@@ -170,3 +170,11 @@ jobs:
           gh release create "$GITHUB_REF_NAME" ./* \
             --draft --verify-tag --generate-notes --notes-file ../release-notes.md
           gh release edit "$GITHUB_REF_NAME" --draft=false
+
+  website:
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/website.yml

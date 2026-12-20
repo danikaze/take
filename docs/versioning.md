@@ -19,7 +19,7 @@ next build. Electron Builder generates platform package metadata and the
 Windows NSIS and Linux AppImage update manifests during packaging. A version
 bump needs no manual manifest edits or changes to `electron-builder.yml`.
 
-See the [website and manual release plan](#website-and-manual-release-plan) for the additional steps planned before tagging.
+The [website deployment](#deploy-the-website) uses the same version for download links.
 
 To publish the stable release, tag the commit containing the bump after CI
 passes. For `1.0.0`, create and push the tag:
@@ -58,9 +58,24 @@ To smoke-test updates, use two packaged versions and a test GitHub Release feed.
 Check discovery, download, and restart on each supported platform, including
 restart with active jobs or unapplied edits.
 
+## Deploy the website
+
+The [Deploy website workflow](../.github/workflows/website.yml) publishes the Astro build at [danikaze.github.io/take/](https://danikaze.github.io/take/). Each deployment replaces the current site. The workflow does not edit Git history or create an application release.
+
+### First publication and website-only changes
+
+1. Make sure the workflow and website sources are on the default branch. For the first publication, use the branch containing the website with root package version `1.0.0`. The existing `v1.0.0` tag predates the website.
+2. In the repository, open **Settings → Pages → Build and deployment** and select **GitHub Actions** as the source. If the `github-pages` environment restricts deployments, allow the default branch and release tags matching `v*.*.*`.
+3. Open [Actions → Deploy website](https://github.com/danikaze/take/actions/workflows/website.yml), choose **Run workflow**, select the default branch and run it. Use the same procedure for content changes while the root version matches the published binaries.
+4. Follow the deployment URL in the run summary. Check the gallery, [Streams](https://danikaze.github.io/take/streams/) and [Downloads](https://danikaze.github.io/take/downloads/), including the version in the download links.
+
+### Automatic deployment
+
+The release workflow calls **Deploy website** after publishing the binaries. It builds from the release commit. Ordinary pushes and pull requests do not deploy. If only website deployment fails, the application release remains public. Retry the failed jobs or manually deploy a corrected branch with the matching version. Avoid replaying an older deployment over a newer site.
+
 ## Website and manual release plan
 
-**Planned.** Snapshot generation arrives in phase 4, Help packaging in phase 5 and release checks and deployment in phase 6. The commands below are proposed and unavailable today. The existing workflow already checks the tag against the root package version.
+**Planned.** [Phase 5](specs/TODO.md#product-website-and-offline-manual) adds snapshots and release checks. Phase 6 adds Help packaging. The commands below are proposed and unavailable today. The existing workflow already checks the tag against the root package version.
 
 1. Bump the application version as above. Finish the guides and screenshots for a new major/minor series.
 2. Run `npm run pages:generate` from the root. A release such as 1.2.0 creates the immutable 1.2 snapshot and updates the standalone Latest pages. A patch such as 1.2.1 reuses the 1.2 guides and offline manual. Every stable release refreshes the global download page and manifest.

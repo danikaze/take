@@ -4,16 +4,11 @@ See the [product specification](../specs/website.md), [project commands](../../p
 
 ## Status and phases
 
-1. **Project integration.** The independent Astro project has its own dependencies, lockfile, formatter, strict TypeScript checks, staged-file rules and CI job. Electron Builder excludes the website.
-2. **Visual prototype (current).** Review the responsive homepage, gallery, downloads and Streams guide before expanding the design.
-3. **Feature guides.** Expand the MDX collection and reusable components, checking tasks and shortcuts against _Take_. Capture screenshots manually as needed.
-4. **Generation and versioning.** Implement the snapshot merger, manifest, version selector and verification with disposable fixtures. Prove offline paths and freeze each manual.
-5. **Offline manual.** Package the frozen guides, add Help and test navigation, theme, focus and isolation in Electron.
-6. **Release automation.** Add tag-aware pre-push validation, gate publishing on release verification and deploy the complete tracked site after the binaries are public.
+[Phase 3](../specs/TODO.md#product-website-and-offline-manual) publishes a single site. The [website workflow](../../.github/workflows/website.yml) runs manually or as a reusable workflow after the application release publishes. It checks out the selected revision, installs only the website lockfile with the repository Node version and uploads the contents of `pages/.build/`. The separate deployment job targets the `github-pages` environment and serializes deployments without cancelling an active publication. See [first publication and redeployment](../versioning.md#deploy-the-website).
 
 The prototype uses [Astro routes](../../pages/src/pages/) and a single MDX guide with a section index derived from its headings. [Layouts](../../pages/src/layouts/) separate website navigation from guide content. [Components](../../pages/src/components/) provide the gallery and icons, [styles](../../pages/src/styles/) own the shared palette, and [site data](../../pages/src/lib/site.ts) supplies the deployment links and app version. The guide link opens Streams until more guides exist.
 
-The two existing README captures are imported directly. The dev server allows the shared image directory and the build emits hashed copies. Use the manual asset convention below for future captures. Snapshot generation, offline output and release automation remain planned.
+The two existing README captures are imported directly. The dev server allows the shared image directory and the build emits hashed copies. Use the manual asset convention below for future captures. Content refinement comes next. Snapshot generation, release checks and offline output remain planned.
 
 ## Project boundaries
 
@@ -43,7 +38,7 @@ Use helpers for route depth, asset names and deployment base. Keep version-speci
 
 ## Generation and ownership
 
-The planned `npm run pages:generate` wraps local website generation. Keep development independent of any published version. Use stable semantic versions, comparing numeric components (1.10 follows 1.9). Do not advance Latest on prereleases or older maintenance releases. Initially reject attempts to roll back the published site.
+In phase 5, the planned `npm run pages:generate` wraps local website generation. Keep development independent of any published version. Use stable semantic versions, comparing numeric components (1.10 follows 1.9). Do not advance Latest on prereleases or older maintenance releases. Initially reject attempts to roll back the published site.
 
 1. Validate inputs and build a candidate outside persistent output. Never clear `dist/` or fetch old builds from GitHub.
 2. For a new major/minor series, create `dist/1.2/` and the matching standalone Latest copy at `dist/`. Include the homepage and guides. Retain old series. Remove only obsolete Latest routes owned by the previous manifest, after checking path containment and reserved names. Never mirror-delete unrelated files.
@@ -85,7 +80,7 @@ Use meaningful unique names such as `timeline-1.2.webp`. When replacing a screen
 
 ## Offline delivery
 
-Freeze the offline representation with its series or derive it deterministically from frozen content. Decide the storage format in phase 4. A patch must never package future MDX or require fetching a previous build. Keep the website tree excluded from Electron Builder. Stage only the selected manual and its referenced assets as an explicit packaging resource.
+Freeze the offline representation with its series or derive it deterministically from frozen content. Decide the storage format in phase 5. A patch must never package future MDX or require fetching a previous build. Keep the website tree excluded from Electron Builder. Stage only the selected manual and its referenced assets as an explicit packaging resource.
 
 Use a dedicated isolated document frame in the React Help screen. Plan a local `take-help://manual/take/1.2/streams/` URL mirroring the website paths, with `/take/assets/` mapped to bundled assets. Register a standard scheme with normal relative URL resolution and directory indexes. No HTTP server, network fetch, page rewriting or privileged bridge is needed.
 
@@ -93,7 +88,7 @@ Limit protocol access to packaged manual files, reject traversal and unknown pat
 
 ## Validation and deployment
 
-Start with a temporary rebuild and byte comparison for new documentation. Measure cost before considering source fingerprints. For historical integrity, compare Git trees with the original release tags recorded by the manifest and reject edits or deletions of previously published assets. No checksummed archives are needed. Ensure CI fetches the required tags and history. Validate patches against the frozen series and regenerated global information.
+In phase 5, start with a temporary rebuild and byte comparison for new documentation. Measure cost before considering source fingerprints. For historical integrity, compare Git trees with the original release tags recorded by the manifest (use the first snapshot commit as the baseline for 1.0 because its tag predates the site) and reject edits or deletions of previously published assets. No checksummed archives are needed. Ensure CI fetches the required tags and history. Validate patches against the frozen series and regenerated global information.
 
 Test two series and a patch in disposable fixtures, including shared asset reuse, filename conflicts, removed routes, page fallback, repeat generation, stale output and rollback prevention. Check real download names against the [release workflow](../../.github/workflows/release.yml), including macOS renames and Windows/Linux portable ZIPs.
 
