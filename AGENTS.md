@@ -1,6 +1,6 @@
 # Take repository guide
 
-Take is a cross-platform Electron desktop app for inspecting video, audio, and subtitle streams, editing or extracting them, and writing edited copies. It invokes a pair of FFmpeg tools resolved at runtime.
+_Take_ is a cross-platform Electron desktop app for inspecting video, audio, and subtitle streams, editing or extracting them, and writing edited copies. It invokes a pair of FFmpeg tools resolved at runtime.
 
 ## Repository index
 
@@ -25,6 +25,10 @@ Never open or read `.env` files, including environment-specific variants. They m
 4. Update the relevant spec when behavior changes, technical docs when implementation decisions change, ADRs when significant decisions are made or superseded, and TODO when plans change status. Update the repository index and cross-references in the same change as additions, moves, renames, or removals.
 5. Keep related material together in specs and READMEs under 300 lines. Prefer headings and section links for navigation. Index folders by responsibility in [docs/README.md](docs/README.md). Describe stable responsibilities, boundaries, and behavior. Link to source for current exports and available functions. Keep component and implementation details in code, stories, and tests.
 6. Leave the Git index and history to the owner. Never stage, unstage, commit, stash, or otherwise change them. Follow the [Git workflow](docs/git.md) when drafting commit messages or pull request descriptions.
+
+## Documentation style
+
+Use `_italic_` for italics and `**bold**` for bold in Markdown and MDX. Write `_Take_` in running text to distinguish the product from the verb. Keep branding, headings and button text in their usual style. Use bold for interface labels in instructions.
 
 ## References from existing source comments
 

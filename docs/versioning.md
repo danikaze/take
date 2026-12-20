@@ -60,7 +60,7 @@ restart with active jobs or unapplied edits.
 
 ## Website and manual release plan
 
-**Planned.** Generation and release validation arrive in phase 2, Help packaging in phase 5 and deployment in phase 6. The commands below are proposed and unavailable today. The existing workflow already checks the tag against the root package version.
+**Planned.** Snapshot generation arrives in phase 4, Help packaging in phase 5 and release checks and deployment in phase 6. The commands below are proposed and unavailable today. The existing workflow already checks the tag against the root package version.
 
 1. Bump the application version as above. Finish the guides and screenshots for a new major/minor series.
 2. Run `npm run pages:generate` from the root. A release such as 1.2.0 creates the immutable 1.2 snapshot and updates the standalone Latest pages. A patch such as 1.2.1 reuses the 1.2 guides and offline manual. Every stable release refreshes the global download page and manifest.

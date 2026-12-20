@@ -1,0 +1,123 @@
+---
+import Site from './Site.astro';
+interface Props {
+  frontmatter: { title: string; description: string };
+  headings: { depth: number; slug: string; text: string }[];
+}
+const { frontmatter, headings } = Astro.props;
+---
+
+<Site
+  page="streams"
+  title={frontmatter.title + ' · Take guide'}
+  description={frontmatter.description}
+>
+  <div class="guide wrap">
+    <aside>
+      <nav aria-label="On this page">
+        <strong>On this page</strong>
+        {headings
+          .filter((h) => h.depth === 2)
+          .map((h) => (
+            <a href={'#' + h.slug}>{h.text}</a>
+          ))}
+      </nav>
+    </aside>
+    <article>
+      <span>Take guide</span>
+      <h1>{frontmatter.title}</h1>
+      <slot />
+    </article>
+  </div>
+</Site>
+<style>
+  .guide {
+    display: grid;
+    grid-template-columns: 230px minmax(0, 690px);
+    gap: 7%;
+    padding-top: 58px;
+  }
+  nav {
+    position: sticky;
+    top: 32px;
+    align-items: start;
+    flex-direction: column;
+    gap: 12px;
+  }
+  nav a {
+    color: var(--muted);
+    font-weight: 500;
+  }
+  article {
+    font-size: 18px;
+    line-height: 1.75;
+  }
+  span {
+    color: var(--green);
+    font-weight: 600;
+  }
+  article :global(h2) {
+    margin-top: 48px;
+    scroll-margin-top: 24px;
+    font-size: 30px;
+  }
+  article :global(kbd),
+  article :global(code) {
+    font-size: 0.9em;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    padding: 0.1em 0.3em;
+    border-radius: 5px;
+  }
+  article :global(li) {
+    margin-block: 12px;
+  }
+  article :global(figure) {
+    margin: 30px 0;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+  }
+  /* Show just the Streams panel from the 1331 × 770 workspace capture. */
+  article :global(.streams-detail a) {
+    display: block;
+    width: min(330px, 100%);
+    aspect-ratio: 330/365;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    flex-shrink: 0;
+  }
+  article :global(.streams-detail img) {
+    display: block;
+    width: 403.33%;
+    height: auto;
+    transform: translate(-40.2%, -15.4%);
+  }
+  article :global(figcaption) {
+    color: var(--muted);
+    font-size: 16px;
+  }
+  @media (max-width: 940px) {
+    .guide {
+      display: block;
+      max-width: 690px;
+      padding-top: 30px;
+    }
+    nav {
+      flex-direction: row;
+      flex-wrap: wrap;
+      min-height: auto;
+      gap: 6px 18px;
+      margin-bottom: 32px;
+    }
+    nav strong {
+      width: 100%;
+    }
+  }
+  @media (max-width: 600px) {
+    article :global(figure) {
+      flex-direction: column;
+    }
+  }
+</style>

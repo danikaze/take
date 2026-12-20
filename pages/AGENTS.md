@@ -12,6 +12,8 @@ Consult only the relevant application specs and implementation for each guide.
 
 ## Development
 
+Follow the [documentation style](../AGENTS.md#documentation-style). Use `_Take_` in MDX prose and `<em>Take</em>` in Astro prose. Keep metadata, accessible names and image alternatives plain.
+
 When starting the dev server, use background mode:
 
 ```

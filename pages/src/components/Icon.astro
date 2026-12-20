@@ -1,0 +1,32 @@
+---
+const paths = {
+  download: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+  arrow: 'M4 12h16m-6-6 6 6-6 6',
+  external: 'M6 18 18 6M7 6h11v11',
+  sun: 'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 0-10 0 5 5 0 1 0 10 0',
+  moon: 'M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z',
+  expand: 'M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6',
+  close: 'M5 5l14 14M5 19 19 5',
+  workspace: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z',
+  jobs: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l4 2',
+};
+interface Props {
+  name: keyof typeof paths;
+}
+const { name } = Astro.props;
+---
+
+<svg
+  class={name}
+  width="20"
+  height="20"
+  viewBox="0 0 24 24"
+  stroke="currentColor"
+  stroke-width="1.8"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  fill="none"
+  aria-hidden="true"
+>
+  <path d={paths[name]} />
+</svg>

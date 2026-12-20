@@ -2,7 +2,7 @@
 
 Read the [product specification](../docs/specs/website.md) and
 [architecture and phases](../docs/tech/website.md). The current site is an
-Astro starter. Snapshot generation, offline packaging and deployment are planned.
+Astro prototype. Visit `/take/`, `/take/downloads/` and `/take/streams/` on the local server. Snapshot generation, offline packaging and deployment are planned.
 
 The Astro site uses its own dependencies and lockfile. Run these commands
 from the repository root, or use the equivalent commands inside `pages/`.
