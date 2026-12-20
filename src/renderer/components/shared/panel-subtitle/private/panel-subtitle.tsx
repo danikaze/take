@@ -13,20 +13,21 @@ import { CueTable } from '@renderer/components/shared/cue-table';
 import { Button } from '@renderer/components/ui/button';
 import { Card } from '@renderer/components/ui/card';
 import { useDialog } from '@renderer/components/ui/dialog';
-import { AddIcon, LanguageFlag } from '@renderer/components/ui/icons';
+import {
+  AddIcon,
+  LanguageFlag,
+  WarningIcon,
+} from '@renderer/components/ui/icons';
 import { Input } from '@renderer/components/ui/input';
-import { Select } from '@renderer/components/ui/select';
 import { Spinner } from '@renderer/components/ui/spinner';
+import { Tooltip } from '@renderer/components/ui/tooltip';
 import { cueTimingSource } from '@renderer/shared/cue-identity';
 import type { CueSelectionModifiers } from '@renderer/shared/cue-move';
 import type { MediaQueryErrorKind, OverlapWarning } from '@shared/api';
 import { MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
 import type { SubtitleCue, SubtitleStreamDescriptor } from '@shared/media';
 import { cueIndicesByStart } from '@shared/media';
-import {
-  SUBTITLE_ENCODINGS,
-  type SubtitleEncoding,
-} from '@shared/media/subtitle-encodings';
+import type { SubtitleEncodingChoice } from '@shared/media/subtitle-encodings';
 import type { Milliseconds } from '@shared/types';
 import { formatCodec } from '@shared/utils/format';
 import { stripSubtitleMarkup } from '@shared/utils/subtitle-markup';
@@ -58,8 +59,13 @@ export type PanelSubtitleProps = {
   /** The cue read failed: the body shows the reason instead of the table. */
   readError?: MediaQueryErrorKind;
   encoding?: {
-    value: SubtitleEncoding;
-    onChange: (encoding: SubtitleEncoding) => void;
+    value: SubtitleEncodingChoice;
+    embedded?: boolean;
+    source?: string;
+    warning?: boolean;
+    onChange?: (
+      encoding: SubtitleEncodingChoice
+    ) => void | Promise<string | undefined>;
   };
   /** Index (into `cues`) of the selected cue, if any. */
   selectedIndex?: number;
@@ -255,6 +261,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
 
   const selectedCue =
     selectedIndex !== undefined ? cues[selectedIndex] : undefined;
+  const charset = encoding?.source?.toUpperCase();
   const canAddCue = !!stream && !readOnly && !loading && !readError;
 
   return (
@@ -262,9 +269,9 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
       title="Subtitles"
       wrapHeader
       actionsClassName="min-w-0 basis-full"
-      subtitle={
+      titleActions={
         stream && (
-          <span className="inline-flex max-w-full items-center gap-1.5 align-middle">
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-ink-soft">
             <LanguageFlag
               code={stream.language}
               streamTitle={stream.title}
@@ -278,6 +285,35 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
             {edited && (
               <span className="shrink-0">
                 · <strong>edited</strong>
+              </span>
+            )}
+            {encoding && (
+              <span className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap">
+                {charset && charset !== 'UTF-8'
+                  ? `${charset} → UTF-8`
+                  : charset}
+                {encoding.warning && (
+                  <Tooltip
+                    align="end"
+                    side="bottom"
+                    focusable
+                    content={
+                      <span>
+                        The charset couldn&apos;t be detected.
+                        <br />
+                        Some characters could not be decoded.
+                        <br />
+                        Try opening it with a different charset.
+                      </span>
+                    }
+                  >
+                    <WarningIcon
+                      size={15}
+                      className="text-warn"
+                      title="Subtitle encoding warning"
+                    />
+                  </Tooltip>
+                )}
               </span>
             )}
           </span>
@@ -314,7 +350,10 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
                 onOffset={loading || readError ? undefined : onOffset}
               />
               <SubtitleActions
-                key={conversion?.key}
+                key={conversion?.key ?? stream?.index}
+                embedded={encoding?.embedded}
+                encoding={encoding?.value}
+                onEncodingChange={loading ? undefined : encoding?.onChange}
                 canConvert={conversion !== undefined}
                 sourceFps={conversion?.sourceFps}
                 mediaFps={conversion?.mediaFps}
@@ -339,34 +378,6 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
         </>
       }
     >
-      {encoding && !readOnly && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-xs text-ink-soft">
-          <span>Open with encoding</span>
-          <Select
-            aria-label="Open with encoding"
-            size="sm"
-            className="min-w-0 max-w-full flex-1 basis-36"
-            options={SUBTITLE_ENCODINGS}
-            value={encoding.value}
-            onChange={encoding.onChange}
-            disabled={loading}
-          />
-          {encoding.value !== 'auto' && (
-            <Button
-              size="sm"
-              disabled={loading}
-              onClick={() => encoding.onChange('auto')}
-            >
-              Auto-detect
-            </Button>
-          )}
-          {encoding.value === 'auto' && readError && (
-            <Button size="sm" onClick={() => encoding.onChange('auto')}>
-              Retry
-            </Button>
-          )}
-        </div>
-      )}
       {loading ? (
         <p className="flex items-center gap-2 px-3 py-4 text-xs text-ink-soft">
           <Spinner size={14} />

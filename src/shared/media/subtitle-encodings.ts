@@ -3,7 +3,6 @@ import { isOneOf } from '@shared/utils/one-of';
 /** Source encodings supported by the main process's TextDecoder. */
 export const SUBTITLE_ENCODINGS = [
   { value: 'auto', label: 'Auto-detect' },
-  { value: 'original', label: 'Original bytes' },
   { value: 'utf-8', label: 'UTF-8' },
   { value: 'utf-16le', label: 'UTF-16 LE' },
   { value: 'utf-16be', label: 'UTF-16 BE' },
@@ -43,6 +42,8 @@ export const SUBTITLE_ENCODINGS = [
 ] as const;
 
 export type SubtitleEncoding = (typeof SUBTITLE_ENCODINGS)[number]['value'];
+/** Restoring an embedded track is a UI action, never a file encoding. */
+export type SubtitleEncodingChoice = SubtitleEncoding | 'original';
 export const isSubtitleEncoding = isOneOf(
   SUBTITLE_ENCODINGS.map(({ value }) => value)
 );

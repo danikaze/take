@@ -8,10 +8,15 @@ import {
   FrameRateIcon,
   RetryIcon,
   SearchIcon,
+  SubtitleStreamIcon,
 } from '@renderer/components/ui/icons';
 import { Input } from '@renderer/components/ui/input';
 import { Select } from '@renderer/components/ui/select';
 import { Tooltip } from '@renderer/components/ui/tooltip';
+import {
+  SUBTITLE_ENCODINGS,
+  type SubtitleEncodingChoice,
+} from '@shared/media/subtitle-encodings';
 
 const COMMON_RATES = [24_000 / 1001, 24, 25, 30_000 / 1001, 30];
 const CUSTOM_RATE = 'custom';
@@ -50,6 +55,11 @@ function selectableRate(fps: number | undefined): number | undefined {
 }
 
 export const SubtitleActions: FC<{
+  encoding?: SubtitleEncodingChoice;
+  embedded?: boolean;
+  onEncodingChange?: (
+    value: SubtitleEncodingChoice
+  ) => void | Promise<string | undefined>;
   sourceFps?: number;
   mediaFps?: number;
   canConvert: boolean;
@@ -60,6 +70,9 @@ export const SubtitleActions: FC<{
   onFindReplace?: () => void;
   onRevert?: () => void;
 }> = ({
+  encoding,
+  embedded,
+  onEncodingChange,
   sourceFps,
   mediaFps,
   canConvert,
@@ -70,6 +83,11 @@ export const SubtitleActions: FC<{
   onFindReplace,
   onRevert,
 }) => {
+  const [decoding, setDecoding] = useState(false);
+  const [encodingError, setEncodingError] = useState<string>();
+  const [pendingEncoding, setPendingEncoding] = useState<
+    SubtitleEncodingChoice | undefined
+  >();
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState<string | null>(null);
   const [to, setTo] = useState<string | null>(null);
@@ -104,6 +122,19 @@ export const SubtitleActions: FC<{
       <ActionMenu
         label="More subtitle actions"
         items={[
+          ...(encoding
+            ? [
+                {
+                  label: 'Open with encoding',
+                  icon: <SubtitleStreamIcon size={15} />,
+                  disabled: !onEncodingChange,
+                  onClick: () => {
+                    setEncodingError(undefined);
+                    setPendingEncoding(encoding);
+                  },
+                },
+              ]
+            : []),
           ...(onConvert
             ? [
                 {
@@ -140,6 +171,73 @@ export const SubtitleActions: FC<{
           },
         ]}
       />
+      <Dialog
+        open={pendingEncoding !== undefined && !!onEncodingChange}
+        onClose={() => {
+          if (!decoding) setPendingEncoding(undefined);
+        }}
+        title="Open with encoding"
+        size="sm"
+      >
+        <div className="flex items-center gap-3 text-sm">
+          <span>Encoding:</span>
+          <Select<SubtitleEncodingChoice>
+            aria-label="Encoding"
+            className="min-w-0 flex-1"
+            value={pendingEncoding ?? null}
+            disabled={decoding}
+            options={
+              embedded
+                ? [
+                    { value: 'original', label: 'Original track' },
+                    ...SUBTITLE_ENCODINGS,
+                  ]
+                : SUBTITLE_ENCODINGS
+            }
+            onChange={(value) => {
+              setEncodingError(undefined);
+              setPendingEncoding(value);
+            }}
+          />
+        </div>
+        {embedded && (
+          <p className="mt-2 text-xs text-ink-soft">
+            Changes replace this track in the edited copy.
+          </p>
+        )}
+        {encodingError && (
+          <p role="alert" className="mt-2 text-xs text-danger">
+            {encodingError}
+          </p>
+        )}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button
+            disabled={decoding}
+            onClick={() => setPendingEncoding(undefined)}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            disabled={decoding}
+            onClick={async () => {
+              if (!pendingEncoding) return;
+              setDecoding(true);
+              try {
+                const error = await onEncodingChange?.(pendingEncoding);
+                if (error) setEncodingError(error);
+                else setPendingEncoding(undefined);
+              } catch {
+                setEncodingError('Could not reopen this subtitle track.');
+              } finally {
+                setDecoding(false);
+              }
+            }}
+          >
+            {decoding ? 'Reading…' : 'Accept'}
+          </Button>
+        </div>
+      </Dialog>
       <Dialog
         open={open && canConvert && !!onConvert}
         onClose={close}

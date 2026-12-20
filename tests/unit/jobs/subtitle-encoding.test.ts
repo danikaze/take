@@ -1,18 +1,9 @@
 import { expect, it } from 'vitest';
 
 import { convertSubtitleToUtf8 } from '@main/jobs';
-import { sanitizeSettings } from '@shared/api';
 import { SUBTITLE_ENCODINGS } from '@shared/media/subtitle-encodings';
 
 const timing = '1\r\n00:00:01,000 --> 00:00:03,000\r\n';
-
-it('defaults to conversion and respects an explicit opt-out', () => {
-  expect(sanitizeSettings({}).convertAddedSubtitlesToUtf8).toBe(true);
-  expect(
-    sanitizeSettings({ convertAddedSubtitlesToUtf8: false })
-      .convertAddedSubtitlesToUtf8
-  ).toBe(false);
-});
 
 it.each([
   ['Shift_JIS', '82b182f182c982bf82cd', 'こんにちは'],
@@ -29,7 +20,7 @@ it.each([
 
 it('supports every manual encoding and keeps readable text across malformed bytes', () => {
   for (const { value } of SUBTITLE_ENCODINGS) {
-    if (value === 'auto' || value === 'original') continue;
+    if (value === 'auto') continue;
     const ascii = Buffer.from('Test');
     const bytes =
       value === 'utf-16le'
@@ -62,9 +53,12 @@ it('handles Unicode signatures, BOM-less UTF-16, and empty files', () => {
   expect(convertSubtitleToUtf8(Buffer.alloc(0)).bytes).toHaveLength(0);
 });
 
-it('preserves malformed Unicode rather than inserting replacement characters', () => {
+it('normalizes malformed Unicode to UTF-8 with replacement characters', () => {
   const malformed = Buffer.from([0xff, 0xfe, 0x41]);
-  expect(convertSubtitleToUtf8(malformed).bytes).toEqual(malformed);
+  expect(convertSubtitleToUtf8(malformed).bytes).toEqual(Buffer.from('�'));
+  const unsupported = convertSubtitleToUtf8(Buffer.from([0, 0, 0xfe, 0xff]));
+  expect(unsupported.level).toBe('warn');
+  expect(unsupported.bytes).toEqual(Buffer.from('\0\0��'));
 });
 
 it('reports the most important encoding outcome once per file', () => {
@@ -76,7 +70,7 @@ it('reports the most important encoding outcome once per file', () => {
   });
   expect(convertSubtitleToUtf8(Buffer.from([0xff, 0xfe, 0x41]))).toMatchObject({
     level: 'warn',
-    summary: expect.stringContaining('Kept original'),
+    summary: expect.stringContaining('replacing invalid'),
   });
   expect(convertSubtitleToUtf8(Buffer.from([0xf1]), 'utf-8')).toMatchObject({
     level: 'warn',

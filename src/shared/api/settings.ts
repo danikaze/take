@@ -194,8 +194,6 @@ export type AppSettings = {
    * at once — turning it off stops the conversions in flight.
    */
   convertPreviewAudio: boolean;
-  /** Convert external text subtitle snapshots to UTF-8 without a BOM when staged. */
-  convertAddedSubtitlesToUtf8: boolean;
   /** Which overlapping cues are tinted red in the cue table. */
   warnOverlappingCues: OverlapWarning;
   /** How the Timeline strip divides its height (see {@link TimelineLayout}). */
@@ -270,7 +268,6 @@ export const SETTING_DEFAULTS: AppSettings = {
   shortJumpSpan: 5,
   longJumpSpan: 30,
   convertPreviewAudio: true,
-  convertAddedSubtitlesToUtf8: true,
   warnOverlappingCues: 'same-language',
   timelineLayout: 'overlay',
   snapTimelineCues: true,
@@ -458,7 +455,6 @@ const SETTING_VALIDATORS: {
   shortJumpSpan: isNumberAtLeast(MIN_JUMP_SPAN),
   longJumpSpan: isNumberAtLeast(MIN_JUMP_SPAN),
   convertPreviewAudio: isBoolean,
-  convertAddedSubtitlesToUtf8: isBoolean,
   warnOverlappingCues: isOneOf(OVERLAP_WARNINGS),
   timelineLayout: isOneOf(TIMELINE_LAYOUTS),
   snapTimelineCues: isBoolean,

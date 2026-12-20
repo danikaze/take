@@ -1,4 +1,3 @@
-import { isUtf8 } from 'node:buffer';
 import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
 import type { ReadStream } from 'node:fs';
@@ -24,12 +23,14 @@ import {
   parseSrt,
   probeMedia,
   readStreamSizes,
+  readSubtitleData,
   readSubtitleStream,
   readSubtitleTracks,
   readWaveform,
   WAVEFORM_PEAKS_PER_SECOND,
 } from '@main/ffmpeg';
 import type { QueryError } from '@main/ffmpeg';
+import { convertSubtitleToUtf8 } from '@main/jobs';
 import { log } from '@main/logs';
 import {
   cacheAgeToMilliseconds,
@@ -64,6 +65,10 @@ import type {
 } from '@shared/api';
 import { TEMP_FOLDER_NAME } from '@shared/constants';
 import type { FileDescriptor, WaveformChannels } from '@shared/media';
+import {
+  isSubtitleEncoding,
+  type SubtitleEncoding,
+} from '@shared/media/subtitle-encodings';
 import type { Milliseconds } from '@shared/types';
 import { parseByteRange } from '@shared/utils/byte-range';
 import { fileBaseName } from '@shared/utils/file-path';
@@ -75,8 +80,7 @@ import { getBinaryResolver } from './ffmpeg';
 import {
   findStagedAddStream,
   setJobWorkspace,
-  stagedSubtitleBytes,
-  stagedSubtitleSourceEncoding,
+  stagedSubtitlePreview,
 } from './jobs';
 
 /**
@@ -498,12 +502,14 @@ export const mediaHandlers: AppApi['media'] = {
     )?.[streamIndex];
   },
 
-  async readSubtitles(path, streamIndex) {
+  async readSubtitles(path, streamIndex, encoding) {
+    if (encoding !== undefined && !isSubtitleEncoding(encoding))
+      throw new TypeError('Invalid subtitle encoding');
     assertMediaPath(path);
     assertStreamIndex(streamIndex);
     const query = openQuery(path);
     if (!query) return cancelledQuery(path);
-    return querySubtitles(path, streamIndex, query.signal);
+    return querySubtitles(path, streamIndex, query.signal, encoding);
   },
 
   async readSubtitleTracks(path, streamIndexes) {
@@ -560,11 +566,10 @@ export const mediaHandlers: AppApi['media'] = {
     }
     const cues = input.editedCues ?? input.cues;
     if (cues) return { ok: true, cues };
-    const bytes = stagedSubtitleBytes(jobId);
-    const sourceEncoding = stagedSubtitleSourceEncoding(jobId);
+    const { bytes, ...encoding } = stagedSubtitlePreview(jobId);
     const extension = extname(input.file.path);
     if (!bytes.length && extension.toLowerCase() === '.srt')
-      return { ok: true, cues: [] };
+      return { ok: true, cues: [], ...encoding };
     const root = join(
       app.getPath('temp'),
       TEMP_FOLDER_NAME,
@@ -574,50 +579,17 @@ export const mediaHandlers: AppApi['media'] = {
     const directory = await mkdtemp(join(root, 'preview-'));
     try {
       const path = join(directory, 'track' + extension);
-      // FFmpeg may silently discard a whole packet for one invalid byte.
-      // Repair only the preview, leaving the job's selected bytes untouched.
-      const preview =
-        isUtf8(bytes) || bytes.includes(0)
-          ? bytes
-          : Buffer.from(bytes.toString('utf8'));
-      await writeFile(path, preview, { signal: query?.signal });
+      await writeFile(path, bytes, { signal: query?.signal });
       let result = await querySubtitles(path, 0, query?.signal);
       if (
         extension.toLowerCase() === '.srt' &&
         (result.ok || result.error.kind === 'unreadable')
       ) {
-        const cues = parseSrt(preview.toString('utf8'));
+        const cues = parseSrt(bytes.toString('utf8'));
         if (cues.length > (result.ok ? result.cues.length : 0))
           result = { ok: true, cues };
-        if (
-          result.ok &&
-          preview !== bytes &&
-          input.subtitleEncoding === 'original' &&
-          sourceEncoding
-        ) {
-          // Compare the decoded file without changing the original-byte preview or output.
-          try {
-            const decoder = new TextDecoder(sourceEncoding, { fatal: true });
-            const comparisonCues = parseSrt(decoder.decode(bytes));
-            const visible = result.cues;
-            if (
-              comparisonCues.length === visible.length &&
-              comparisonCues.every(
-                ({ start, end }, i) =>
-                  start === visible[i]?.start && end === visible[i]?.end
-              )
-            )
-              return {
-                ...result,
-                sourceEncoding: decoder.encoding,
-                comparisonCues,
-              };
-          } catch {
-            // Uncertain detection must not prevent a readable preview.
-          }
-        }
       }
-      return result.ok ? { ...result, sourceEncoding } : result;
+      return { ...result, ...encoding };
     } catch (error) {
       if (query?.signal.aborted) return cancelledQuery(input.source.path);
       throw error;
@@ -994,12 +966,50 @@ function openQuery(path: string): { signal: AbortSignal } | undefined {
 async function querySubtitles(
   path: string,
   streamIndex: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  encoding?: SubtitleEncoding
 ): Promise<MediaSubtitlesResult> {
   const ffmpeg = await resolvedBinary('ffmpeg');
   if (ffmpeg === undefined) return binaryUnavailable('ffmpeg');
   const startedAt = Date.now();
   try {
+    if (encoding) {
+      const utf16 =
+        encoding === 'utf-16le' || encoding === 'utf-16be'
+          ? encoding
+          : undefined;
+      const raw = await readSubtitleData({ ffmpeg }, path, streamIndex, {
+        signal,
+        utf16,
+        strict: true,
+      });
+      if (!raw.ok) {
+        const error = await classifyQueryFailure(path, raw.error);
+        logQueryFailure('Reopening subtitles of', path, error);
+        return { ok: false, error };
+      }
+      const decoded = convertSubtitleToUtf8(
+        raw.value,
+        utf16 ? 'utf-8' : encoding
+      );
+      const cues = parseSrt(decoded.bytes.toString('utf8'));
+      const sourceEncoding = utf16 ?? decoded.sourceEncoding;
+      const context = `Subtitle encoding for ${fileBaseName(path)} stream #${streamIndex}`;
+      if (decoded.level === 'warn' || !cues.length) {
+        log.warn(`${context}: ${decoded.summary} No replacement staged.`);
+        return {
+          ok: false,
+          error: {
+            kind: 'unreadable',
+            message: 'Could not decode all cues with this encoding.',
+          },
+        };
+      }
+      log[utf16 ? 'info' : decoded.level](
+        `${context}: ${utf16 ? 'Converted from ' + utf16 : decoded.summary}`
+      );
+      return { ok: true, cues, sourceEncoding };
+    }
     const result = await readSubtitleStream({ ffmpeg }, path, streamIndex, {
       signal,
     });

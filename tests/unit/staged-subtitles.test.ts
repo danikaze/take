@@ -14,7 +14,6 @@ import { log } from '@main/logs';
 
 import { createTempDir } from './helpers/temp-dir';
 
-const settings = vi.hoisted(() => ({ convert: false }));
 const spawn = vi.hoisted(() => vi.fn());
 vi.mock('@main/ffmpeg/private/spawn-binary', () => ({
   spawnBinary: spawn,
@@ -23,8 +22,7 @@ vi.mock('@main/ffmpeg/private/spawn-binary', () => ({
 vi.mock('electron', () => ({ app: { getPath: () => tmpdir() } }));
 vi.mock('@main/api/events', () => ({ emitApiEvent: vi.fn() }));
 vi.mock('@main/settings', () => ({
-  readSetting: (key: string) =>
-    key === 'convertAddedSubtitlesToUtf8' ? settings.convert : 'source',
+  readSetting: () => 'source',
   onSettingChange: vi.fn(),
 }));
 vi.mock('@main/api/ffmpeg', () => ({
@@ -36,7 +34,7 @@ vi.mock('@main/api/ffmpeg', () => ({
   }),
 }));
 
-it('repairs invalid ASS text for preview only after removal and redo', async () => {
+it('uses the same UTF-8 ASS text for preview and muxing after removal and redo', async () => {
   const dir = await createTempDir('staged-subtitles');
   const source = {
     path: join(dir, 'movie.mkv'),
@@ -44,7 +42,7 @@ it('repairs invalid ASS text for preview only after removal and redo', async () 
     streamCount: 1,
   };
   const file = { path: join(dir, 'track.ass'), name: 'track.ass' };
-  const bytes = Buffer.from([0x81, 0x40, 0x0d, 0x0a]);
+  const bytes = Buffer.from('[Events]\r\nDialogue: Caf\xe9\r\n', 'latin1');
   const session = new AbortController();
   setJobWorkspace(source.path, session.signal);
   await writeFile(file.path, bytes);
@@ -72,8 +70,10 @@ it('repairs invalid ASS text for preview only after removal and redo', async () 
     expect((await jobsHandlers.list())[0]?.status).toBe('done')
   );
   expect(copies).toHaveLength(2);
-  expect(copies[0]?.bytes).toEqual(Buffer.from('�@\r\n'));
-  expect(copies[1]?.bytes).toEqual(bytes);
+  expect(copies[0]?.bytes).toEqual(
+    Buffer.from('[Events]\r\nDialogue: Café\r\n')
+  );
+  expect(copies[1]?.bytes).toEqual(copies[0]?.bytes);
   for (const copy of copies) {
     expect(copy.path).not.toBe(file.path);
     expect(copy.path).toMatch(/\.ass$/);
@@ -82,7 +82,7 @@ it('repairs invalid ASS text for preview only after removal and redo', async () 
   session.abort();
 });
 
-it('converts only the staged copy and freezes the choice at staging', async () => {
+it('converts the staged copy without modifying the source', async () => {
   const dir = await createTempDir('staged-encoding');
   const source = {
     path: join(dir, 'input.mkv'),
@@ -94,9 +94,7 @@ it('converts only the staged copy and freezes the choice at staging', async () =
   const session = new AbortController();
   setJobWorkspace(source.path, session.signal);
   await writeFile(file.path, original);
-  settings.convert = true;
   const job = await jobsHandlers.create('add-stream', { source, file });
-  settings.convert = false;
   expect(stagedSubtitleBytes(job.id)).toEqual(
     Buffer.from('[Events]\r\nDialogue: Café\r\n')
   );
@@ -124,10 +122,12 @@ it('logs one encoding summary per file revision even for hundreds of damaged cue
     },
   });
   try {
-    settings.convert = false;
     await writeFile(
       file.path,
-      '1\n00:00:00,000 --> 00:00:01,000\nPrivate cue: Caf\xe9\n\n'.repeat(500),
+      '\xef\xbb\xbf' +
+        '1\n00:00:00,000 --> 00:00:01,000\nPrivate cue: Caf\xe9\n\n'.repeat(
+          500
+        ),
       'latin1'
     );
     const job = await jobsHandlers.create('add-stream', { source, file });

@@ -1,4 +1,5 @@
 import { isUtf8 } from 'node:buffer';
+import { TextDecoder } from 'node:util';
 
 import { analyse } from 'chardet';
 
@@ -68,38 +69,16 @@ export function convertSubtitleToUtf8(
   bytes: Buffer,
   choice: SubtitleEncoding = 'auto'
 ): Conversion {
-  if (choice === 'original') {
-    if (!bytes.includes(0) && !isUtf8(bytes)) {
-      return {
-        bytes,
-        level: 'warn',
-        summary:
-          'Kept original bytes. Invalid UTF-8 sequences will appear as � in preview.',
-        sourceEncoding: detectEncoding(bytes)?.name,
-      };
-    }
-    if (bytes.includes('�'))
-      return {
-        bytes,
-        level: 'warn',
-        summary: 'Kept original bytes. Source text already contains �.',
-      };
-    return {
-      bytes,
-      level: 'debug',
-      summary: 'Kept original bytes without conversion.',
-    };
-  }
   const automatic = choice === 'auto';
   const detected: Detection | undefined = automatic
     ? detectEncoding(bytes)
     : { name: choice };
   if (!detected)
     return {
-      bytes,
+      bytes: Buffer.from(new TextDecoder().decode(bytes)),
       level: 'warn',
       summary:
-        'Automatic detection failed or found an unsupported encoding. Kept original bytes.',
+        'Automatic detection failed. Decoded as UTF-8 with replacement characters.',
     };
   const { name, confidence } = detected;
   const source = `${automatic ? 'Auto-detected' : 'Manually selected'} ${name}${confidence === undefined ? '' : ' (' + confidence + '% confidence)'}`;
@@ -110,17 +89,16 @@ export function convertSubtitleToUtf8(
     sourceEncoding = decoder.encoding;
     text = decoder.decode(bytes);
   } catch {
-    if (automatic) {
-      return {
-        bytes,
-        level: 'warn',
-        summary: `${source}. Decoding failed. Kept original bytes.`,
-      };
+    // Keep readable text even if detection picked an unsupported codec or a cue is damaged.
+    let decoder: TextDecoder;
+    try {
+      decoder = new TextDecoder(name);
+    } catch {
+      decoder = new TextDecoder();
     }
-    // Manual recovery preserves readable parts even when some bytes are invalid.
-    text = new TextDecoder(name).decode(bytes);
     return {
-      bytes: Buffer.from(text),
+      bytes: Buffer.from(decoder.decode(bytes)),
+      sourceEncoding: decoder.encoding,
       level: 'warn',
       summary: `${source}. Converted to UTF-8 with � replacing invalid sequences.`,
     };
@@ -136,6 +114,7 @@ export function convertSubtitleToUtf8(
   if (text.includes('�'))
     return {
       bytes: output,
+      sourceEncoding,
       level: 'warn',
       summary: `${source}. ${action}. Source text already contains �.`,
     };

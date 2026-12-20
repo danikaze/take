@@ -42,9 +42,8 @@ const subtitles = new Map<
   string,
   {
     original: Buffer;
-    bytes: Buffer;
+    result: ReturnType<typeof convertSubtitleToUtf8>;
     encoding: SubtitleEncoding;
-    sourceEncoding?: string;
     session?: AbortSignal;
   }
 >();
@@ -56,14 +55,20 @@ function logSubtitleEncoding(
   log[result.level](`Subtitle encoding for ${name}: ${result.summary}`);
 }
 
-export function stagedSubtitleSourceEncoding(id: string): string | undefined {
-  return subtitles.get(id)?.sourceEncoding;
+export function stagedSubtitlePreview(id: string) {
+  const result = subtitles.get(id)?.result;
+  if (!result) throw new Error('Missing staged subtitle snapshot');
+  return {
+    bytes: result.bytes,
+    sourceEncoding: result.sourceEncoding,
+    decodingWarning: result.level === 'warn',
+  };
 }
 
 export function stagedSubtitleBytes(id: string): Buffer {
   const snapshot = subtitles.get(id);
   if (!snapshot) throw new Error('Missing staged subtitle snapshot');
-  return snapshot.bytes;
+  return snapshot.result.bytes;
 }
 
 let workspace: { path: string; signal: AbortSignal } | undefined;
@@ -125,11 +130,10 @@ function getManager(): JobManager {
     if (job.status === 'done') subtitles.delete(job.id);
     const snapshot = subtitles.get(job.id);
     if (snapshot && job.type === 'add-stream') {
-      const encoding = job.input.subtitleEncoding ?? 'original';
+      const encoding = job.input.subtitleEncoding ?? 'auto';
       if (snapshot.encoding !== encoding) {
         const result = convertSubtitleToUtf8(snapshot.original, encoding);
-        snapshot.bytes = result.bytes;
-        snapshot.sourceEncoding = result.sourceEncoding;
+        snapshot.result = result;
         logSubtitleEncoding(job.input.file.name, result);
         snapshot.encoding = encoding;
       }
@@ -262,16 +266,14 @@ export const jobsHandlers: AppApi['jobs'] = {
         addedStreamType(file.path) === 'subtitle'
       ) {
         const session = workspace?.signal;
-        const convert = readSetting('convertAddedSubtitlesToUtf8');
         const original = await readFile(file.path, { signal: session });
-        const encoding = convert ? 'auto' : 'original';
+        const encoding = 'auto';
         const result = convertSubtitleToUtf8(original, encoding);
         const job = jobs.create(type, { ...spec, subtitleEncoding: encoding });
         if (!subtitles.has(job.id)) {
           subtitles.set(job.id, {
             original,
-            bytes: result.bytes,
-            sourceEncoding: result.sourceEncoding,
+            result,
             encoding,
             session,
           });

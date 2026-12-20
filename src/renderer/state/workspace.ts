@@ -585,7 +585,7 @@ const videoUrlAtom = atom<string | undefined>(undefined);
  * `false` for a real dropped file, where the element IS authoritative.
  * State-layer internal; components read it via {@link useLoadedMedia}.
  */
-const isDemoVideoAtom = atom(false);
+export const isDemoVideoAtom = atom(false);
 
 /** Whether an add/remove job currently counts as a staged change. */
 const isStagedAdd = (job: Job): job is AddStreamJob =>
@@ -804,7 +804,7 @@ function getStagedSubtitle(get: Getter, job: string) {
   const subtitle: SubtitleStreamDescriptor = result?.ok
     ? { ...stream, cueCount: result.cues.length }
     : stream;
-  const original = addition.originalCues
+  const original: MediaSubtitlesResult | undefined = addition.originalCues
     ? { ok: true as const, cues: addition.originalCues }
     : get(stagedSubtitleReadsAtom).get(job);
   return {
@@ -894,9 +894,7 @@ const duplicateSubtitlesAtom = atom((get) => {
     if (!result?.ok) continue;
     compare({
       index: stream.index,
-      cues: edit
-        ? applyCueEdits(result.cues, edit)
-        : (result.comparisonCues ?? result.cues),
+      cues: edit ? applyCueEdits(result.cues, edit) : result.cues,
       sourceEncoding: edit ? undefined : result.sourceEncoding,
     });
   }

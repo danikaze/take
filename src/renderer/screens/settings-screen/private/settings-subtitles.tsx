@@ -18,9 +18,6 @@ import { SettingNumberInput } from './setting-number-input';
 import { rowMatches } from './settings-section';
 import type { SettingsSectionProps } from './settings-section';
 
-const ENCODING_LABEL = 'Convert added subtitles to UTF-8';
-const ENCODING_ROW = ENCODING_LABEL + ' encoding charset BOM';
-
 /** Displayed text of the overlap-warning row. */
 const WARN_OVERLAPS_ROW =
   'Warn on overlapping cues Never Only within the same language Always';
@@ -66,9 +63,6 @@ const TIMELINE_LAYOUT_OPTIONS: SelectOption<TimelineLayout>[] = [
  * @returns The rendered group.
  */
 export const SettingsSubtitles: FC<SettingsSectionProps> = ({ query }) => {
-  const [convertToUtf8, setConvertToUtf8] = useSetting(
-    'convertAddedSubtitlesToUtf8'
-  );
   const [warnOverlappingCues, setWarnOverlappingCues] = useSetting(
     'warnOverlappingCues'
   );
@@ -82,25 +76,6 @@ export const SettingsSubtitles: FC<SettingsSectionProps> = ({ query }) => {
 
   return (
     <SettingsGroup title="Subtitles">
-      {rowMatches(query, SUBTITLES_SECTION, ENCODING_ROW) && (
-        <SettingsRow
-          label={
-            <>
-              {ENCODING_LABEL}{' '}
-              <TooltipIcon align="start">
-                Detect the encoding of new text subtitles and convert them to
-                UTF-8 without a BOM. Original files stay unchanged.
-              </TooltipIcon>
-            </>
-          }
-        >
-          <Checkbox
-            ariaLabel={ENCODING_LABEL}
-            checked={convertToUtf8}
-            onChange={setConvertToUtf8}
-          />
-        </SettingsRow>
-      )}
       {rowMatches(query, SUBTITLES_SECTION, WARN_OVERLAPS_ROW) && (
         <SettingsRow
           label={
@@ -260,7 +235,6 @@ export const SUBTITLES_SECTION = {
   id: 'subtitles',
   label: 'Subtitles',
   rows: [
-    ENCODING_ROW,
     WARN_OVERLAPS_ROW,
     TIMELINE_LAYOUT_ROW,
     SNAP_CUES_ROW,

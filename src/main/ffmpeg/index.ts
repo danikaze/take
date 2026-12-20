@@ -49,6 +49,7 @@ export { classifyQueryFailure } from './private/query-error';
 export type { QueryError, QueryErrorKind } from './private/query-error';
 export {
   READ_SUBTITLES_TIMEOUT,
+  readSubtitleData,
   readSubtitleStream,
   readSubtitleTracks,
 } from './private/read-subtitle-stream';

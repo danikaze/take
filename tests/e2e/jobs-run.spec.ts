@@ -784,15 +784,13 @@ Bonjour.
 Au revoir.
 `;
 
-for (const convert of [true, false]) {
+for (const westernFirst of [true, false]) {
   test(
-    'matches a Western subtitle copy with automatic conversion ' +
-      (convert ? 'on' : 'off'),
+    'matches a Western subtitle copy staged ' +
+      (westernFirst ? 'first' : 'last'),
     async () => {
       const app = await electron.launch({
-        args: launchArgs(
-          await createUserDataDir({ convertAddedSubtitlesToUtf8: convert })
-        ),
+        args: launchArgs(await createUserDataDir()),
       });
       try {
         const window = await app.firstWindow();
@@ -814,7 +812,7 @@ for (const convert of [true, false]) {
         await expect(streamRow(window, 3).getByText('3 cues')).toBeVisible();
         await dropFile(
           window.getByRole('heading', { name: 'Streams' }),
-          convert ? [western, unicode] : [unicode, western]
+          westernFirst ? [western, unicode] : [unicode, western]
         );
         await expect(
           streamRow(window, 8).getByLabel('Duplicate subtitle')
@@ -915,11 +913,137 @@ test('marks later matching subtitle streams while leaving the first unmarked', a
  *   file's two cues
  * (The empty state rejecting these files is `video-playback.spec.ts`'s.)
  */
+async function openEncodingDialog(window: Page) {
+  await window.getByRole('button', { name: 'More subtitle actions' }).click();
+  await window.getByRole('menuitem', { name: 'Open with encoding' }).click();
+  return window.getByRole('dialog', { name: 'Open with encoding' });
+}
+
+async function selectEncoding(window: Page, name: string | RegExp) {
+  const dialog = await openEncodingDialog(window);
+  await dialog.getByRole('button', { name: 'Encoding', exact: true }).click();
+  await window.getByRole('option', { name }).click();
+  await dialog.getByRole('button', { name: 'Accept' }).click();
+}
+
+test('corrects an embedded legacy subtitle and replaces it in the edited copy', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    const status = await readFfmpegStatus(window);
+    test.skip(!isFfmpegReady(status), 'no ffmpeg/ffprobe install detected');
+    const { path: ffmpeg } = status.ffmpeg;
+    const { path: ffprobe } = status.ffprobe;
+    if (!ffmpeg || !ffprobe) throw new Error('Missing FFmpeg tools');
+    const dir = await createTempDir('embedded-encoding');
+    const input = path.join(dir, 'legacy.srt');
+    const source = path.join(dir, 'bad.mkv');
+    const output = path.join(dir, 'bad.edited.mkv');
+    await writeFile(
+      input,
+      '1\n00:00:00,500 --> 00:00:02,000\nEspa\xf1ol\n\n2\n00:00:02,100 --> 00:00:04,000\nCaf\xe9\n',
+      'latin1'
+    );
+    const run = promisify(execFile);
+    await run(ffmpeg, [
+      '-v',
+      'error',
+      '-i',
+      assetPath('sample-multitrack.mkv'),
+      '-i',
+      input,
+      '-map',
+      '0:v:0',
+      '-map',
+      '0:a:0',
+      '-map',
+      '1:s:0',
+      '-map',
+      '0:s:0',
+      '-c',
+      'copy',
+      '-metadata:s:s:0',
+      'language=spa',
+      source,
+    ]);
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      source
+    );
+    await expect(streamRow(window, 2)).toContainText('2 cues');
+    await streamRow(window, 2).click();
+    const broken = window.getByRole('cell', { name: 'Espa�ol' });
+    const fixed = window.getByRole('cell', { name: 'Español' });
+    await expect(broken).toBeVisible();
+    await selectEncoding(window, 'UTF-8');
+    await expect(window.getByRole('alert')).toContainText(
+      'Could not read all cues'
+    );
+    await window
+      .getByRole('dialog', { name: 'Open with encoding' })
+      .getByRole('button', { name: 'Cancel' })
+      .click();
+    await expect(broken).toBeVisible();
+    await selectEncoding(window, /Windows 1252/);
+    await expect(fixed).toBeVisible();
+    await expect(streamRow(window, 2)).toContainText('edited');
+    await expect(
+      window.getByText('WINDOWS-1252 → UTF-8', { exact: true })
+    ).toBeVisible();
+    await window.keyboard.press('ControlOrMeta+z');
+    await expect(broken).toBeVisible();
+    await window.keyboard.press('ControlOrMeta+Shift+z');
+    await expect(fixed).toBeVisible();
+    await selectEncoding(window, 'Original track');
+    await expect(broken).toBeVisible();
+    await selectEncoding(window, 'Auto-detect');
+    await expect(fixed).toBeVisible();
+    await window.getByRole('button', { name: 'Run jobs', exact: true }).click();
+    await window
+      .getByRole('navigation', { name: 'Screens' })
+      .getByRole('button', { name: 'Jobs' })
+      .click();
+    await expect(
+      window.getByText('done', { exact: true }).first()
+    ).toBeVisible();
+    const { stdout } = await run(ffmpeg, [
+      '-v',
+      'error',
+      '-i',
+      output,
+      '-map',
+      '0:2',
+      '-f',
+      'srt',
+      'pipe:1',
+    ]);
+    expect(stdout).toContain('Español');
+    expect(stdout).toContain('Café');
+    const tracks = await run(ffprobe, [
+      '-v',
+      'error',
+      '-select_streams',
+      's',
+      '-show_entries',
+      'stream=index:stream_tags=language',
+      '-of',
+      'json',
+      output,
+    ]);
+    expect(JSON.parse(tracks.stdout).streams).toMatchObject([
+      { index: 2, tags: { language: 'spa' } },
+      { index: 3 },
+    ]);
+  } finally {
+    await closeAppDiscardingEdits(app);
+  }
+});
+
 test('reopens staged subtitles from the original bytes after a decoding error', async () => {
   const app = await electron.launch({
-    args: launchArgs(
-      await createUserDataDir({ convertAddedSubtitlesToUtf8: false })
-    ),
+    args: launchArgs(await createUserDataDir()),
   });
   try {
     const window = await app.firstWindow();
@@ -945,10 +1069,33 @@ test('reopens staged subtitles from the original bytes after a decoding error', 
     await unlink(subtitle);
     const cell = (name: string) =>
       window.getByRole('cell', { name, exact: true });
-    await expect(cell('Espa�ol')).toBeVisible();
+    await expect(cell('Español')).toBeVisible();
     await expect(cell('Hola')).toBeVisible();
-    const encoding = window.getByRole('button', { name: 'Open with encoding' });
+    const warning = window.getByRole('img', {
+      name: 'Subtitle encoding warning',
+    });
+    await expect(warning).toHaveCount(0);
+    await expect(
+      window.getByText('WINDOWS-1252 → UTF-8', { exact: true })
+    ).toBeVisible();
+    await selectEncoding(window, 'UTF-8');
+    await expect(cell('Espa�ol')).toBeVisible();
+    const heading = window.locator('header').filter({ has: warning });
+    await expect(heading).toContainText('UTF-8');
+    await expect(heading).not.toContainText('→');
+    await warning.hover();
+    await expect(window.getByRole('tooltip')).toContainText(
+      "The charset couldn't be detected."
+    );
+    const dialog = await openEncodingDialog(window);
+    const encoding = dialog.getByRole('button', {
+      name: 'Encoding',
+      exact: true,
+    });
     await encoding.click();
+    await expect(window.getByRole('option', { name: /Original/ })).toHaveCount(
+      0
+    );
     const western = window.getByRole('option', { name: /Windows 1252/ });
     await expect(western).toHaveCSS(
       'font-size',
@@ -960,16 +1107,44 @@ test('reopens staged subtitles from the original bytes after a decoding error', 
       })
     );
     await western.click();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(cell('Espa�ol')).toBeVisible();
+    await selectEncoding(window, /Windows 1252/);
     await expect(cell('Español')).toBeVisible();
+    await expect(warning).toHaveCount(0);
+    await expect(
+      window.getByText('WINDOWS-1252 → UTF-8', { exact: true })
+    ).toBeVisible();
     await window.keyboard.press('ControlOrMeta+z');
     await expect(cell('Espa�ol')).toBeVisible();
     await window.keyboard.press('ControlOrMeta+Shift+z');
     await expect(cell('Español')).toBeVisible();
-    await window
-      .getByRole('button', { name: 'Auto-detect', exact: true })
-      .click();
-    await expect(encoding).toHaveText('Auto-detect');
+    await selectEncoding(window, 'Auto-detect');
     await expect(cell('Español')).toBeVisible();
+    await window.getByRole('button', { name: 'Run jobs', exact: true }).click();
+    await window
+      .getByRole('navigation', { name: 'Screens' })
+      .getByRole('button', { name: 'Jobs' })
+      .click();
+    await expect(
+      window.getByText('done', { exact: true }).first()
+    ).toBeVisible();
+    const ffmpeg = (await readFfmpegStatus(window)).ffmpeg.path;
+    if (!ffmpeg) throw new Error('No FFmpeg path');
+    const { stdout } = await promisify(execFile)(ffmpeg, [
+      '-v',
+      'error',
+      '-xerror',
+      '-i',
+      path.join(path.dirname(source), 'sample-multitrack.edited.mkv'),
+      '-map',
+      '0:7',
+      '-f',
+      'srt',
+      'pipe:1',
+    ]);
+    expect(stdout).toContain('Español');
+    expect(stdout).toContain('Hola');
   } finally {
     await closeAppDiscardingEdits(app);
   }
@@ -1008,15 +1183,15 @@ test('reopens staged subtitles in Japanese after an unreadable selection', async
       exact: true,
     });
     await expect(greeting).toBeVisible();
-    const encoding = window.getByRole('button', { name: 'Open with encoding' });
-    await encoding.click();
-    await window.getByRole('option', { name: 'UTF-16 LE' }).click();
+    await expect(
+      window.getByText('ISO-2022-JP → UTF-8', { exact: true })
+    ).toBeVisible();
+    await selectEncoding(window, 'UTF-16 LE');
     await expect(
       window.getByText('The cues of this stream could not be read.')
     ).toBeVisible();
     await expect(window.getByText(/Select a row \(or a block/)).toHaveCount(0);
-    await encoding.click();
-    await window.getByRole('option', { name: /ISO-2022-JP/ }).click();
+    await selectEncoding(window, /ISO-2022-JP/);
     await expect(greeting).toBeVisible();
   } finally {
     await closeAppDiscardingEdits(app);

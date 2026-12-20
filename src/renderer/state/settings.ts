@@ -131,7 +131,6 @@ const settingAtoms = {
   defaultLayout: settingAtom('defaultLayout'),
   layout: settingAtom('layout'),
   waveformChannels: settingAtom('waveformChannels'),
-  convertAddedSubtitlesToUtf8: settingAtom('convertAddedSubtitlesToUtf8'),
   normalizeWaveform: settingAtom('normalizeWaveform'),
   preferredLanguageOrder: settingAtom('preferredLanguageOrder'),
   streamSizeMode: settingAtom('streamSizeMode'),
