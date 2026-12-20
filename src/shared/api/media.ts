@@ -99,6 +99,10 @@ export type MediaSubtitlesResult =
   | {
       /** Discriminant. */
       ok: true;
+      /** Source charset before conversion, when known for an external track. */
+      sourceEncoding?: string;
+      /** Intact text for matching when the original-byte preview needed repairs. */
+      comparisonCues?: readonly SubtitleCue[];
       /** The stream's cues, in file order, text RAW (inline tags kept). */
       cues: readonly SubtitleCue[];
     }

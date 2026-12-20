@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { copyFile, readFile, stat, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -784,6 +784,51 @@ Bonjour.
 Au revoir.
 `;
 
+for (const convert of [true, false]) {
+  test(
+    'matches a Western subtitle copy with automatic conversion ' +
+      (convert ? 'on' : 'off'),
+    async () => {
+      const app = await electron.launch({
+        args: launchArgs(
+          await createUserDataDir({ convertAddedSubtitlesToUtf8: convert })
+        ),
+      });
+      try {
+        const window = await app.firstWindow();
+        test.skip(
+          !isFfmpegReady(await readFfmpegStatus(window)),
+          'no ffmpeg/ffprobe install detected'
+        );
+        const source = await copyAsset('sample-multitrack.mkv');
+        const western = path.join(path.dirname(source), 'western.srt');
+        const unicode = path.join(path.dirname(source), 'unicode.srt');
+        const text =
+          '1\n00:00:00,000 --> 00:00:01,000\n♪ Esta canción es para ti ♪\n\n2\n00:00:01,000 --> 00:00:02,000\nEl café de Ōta.\n';
+        await writeFile(western, text.replace(/[♪Ō]/g, '?'), 'latin1');
+        await writeFile(unicode, text);
+        await dropFile(
+          window.getByText('Drop a video here to start working'),
+          source
+        );
+        await expect(streamRow(window, 3).getByText('3 cues')).toBeVisible();
+        await dropFile(
+          window.getByRole('heading', { name: 'Streams' }),
+          convert ? [western, unicode] : [unicode, western]
+        );
+        await expect(
+          streamRow(window, 8).getByLabel('Duplicate subtitle')
+        ).toBeVisible();
+        await expect(
+          streamRow(window, 7).getByLabel('Duplicate subtitle')
+        ).toHaveCount(0);
+      } finally {
+        await closeAppDiscardingEdits(app);
+      }
+    }
+  );
+}
+
 test('marks later matching subtitle streams while leaving the first unmarked', async () => {
   const app = await electron.launch({
     args: launchArgs(await createUserDataDir({ afterSave: 'open' })),
@@ -870,6 +915,114 @@ test('marks later matching subtitle streams while leaving the first unmarked', a
  *   file's two cues
  * (The empty state rejecting these files is `video-playback.spec.ts`'s.)
  */
+test('reopens staged subtitles from the original bytes after a decoding error', async () => {
+  const app = await electron.launch({
+    args: launchArgs(
+      await createUserDataDir({ convertAddedSubtitlesToUtf8: false })
+    ),
+  });
+  try {
+    const window = await app.firstWindow();
+    test.skip(
+      !isFfmpegReady(await readFfmpegStatus(window)),
+      'no ffmpeg/ffprobe install detected'
+    );
+    const source = await copyAsset('sample-multitrack.mkv');
+    const subtitle = path.join(path.dirname(source), 'western.es.srt');
+    await writeFile(
+      subtitle,
+      '1\n00:00:00,000 --> 00:00:01,000\nEspa\xf1ol\n\n2\n00:00:01,000 --> 00:00:02,000\nHola\n',
+      'latin1'
+    );
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      source
+    );
+    await expect(streamRow(window, 3).getByText('3 cues')).toBeVisible();
+    await stubOpenDialog(app, subtitle);
+    await window.getByRole('button', { name: 'Add', exact: true }).click();
+    await streamRow(window, 7).click();
+    await unlink(subtitle);
+    const cell = (name: string) =>
+      window.getByRole('cell', { name, exact: true });
+    await expect(cell('Espa�ol')).toBeVisible();
+    await expect(cell('Hola')).toBeVisible();
+    const encoding = window.getByRole('button', { name: 'Open with encoding' });
+    await encoding.click();
+    const western = window.getByRole('option', { name: /Windows 1252/ });
+    await expect(western).toHaveCSS(
+      'font-size',
+      await encoding.evaluate((element) => {
+        const browser = globalThis as unknown as {
+          getComputedStyle: (node: unknown) => { fontSize: string };
+        };
+        return browser.getComputedStyle(element).fontSize;
+      })
+    );
+    await western.click();
+    await expect(cell('Español')).toBeVisible();
+    await window.keyboard.press('ControlOrMeta+z');
+    await expect(cell('Espa�ol')).toBeVisible();
+    await window.keyboard.press('ControlOrMeta+Shift+z');
+    await expect(cell('Español')).toBeVisible();
+    await window
+      .getByRole('button', { name: 'Auto-detect', exact: true })
+      .click();
+    await expect(encoding).toHaveText('Auto-detect');
+    await expect(cell('Español')).toBeVisible();
+  } finally {
+    await closeAppDiscardingEdits(app);
+  }
+});
+
+test('reopens staged subtitles in Japanese after an unreadable selection', async () => {
+  const app = await electron.launch({
+    args: launchArgs(await createUserDataDir()),
+  });
+  try {
+    const window = await app.firstWindow();
+    test.skip(
+      !isFfmpegReady(await readFfmpegStatus(window)),
+      'no ffmpeg/ffprobe install detected'
+    );
+    const source = await copyAsset('sample-multitrack.mkv');
+    const subtitle = path.join(path.dirname(source), 'jis.ja.srt');
+    await writeFile(
+      subtitle,
+      Buffer.concat([
+        Buffer.from('1\n00:00:00,000 --> 00:00:01,000\n'),
+        Buffer.from('1b244224332473244b2441244f1b2842', 'hex'),
+        Buffer.from('\n'),
+      ])
+    );
+    await dropFile(
+      window.getByText('Drop a video here to start working'),
+      source
+    );
+    await expect(streamRow(window, 3).getByText('3 cues')).toBeVisible();
+    await stubOpenDialog(app, subtitle);
+    await window.getByRole('button', { name: 'Add', exact: true }).click();
+    await streamRow(window, 7).click();
+    const greeting = window.getByRole('cell', {
+      name: 'こんにちは',
+      exact: true,
+    });
+    await expect(greeting).toBeVisible();
+    const encoding = window.getByRole('button', { name: 'Open with encoding' });
+    await encoding.click();
+    await window.getByRole('option', { name: 'UTF-16 LE' }).click();
+    await expect(
+      window.getByText('The cues of this stream could not be read.')
+    ).toBeVisible();
+    await expect(window.getByText(/Select a row \(or a block/)).toHaveCount(0);
+    await encoding.click();
+    await window.getByRole('option', { name: /ISO-2022-JP/ }).click();
+    await expect(greeting).toBeVisible();
+  } finally {
+    await closeAppDiscardingEdits(app);
+  }
+});
+
 test('adds the first cue to an empty SRT', async () => {
   const app = await electron.launch({
     args: launchArgs(await createUserDataDir()),

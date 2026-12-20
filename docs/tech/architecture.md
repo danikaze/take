@@ -272,6 +272,7 @@ itself once the extension's service worker registers.
   (`warn`, it delays every detection) or failed otherwise (`debug`), a
   failed detection (`error`); each binary's resolution (`info`) or why
   it didn't resolve (`warn`); paths set (`info`) or rejected (`warn`).
+- Subtitle encoding emits one summary per newly staged file or encoding change, including the filename, selection method and detector confidence when available. Use debug for unchanged bytes, info for conversion or BOM removal and warn for decoding failures or replacement characters. Never log cue text.
 - _Media_ — the open dialog's pick or cancel (`debug`); a file opened,
   closed (`info`), or failing to open or to be queried (`warn`, never a
   cancellation); probe, cue and waveform reads with their timing

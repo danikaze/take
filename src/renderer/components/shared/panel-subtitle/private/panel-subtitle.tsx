@@ -15,6 +15,7 @@ import { Card } from '@renderer/components/ui/card';
 import { useDialog } from '@renderer/components/ui/dialog';
 import { AddIcon, LanguageFlag } from '@renderer/components/ui/icons';
 import { Input } from '@renderer/components/ui/input';
+import { Select } from '@renderer/components/ui/select';
 import { Spinner } from '@renderer/components/ui/spinner';
 import { cueTimingSource } from '@renderer/shared/cue-identity';
 import type { CueSelectionModifiers } from '@renderer/shared/cue-move';
@@ -22,6 +23,10 @@ import type { MediaQueryErrorKind, OverlapWarning } from '@shared/api';
 import { MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
 import type { SubtitleCue, SubtitleStreamDescriptor } from '@shared/media';
 import { cueIndicesByStart } from '@shared/media';
+import {
+  SUBTITLE_ENCODINGS,
+  type SubtitleEncoding,
+} from '@shared/media/subtitle-encodings';
 import type { Milliseconds } from '@shared/types';
 import { formatCodec } from '@shared/utils/format';
 import { stripSubtitleMarkup } from '@shared/utils/subtitle-markup';
@@ -52,6 +57,10 @@ export type PanelSubtitleProps = {
   loading?: boolean;
   /** The cue read failed: the body shows the reason instead of the table. */
   readError?: MediaQueryErrorKind;
+  encoding?: {
+    value: SubtitleEncoding;
+    onChange: (encoding: SubtitleEncoding) => void;
+  };
   /** Index (into `cues`) of the selected cue, if any. */
   selectedIndex?: number;
   selectedIndices?: ReadonlySet<number>;
@@ -127,6 +136,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
   readOnly,
   loading,
   readError,
+  encoding,
   selectedIndex,
   selectedIndices,
   cueRevealRequest,
@@ -329,6 +339,34 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
         </>
       }
     >
+      {encoding && !readOnly && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-xs text-ink-soft">
+          <span>Open with encoding</span>
+          <Select
+            aria-label="Open with encoding"
+            size="sm"
+            className="min-w-0 max-w-full flex-1 basis-36"
+            options={SUBTITLE_ENCODINGS}
+            value={encoding.value}
+            onChange={encoding.onChange}
+            disabled={loading}
+          />
+          {encoding.value !== 'auto' && (
+            <Button
+              size="sm"
+              disabled={loading}
+              onClick={() => encoding.onChange('auto')}
+            >
+              Auto-detect
+            </Button>
+          )}
+          {encoding.value === 'auto' && readError && (
+            <Button size="sm" onClick={() => encoding.onChange('auto')}>
+              Retry
+            </Button>
+          )}
+        </div>
+      )}
       {loading ? (
         <p className="flex items-center gap-2 px-3 py-4 text-xs text-ink-soft">
           <Spinner size={14} />
@@ -356,7 +394,7 @@ export const PanelSubtitle: FC<PanelSubtitleProps> = ({
           onRemoveCue={readOnly ? undefined : onRemoveCue}
         />
       )}
-      {!readOnly && (
+      {!readOnly && !readError && !loading && (
         <SubtitleDetails
           cueIdentity={cueIdentity}
           cue={selectedCue}

@@ -18,6 +18,7 @@ import type { MediaSubtitlesResult } from '@shared/api';
 import { isEditableJob, MERGED_SUBTITLE_LANGUAGE } from '@shared/jobs';
 import { cueIndicesByStart, subtitleCodecKind } from '@shared/media';
 import type { SubtitleCue, SubtitleStreamDescriptor } from '@shared/media';
+import type { SubtitleEncoding } from '@shared/media/subtitle-encodings';
 import type { Milliseconds } from '@shared/types';
 import { fileStem, siblingFilePath } from '@shared/utils/file-path';
 import { stripSubtitleMarkup } from '@shared/utils/subtitle-markup';
@@ -57,6 +58,7 @@ import {
   playbackClockAtom,
   playbackDurationAtom,
   primaryStagedSubtitleAtom,
+  reopenSubtitle,
   secondarySubtitleAtom,
   seek,
   selectedWaveformAtom,
@@ -1174,6 +1176,10 @@ export type SubtitleEditing = {
   /** Stages an export of the edited stream (see {@link exportCues}). */
   exportCues: (start?: boolean) => void;
   canRevert: boolean;
+  encoding?: {
+    value: SubtitleEncoding;
+    onChange: (value: SubtitleEncoding) => void;
+  };
   edited: boolean;
   canExport: boolean;
 };
@@ -1186,7 +1192,16 @@ export type SubtitleEditing = {
  */
 export function useSubtitleEditing(): SubtitleEditing {
   const [search, setSearch] = useAtom(cueSearchAtom);
+  const staged = useAtomValue(editedStagedSubtitleAtom);
+  const hasEdits = useAtomValue(hasUnsavedCueEditsAtom);
   return {
+    encoding:
+      staged?.encoding && staged.editable && !hasEdits
+        ? {
+            value: staged.encoding,
+            onChange: (value) => reopenSubtitle(staged.jobId, value),
+          }
+        : undefined,
     secondaryTrack: useAtomValue(editingSecondarySubtitleAtom),
     readOnly: useAtomValue(readOnlySubtitleAtom),
     stream: useAtomValue(editedStreamAtom),

@@ -19,6 +19,7 @@ import {
   readStagedWaveform,
   readStagedSubtitles,
   restoreMediaOnStartup,
+  restorePendingJobs,
   showAddStreamDialog,
   showMediaFolder as showMediaFolderApi,
   showOpenMediaDialog,
@@ -28,6 +29,10 @@ import { playbackPositionAt } from '@renderer/shared/playback';
 import type { PlaybackClock } from '@renderer/shared/playback';
 import { indexCueTexts } from '@renderer/shared/subtitle-cue-languages';
 import type { CueLanguageSource } from '@renderer/shared/subtitle-cue-languages';
+import {
+  sameSubtitleTrack,
+  type SubtitleTrack,
+} from '@renderer/shared/subtitle-duplicates';
 import {
   getLayoutPresetName,
   mediaUrl,
@@ -78,6 +83,7 @@ import type {
   WaveformChannels,
 } from '@shared/media';
 import { organizeStreamRows } from '@shared/media/organize-streams';
+import type { SubtitleEncoding } from '@shared/media/subtitle-encodings';
 import type { Milliseconds } from '@shared/types';
 import {
   fileBaseName,
@@ -612,6 +618,7 @@ const activeAddJobsAtom = selectAtom(
       file: job.input.file,
       cues: job.input.editedCues ?? job.input.cues,
       originalCues: job.input.cues,
+      encoding: job.input.subtitleEncoding,
       merged: job.input.cues !== undefined,
       editable: isEditableJob(job),
       subtitleTitle: job.input.subtitleTitle,
@@ -620,7 +627,9 @@ const activeAddJobsAtom = selectAtom(
     sameJobIds(a, b) &&
     a.every(
       (job, index) =>
-        job.cues === b[index]?.cues && job.editable === b[index]?.editable
+        job.encoding === b[index]?.encoding &&
+        job.cues === b[index]?.cues &&
+        job.editable === b[index]?.editable
     )
 );
 
@@ -642,6 +651,7 @@ type StagedAddition = {
   jobId: string;
   /** Path of the external file behind this row. */
   path: string;
+  encoding?: SubtitleEncoding;
   sourceSize?: FileDescriptor['size'];
   /** Whether the staged job still accepts saved subtitle edits. */
   editable: boolean;
@@ -674,6 +684,7 @@ const stagedAdditionsAtom = atom<readonly StagedAddition[]>((get) => {
       sourceSize: add.file.size,
       cues: add.cues,
       originalCues: add.originalCues,
+      encoding: add.encoding,
       editable: add.editable,
       merged: add.merged,
       stream: add.merged
@@ -798,6 +809,7 @@ function getStagedSubtitle(get: Getter, job: string) {
     : get(stagedSubtitleReadsAtom).get(job);
   return {
     jobId: job,
+    encoding: addition.encoding,
     stream: subtitle,
     result,
     original,
@@ -847,38 +859,46 @@ export const cueLanguageSourcesAtom = atom((get) => {
   return sources;
 });
 
-/** Later exact cue matches, in container order followed by staging order. */
+/** Compare embedded tracks first, then additions in staging order. */
 const duplicateSubtitlesAtom = atom((get) => {
   const embedded = get(embeddedSubtitleCuesAtom);
-  const masters = new Map<string, number>();
+  const edits = get(cueEditsAtom);
+  const masters: SubtitleTrack[] = [];
   const duplicates = new Map<number, number>();
 
-  const compare = (
-    index: number,
-    cues: readonly SubtitleCue[] | undefined
-  ): void => {
-    if (!cues?.length) return;
-    const content = JSON.stringify(
-      cues.map(({ start, end, text }) => [start, end, text])
+  function compare(track: SubtitleTrack): void {
+    if (!track.cues.length) return;
+    const master = masters.find((candidate) =>
+      sameSubtitleTrack(candidate, track)
     );
-    const master = masters.get(content);
-    if (master === undefined) {
-      masters.set(content, index);
-    } else {
-      duplicates.set(index, master);
-    }
-  };
+    if (master) duplicates.set(track.index, master.index);
+    else masters.push(track);
+  }
 
   for (const stream of get(embeddedStreamsAtom) ?? []) {
-    if (stream.type === 'subtitle') {
-      compare(stream.index, embedded?.get(stream.index));
+    const cues = embedded?.get(stream.index);
+    if (stream.type === 'subtitle' && cues) {
+      compare({
+        index: stream.index,
+        cues: applyCueEdits(cues, edits.get(stream.index)),
+      });
     }
   }
   for (const { jobId, stream } of get(stagedAdditionsAtom)) {
-    const result = getStagedSubtitle(get, jobId)?.result;
-    if (stream.type === 'subtitle' && result?.ok) {
-      compare(stream.index, result.cues);
-    }
+    if (stream.type !== 'subtitle') continue;
+    const staged = getStagedSubtitle(get, jobId);
+    const edit = edits.get(jobId);
+    const result: MediaSubtitlesResult | undefined = edit
+      ? staged?.original
+      : staged?.result;
+    if (!result?.ok) continue;
+    compare({
+      index: stream.index,
+      cues: edit
+        ? applyCueEdits(result.cues, edit)
+        : (result.comparisonCues ?? result.cues),
+      sourceEncoding: edit ? undefined : result.sourceEncoding,
+    });
   }
   return duplicates;
 });
@@ -1329,6 +1349,7 @@ function resetWorkspace(
   );
   store.set(audioProxyProgressAtom, undefined);
   store.set(requestedOverlaySubtitleKeyAtom, undefined);
+  subtitleRequests.clear();
   store.set(stagedSubtitleReadsAtom, new Map());
   store.set(resetSubtitleEditingAtom);
 }
@@ -2191,10 +2212,19 @@ function setPrimarySubtitle(key?: number | string): void {
   }
 }
 
+// Request identity prevents late FFmpeg results from overwriting a newer decoding.
+const subtitleRequests = new Map<string, { encoding?: SubtitleEncoding }>();
+
 // Staged row indices can shift as jobs leave the queue. Keep surviving
 // selections by job ID so those shifts cannot select a different row.
 store.sub(stagedAdditionsAtom, () => {
   const additions = store.get(stagedAdditionsAtom);
+  // History can change the source decoding without changing the job ID.
+  for (const { jobId, encoding } of additions) {
+    if (encoding && subtitleRequests.get(jobId)?.encoding !== encoding) {
+      ensureStagedSubtitleRead(jobId);
+    }
+  }
   const current = store.get(selectedStreamsAtom);
   const next = current.filter(
     ({ key }) =>
@@ -2229,16 +2259,51 @@ function selectStagedSubtitle(jobId: string): void {
   ensureStagedSubtitleRead(jobId, true);
 }
 
-/** Reads an external subtitle as soon as it is staged, once per workspace. */
+/** Change the same pending revision that undo, redo and execution use. */
+export function reopenSubtitle(
+  jobId: string,
+  encoding: SubtitleEncoding
+): void {
+  void recordPendingAction(async () => {
+    const before = store.get(jobsAtom).find((job) => job.id === jobId);
+    if (
+      before?.type !== 'add-stream' ||
+      !before.input.subtitleEncoding ||
+      !isEditableJob(before) ||
+      before.input.editedCues ||
+      store.get(cueEditsAtom).has(jobId)
+    )
+      return;
+    if (before.input.subtitleEncoding === encoding) {
+      ensureStagedSubtitleRead(jobId, true);
+      return;
+    }
+    const after = {
+      ...before,
+      input: { ...before.input, subtitleEncoding: encoding },
+    };
+    if (await restorePendingJobs([{ id: jobId, before, after }])) {
+      store.set(selectedCueIndexAtom, undefined);
+      store.set(selectedCueIndicesAtom, new Set());
+    }
+  }).catch((error: unknown) => log.error('Could not reopen subtitle', error));
+}
+
 function ensureStagedSubtitleRead(jobId: string, retry = false): void {
+  const addition = store
+    .get(stagedAdditionsAtom)
+    .find((entry) => entry.jobId === jobId);
+  if (!addition || addition.merged) return;
+  const reads = store.get(stagedSubtitleReadsAtom);
+  const encoding = addition.encoding;
   if (
-    store
-      .get(stagedAdditionsAtom)
-      .some((entry) => entry.jobId === jobId && entry.cues)
+    reads.has(jobId) &&
+    subtitleRequests.get(jobId)?.encoding === encoding &&
+    !(retry && reads.get(jobId)?.ok === false)
   )
     return;
-  const reads = store.get(stagedSubtitleReadsAtom);
-  if (reads.has(jobId) && !(retry && reads.get(jobId)?.ok === false)) return;
+  const request = { encoding };
+  subtitleRequests.set(jobId, request);
   store.set(stagedSubtitleReadsAtom, new Map(reads).set(jobId, undefined));
   const generation = loadGeneration;
   void readStagedSubtitles(jobId)
@@ -2250,7 +2315,10 @@ function ensureStagedSubtitleRead(jobId: string, retry = false): void {
       };
     })
     .then((result) => {
-      if (generation === loadGeneration) {
+      if (
+        generation === loadGeneration &&
+        subtitleRequests.get(jobId) === request
+      ) {
         const current = store.get(stagedSubtitleReadsAtom);
         store.set(stagedSubtitleReadsAtom, new Map(current).set(jobId, result));
       }

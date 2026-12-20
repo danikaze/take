@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
 import type { ReadStream } from 'node:fs';
@@ -20,6 +21,7 @@ import type { AudioProxies } from '@main/audio-proxies';
 import {
   isFfmpegError,
   parseProbeOutput,
+  parseSrt,
   probeMedia,
   readStreamSizes,
   readSubtitleStream,
@@ -74,6 +76,7 @@ import {
   findStagedAddStream,
   setJobWorkspace,
   stagedSubtitleBytes,
+  stagedSubtitleSourceEncoding,
 } from './jobs';
 
 /**
@@ -558,6 +561,7 @@ export const mediaHandlers: AppApi['media'] = {
     const cues = input.editedCues ?? input.cues;
     if (cues) return { ok: true, cues };
     const bytes = stagedSubtitleBytes(jobId);
+    const sourceEncoding = stagedSubtitleSourceEncoding(jobId);
     const extension = extname(input.file.path);
     if (!bytes.length && extension.toLowerCase() === '.srt')
       return { ok: true, cues: [] };
@@ -570,8 +574,50 @@ export const mediaHandlers: AppApi['media'] = {
     const directory = await mkdtemp(join(root, 'preview-'));
     try {
       const path = join(directory, 'track' + extension);
-      await writeFile(path, bytes, { signal: query?.signal });
-      return await querySubtitles(path, 0, query?.signal);
+      // FFmpeg may silently discard a whole packet for one invalid byte.
+      // Repair only the preview, leaving the job's selected bytes untouched.
+      const preview =
+        isUtf8(bytes) || bytes.includes(0)
+          ? bytes
+          : Buffer.from(bytes.toString('utf8'));
+      await writeFile(path, preview, { signal: query?.signal });
+      let result = await querySubtitles(path, 0, query?.signal);
+      if (
+        extension.toLowerCase() === '.srt' &&
+        (result.ok || result.error.kind === 'unreadable')
+      ) {
+        const cues = parseSrt(preview.toString('utf8'));
+        if (cues.length > (result.ok ? result.cues.length : 0))
+          result = { ok: true, cues };
+        if (
+          result.ok &&
+          preview !== bytes &&
+          input.subtitleEncoding === 'original' &&
+          sourceEncoding
+        ) {
+          // Compare the decoded file without changing the original-byte preview or output.
+          try {
+            const decoder = new TextDecoder(sourceEncoding, { fatal: true });
+            const comparisonCues = parseSrt(decoder.decode(bytes));
+            const visible = result.cues;
+            if (
+              comparisonCues.length === visible.length &&
+              comparisonCues.every(
+                ({ start, end }, i) =>
+                  start === visible[i]?.start && end === visible[i]?.end
+              )
+            )
+              return {
+                ...result,
+                sourceEncoding: decoder.encoding,
+                comparisonCues,
+              };
+          } catch {
+            // Uncertain detection must not prevent a readable preview.
+          }
+        }
+      }
+      return result.ok ? { ...result, sourceEncoding } : result;
     } catch (error) {
       if (query?.signal.aborted) return cancelledQuery(input.source.path);
       throw error;
