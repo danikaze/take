@@ -8,8 +8,6 @@ export default defineConfig({
   base: '/take/',
   trailingSlash: 'always',
   build: { assets: 'assets', inlineStylesheets: 'never' },
-  // The prototype reuses the two captures from the repository README.
-  vite: { server: { fs: { allow: ['.', '../docs/assets'] } } },
   outDir: './.build',
   integrations: [mdx()],
 });

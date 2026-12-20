@@ -1,8 +1,8 @@
 # Take website
 
 Read the [product specification](../docs/specs/website.md) and
-[architecture and phases](../docs/tech/website.md). The current site is an
-Astro prototype. Visit `/take/`, `/take/downloads/` and `/take/streams/` on the local server.
+[architecture and phases](../docs/tech/website.md). Visit `/take/`, `/take/downloads/` and `/take/getting-started/` on the local server.
+The [MDX manual](src/guides/) documents the released `v1.0.0` tag. Check the tagged product specification and shortcut definitions when editing it. Each filename defines a route and its metadata supplies the title, summary and reading order. Add versioned [screenshots](public/assets/) to the [capture list](src/lib/screenshots.ts).
 The [deployment workflow](../docs/versioning.md#deploy-the-website) publishes `.build/` manually or after an application release. Snapshot generation and offline packaging are planned.
 
 The Astro site uses its own dependencies and lockfile. Run these commands

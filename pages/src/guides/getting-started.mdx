@@ -1,0 +1,52 @@
+---
+title: Getting started
+description: Set up FFmpeg, open a video and save your first edited copy.
+order: 1
+---
+
+import Shot from '../components/Shot.astro';
+
+import { downloads } from '../lib/site';
+
+## Install Take
+
+Choose your system on the <a href={downloads}>downloads page</a>. Run the installer or open the package using the <a href={downloads + '#install'}>installation instructions</a>. For a portable copy on Windows or Linux, extract the whole portable ZIP before launching the app.
+
+## Set up FFmpeg
+
+_Take_ uses **ffprobe** to read the tracks in your file and **FFmpeg** to process them. You need both. If setup opens when you start _Take_, choose one of these options.
+
+- **Use detected system tools** if both tools are already available on your system.
+- **Use existing tools** if you know where the executables are. Choose the FFmpeg and ffprobe files when prompted.
+- **Install and use** if you want _Take_ to download and manage the tools for you. This requires an internet connection.
+
+For a managed installation, wait for the list of builds, select a version and choose **Download and install**. Leave the window open while _Take_ verifies the download and checks both programs. Choose **Done** when installation succeeds.
+
+<Shot name="ffmpeg update">
+  The version picker also handles updates. This example already has a build installed. On
+  first setup, look for the available builds instead of an installed version.
+</Shot>
+
+If a download fails, try **Retry** or go **Back** and choose another build. You can [change the active installation](../settings/#manage-ffmpeg) later.
+
+## Open a video
+
+Drop a video into the dashed area or choose **Open media…**. The keyboard shortcut is **Ctrl+O** on Windows and Linux or **Command+O** on macOS.
+
+<Shot name="workspace empty">
+  The first time you open the Workspace, the recent files list is empty. You can also
+  click the drop area to browse.
+</Shot>
+
+Wait for **Streams** to finish analyzing the file. A stream is one part of the file, such as the video picture, a soundtrack or a set of subtitles.
+
+## Save your first edit
+
+Try giving a soundtrack a name that will make it easier to recognize in a player.
+
+1. Open **Streams** in the [Workspace](../workspace/) and find an audio row with a speaker icon.
+2. Open **Info** on that row. Enter a **Title**, such as _Director commentary_, for the appropriate track.
+3. Go to **Jobs**. Check that the pending change refers to the right track and that the destination is a new file. For example, `film.mkv` produces `film.edited.mkv`.
+4. Choose **Run now**. Wait for the run to finish, then open the edited file and check the title in **Streams**.
+
+Changing a title stages the edit. The file on disk stays untouched until you run the job, and the result goes into a separate copy. See [Jobs](../jobs/) for output formats and help with failed runs.

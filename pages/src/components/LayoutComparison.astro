@@ -1,0 +1,76 @@
+---
+import Shot from './Shot.astro';
+const layouts = [
+  {
+    label: 'Cues over waveform',
+    name: 'dual timeline',
+    description:
+      'The default layout draws the waveform behind the cues. Both languages have room to wrap.',
+  },
+  {
+    label: '50/50 split',
+    name: 'timeline split',
+    description:
+      'The waveform fills the top half. Follow the start of a word down to the Spanish line below it.',
+  },
+  {
+    label: 'Taller cues',
+    name: 'timeline taller',
+    description: 'A compact waveform leaves more room for longer lines to wrap.',
+  },
+] as const;
+---
+
+<div class="comparison">
+  <div class="choices" role="group" aria-label="Timeline layout" hidden>
+    {layouts.map(({ label }, i) => (
+      <button aria-pressed={i === 0}>{label}</button>
+    ))}
+  </div>
+  <div aria-live="polite">
+    {layouts.map(({ label, name, description }) => (
+      <div class="example">
+        <Shot name={name} crop="timeline">
+          <strong>{label}</strong> — {description}
+        </Shot>
+      </div>
+    ))}
+  </div>
+</div>
+<script>
+  for (const comparison of document.querySelectorAll('.comparison')) {
+    const choices = comparison.querySelector<HTMLElement>('.choices')!;
+    const buttons = choices.querySelectorAll('button');
+    const examples = comparison.querySelectorAll<HTMLElement>('.example');
+    function show(index: number) {
+      buttons.forEach((button, i) =>
+        button.setAttribute('aria-pressed', String(index === i))
+      );
+      examples.forEach((example, i) => (example.hidden = index !== i));
+    }
+    buttons.forEach((button, i) => (button.onclick = () => show(i)));
+    show(0);
+    choices.hidden = false;
+  }
+</script>
+<style>
+  .choices {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  button {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 15px;
+  }
+  button[aria-pressed='true'] {
+    background: var(--soft);
+    color: var(--green);
+    border-color: currentColor;
+  }
+  .example :global(figure) {
+    margin-top: 16px;
+  }
+</style>

@@ -1,0 +1,52 @@
+---
+title: Settings
+description: Choose startup and playback preferences, manage FFmpeg and find logs and cache files.
+order: 9
+---
+
+import Shot from '../components/Shot.astro';
+
+import { downloads } from '../lib/site';
+
+## Find a preference
+
+Press **3** to open **Settings**. Choose a section on the left or type a word such as _jump_ in **Filter settings**. Clear the filter to see every section again.
+
+<Shot name="settings">
+  This example uses custom jumps of 1 and 10 seconds. The defaults are 5 and 30 seconds.
+</Shot>
+
+## Customize your workspace
+
+- **Appearance** changes the theme immediately. Choose **System** to follow your computer. Set **Default layout** for the [panels](../workspace/#make-room-for-a-task) you want when opening media.
+- **Playback** controls both jump distances and conversion for audio that [Preview](../preview/) can't play directly.
+- **Files & output** lets you start on Welcome or resume the open file and choose the [output format](../jobs/#choose-the-output-format). **Recent files** starts at 10. Lowering it removes older entries. Set it to zero to clear and disable the list.
+- **Subtitles** controls overlap warnings, [Timeline layout](../timeline/#choose-a-layout) and the waveform display.
+- **Streams** controls size measurement and [Organize](../organize/) rules. **Shortcuts** lets you [change key assignments](../shortcuts/#change-a-shortcut).
+
+## Manage FFmpeg
+
+1. Open **FFmpeg** and compare the versions under **System install** and **Take install**. Each needs both FFmpeg and ffprobe.
+2. After installing system tools, choose **Detect again**. For an app-managed copy, choose **Install…** or **Check for updates…** and follow the [setup steps](../getting-started/#set-up-ffmpeg).
+3. Check **FFmpeg source**. Installing a build from Settings leaves your source choice in place. Select the Take-provided pair here to use it.
+
+<Shot name="ffmpeg">
+  Both pairs are available here. The source selector below the paths tells you which pair
+  is active.
+</Shot>
+
+## Check for updates
+
+Under **Updates**, set separate schedules for _Take_ and managed FFmpeg. Choose **Never**, **On startup**, **Every 7 days** or **Monthly**. By default, _Take_ checks at startup and FFmpeg checks weekly.
+
+Open **About** with **0** to check the app version and update status. Windows installer and Linux AppImage users can install an available update by restarting after jobs finish. Other packages link to a download. For managed FFmpeg, open the update notice to review the build before installing.
+
+## Manage disk space
+
+Under **Advanced**, open the cache folder to see where _Take_ keeps reusable media data. The defaults are 7 days unused, 1024 MB and 10 sources. Older, less recently used entries are removed first. In version 1.0, setting any limit to zero disables caching.
+
+In <a href={downloads + '#portable'}>portable mode</a>, the default cache and managed tools travel with the app. A custom cache folder stays at its chosen location.
+
+## Diagnose a problem
+
+For a failed FFmpeg command, expand the run in [Jobs](../jobs/#cancel-or-recover). For startup, detection or application problems, press **9** to open **Logs**. Filter by a word such as _ffprobe_ and leave warnings and errors checked. Choose **Show logs folder** to find the files. Check paths for personal information before sharing logs.

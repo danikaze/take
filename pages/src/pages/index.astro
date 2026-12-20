@@ -4,6 +4,8 @@ import Gallery from '../components/Gallery.astro';
 import Icon from '../components/Icon.astro';
 import { downloads } from '../lib/site';
 
+import { getGuides } from '../lib/guides';
+const guides = await getGuides();
 // A decorative waveform, drawn once at build time.
 const wave = Array.from({ length: 360 }, (_, i) => {
   const level =
@@ -40,30 +42,24 @@ const wave = Array.from({ length: 360 }, (_, i) => {
         <Icon name="download" />
         Download Take
       </a>
-      <small>Free for Windows, macOS and Linux</small>
+      <small>
+        Free for Windows, macOS and Linux ·{' '}
+        <a href="./getting-started/">Getting started</a>
+      </small>
     </div>
   </section>
   <Gallery />
-  <section class="wrap features">
-    <div>
-      <h2>Keep the tracks you want.</h2>
-      <p>
-        Give a commentary track a clear name, move your preferred language to the top or
-        save subtitles as a separate file.
-      </p>
-      <a class="link" href="./streams/">
-        Explore Streams <Icon name="arrow" />
-      </a>
-    </div>
-    <div>
-      <h2>Get subtitles in sync.</h2>
-      <p>
-        Watch the preview, follow the audio waveform and adjust when a line appears.
-        Compare two languages on the same timeline.
-      </p>
-      <a class="link" href="./streams/#add-subtitles">
-        Add a subtitle track <Icon name="arrow" />
-      </a>
+  <section class="wrap manual" id="guides">
+    <h2>Take 1.0 user manual</h2>
+    <div class="features">
+      {guides.map(({ id, data }) => (
+        <a href={'./' + id + '/'}>
+          <h3>
+            {data.title} <Icon name="arrow" />
+          </h3>
+          <p>{data.description}</p>
+        </a>
+      ))}
     </div>
   </section>
   <section class="wrap benefits">
@@ -132,7 +128,31 @@ const wave = Array.from({ length: 360 }, (_, i) => {
     gap: 5%;
     margin-top: 76px;
   }
+  .manual {
+    margin-top: 64px;
+  }
+  .features a {
+    padding: 20px 0;
+    border-top: 1px solid var(--line);
+    text-decoration: none;
+  }
+  .features a:hover h3 {
+    text-decoration: underline;
+  }
+  .features h3 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 22px;
+    letter-spacing: -0.025em;
+  }
+  .features p {
+    font-weight: 400;
+    margin: 8px 0 0;
+  }
   .features {
+    margin-top: 24px;
+    gap: 0 5%;
     grid-template-columns: 1fr 1fr;
   }
   .benefits {
@@ -166,6 +186,10 @@ const wave = Array.from({ length: 360 }, (_, i) => {
       grid-template-columns: 1fr;
       gap: 32px;
       margin-top: 48px;
+    }
+    .features {
+      margin-top: 20px;
+      gap: 0;
     }
     .benefits p {
       margin-bottom: 0;

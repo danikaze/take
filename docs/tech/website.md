@@ -6,9 +6,9 @@ See the [product specification](../specs/website.md), [project commands](../../p
 
 [Phase 3](../specs/TODO.md#product-website-and-offline-manual) publishes a single site. The [website workflow](../../.github/workflows/website.yml) runs manually or as a reusable workflow after the application release publishes. It checks out the selected revision, installs only the website lockfile with the repository Node version and uploads the contents of `pages/.build/`. The separate deployment job targets the `github-pages` environment and serializes deployments without cancelling an active publication. See [first publication and redeployment](../versioning.md#deploy-the-website).
 
-The prototype uses [Astro routes](../../pages/src/pages/) and a single MDX guide with a section index derived from its headings. [Layouts](../../pages/src/layouts/) separate website navigation from guide content. [Components](../../pages/src/components/) provide the gallery and icons, [styles](../../pages/src/styles/) own the shared palette, and [site data](../../pages/src/lib/site.ts) supplies the deployment links and app version. The guide link opens Streams until more guides exist.
+[Phase 4](../specs/TODO.md#product-website-and-offline-manual) builds [Astro routes](../../pages/src/pages/) from the [typed collection](../../pages/src/content.config.ts) of [v1.0.0 guides](../../pages/src/guides/). Guide filenames define the URLs. Metadata drives the homepage and reading order, while headings supply local section links. [Layouts](../../pages/src/layouts/) separate website navigation from guide content. [Styles](../../pages/src/styles/) own the shared palette and [site data](../../pages/src/lib/site.ts) supplies the deployment links and app version.
 
-The two existing README captures are imported directly. The dev server allows the shared image directory and the build emits hashed copies. Use the manual asset convention below for future captures. Content refinement comes next. Snapshot generation, release checks and offline output remain planned.
+[Components](../../pages/src/components/) share [versioned screenshots](../../pages/public/assets/) through a [capture list](../../pages/src/lib/screenshots.ts) with deployment URLs, dimensions and alternative text. Focused views crop the original with CSS and link to the full image. The Timeline comparison shows all examples without scripts. Snapshot generation, release checks and offline output remain planned.
 
 ## Project boundaries
 
@@ -74,7 +74,7 @@ Every historical selector reads this shared contract. Preserve backward compatib
 
 ## Screenshots
 
-Start with the existing [Workspace](../assets/Take-v1.0.0-workspace.png) and [Jobs](../assets/Take-v1.0.0-jobs.png) captures if they still match the task. Request new captures from the developer with the required screen, controls and state. Use representative, redistributable media and avoid private filenames or paths. Check legibility at mobile widths.
+Reuse matching website captures. Request new captures from the developer with the required screen, controls and state. Use representative, redistributable media and avoid private filenames or paths. Check legibility at mobile widths.
 
 Use meaningful unique names such as `timeline-1.2.webp`. When replacing a screenshot, add a new file and change the current MDX reference. Published pages retain the old image. A screenshot component should handle the base URL, alternative text, caption and optional enlargement. No automated capture or running app is required during generation.
 

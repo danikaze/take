@@ -6,11 +6,11 @@ import '../styles/site.css';
 interface Props {
   title: string;
   description: string;
-  page: 'home' | 'streams' | 'downloads';
+  page: 'home' | 'guide' | 'downloads';
 }
 const { title, description, page } = Astro.props;
 const home = page === 'home' ? './' : '../';
-const guide = home + 'streams/';
+const guide = home + 'getting-started/';
 ---
 
 <!doctype html>
@@ -29,13 +29,16 @@ const guide = home + 'streams/';
     </script>
   </head>
   <body>
+    <a class="skip" href="#main">
+      Skip to content
+    </a>
     <header>
       <nav class="wrap" aria-label="Main">
         <a class="brand" href={home}>
           <img src={logo} width="36" height="36" alt="" />
           Take
         </a>
-        <a href={guide} aria-current={page === 'streams' ? 'page' : undefined}>
+        <a href={guide} aria-current={page === 'guide' ? 'location' : undefined}>
           Guide
         </a>
         <a href={downloads} aria-current={page === 'downloads' ? 'page' : undefined}>
@@ -50,13 +53,24 @@ const guide = home + 'streams/';
         </button>
       </nav>
     </header>
-    <main>
+    <main id="main">
       <slot />
     </main>
     <footer class="wrap">
       <span>Take · MIT License</span>
       <a href={github}>GitHub</a>
       <a href={releases}>Release history</a>
+      <small>
+        Screenshots feature{' '}
+        <a href="https://studio.blender.org/projects/sprite-fright/">
+          <em>Sprite Fright</em>
+        </a>
+        , an open movie by Blender Studio.
+        <a href="https://studio.blender.org/projects/sprite-fright/pages/about/">
+          (CC) Blender Foundation
+        </a>
+        | <a href="https://studio.blender.org/">studio.blender.org</a>
+      </small>
     </footer>
     <script>
       const toggle = document.querySelector<HTMLButtonElement>('.theme')!;

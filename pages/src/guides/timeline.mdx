@@ -1,0 +1,50 @@
+---
+title: Timeline
+description: Line up cues with speech, compare two languages and choose how much waveform to see.
+order: 6
+---
+
+import Shot from '../components/Shot.astro';
+
+import LayoutComparison from '../components/LayoutComparison.astro';
+
+## Find the start of a line
+
+1. Select a text subtitle in **Streams** and press **R** to show **Timeline**. Check the audio track beside **waveform**. It follows the audio in [Preview](../preview/).
+2. Press **Shift+→** to go to the next cue or **Shift+←** for the previous one. With two tracks visible, these shortcuts follow starts across both.
+3. Press **=** to zoom in or **−** to zoom out. You can also pinch or hold **Ctrl** (**Command** on Mac) while scrolling.
+4. Scroll without a modifier to look ahead without moving playback. Choose **Center** or press **C** to follow the red playhead again.
+
+Under **Settings → Subtitles**, stereo shows the left channel above the center and the right below it. Mono mirrors the waveform. Listen as you adjust timing, since a visible peak can be music or background noise.
+
+## Choose a layout
+
+Use **Settings → Subtitles → Timeline layout**. The examples below show the same Spanish line at the same instant. Select any image to open the full workspace.
+
+<LayoutComparison />
+
+## Compare two translations
+
+Click Spanish in **Streams**, then **Ctrl-click** Italian. The first two selected text tracks appear in green and blue. Click a block to bring its line into the [subtitle editor](../subtitles/). This switches the active cue while keeping the lanes in order.
+
+<Shot name="timeline dual split" crop="timeline">
+  In the split layout, the two tracks share the lower half. Compare their left edges to
+  see whether the translations begin together.
+</Shot>
+
+Comparing tracks leaves them separate. To keep both languages in one track, use [Merge](../subtitles/#identify-duplicates-and-merge-translations).
+
+## Move or resize cues
+
+Drag the body of a block to move it without changing its length. The four buttons beside cue navigation determine which cues move in that track. Press **Z** to cycle forward or **Shift+Z** to go back.
+
+| Mode, from left to right    | When to use it                                          |
+| --------------------------- | ------------------------------------------------------- |
+| One cue                     | A single line appears too early.                        |
+| All cues                    | The whole track has the same delay.                     |
+| This cue and later starts   | Everything from a scene change onward is late.          |
+| This cue and earlier starts | The opening needs adjustment but the ending is correct. |
+
+The last two modes include cues starting at exactly the same time. To change only one boundary, drag the left or right edge of the block. Edge changes affect just that cue. Dragging uses 10 millisecond steps with a minimum cue length of 200 milliseconds.
+
+After moving a group, switch back to **Move one cue**. Replay the line and check its neighbors before [saving](../jobs/).

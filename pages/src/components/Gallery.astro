@@ -1,21 +1,27 @@
 ---
-import workspace from '../../../docs/assets/Take-v1.0.0-workspace.png';
-import jobs from '../../../docs/assets/Take-v1.0.0-jobs.png';
+import { screenshot } from '../lib/screenshots';
 import Icon from './Icon.astro';
 const views = [
   {
     name: 'Workspace',
     icon: 'workspace',
-    image: workspace,
-    alt: 'Take showing video preview, six streams, a subtitle editor and two rows of timed cues.',
-    caption: 'Compare English and Spanish subtitles against the audio waveform.',
+    image: screenshot('workspace full'),
+    caption: 'See the selected line in the video, cue list and waveform.',
+    guide: 'workspace',
+  },
+  {
+    name: 'Timeline',
+    icon: 'timeline',
+    image: screenshot('dual timeline'),
+    caption: 'Compare Spanish and Italian cues against the same audio.',
+    guide: 'timeline',
   },
   {
     name: 'Jobs',
     icon: 'jobs',
-    image: jobs,
-    alt: 'Take showing four pending subtitle additions and the FFmpeg command for one edited copy.',
-    caption: 'Review four subtitle additions before writing a single edited copy.',
+    image: screenshot('jobs'),
+    caption: 'Review a subtitle edit and a track removal before saving one copy.',
+    guide: 'jobs',
   },
 ] as const;
 ---
@@ -41,19 +47,26 @@ const views = [
             src={v.image.src}
             width={v.image.width}
             height={v.image.height}
-            alt={v.alt}
+            alt={v.image.alt}
             loading={i ? 'lazy' : 'eager'}
           />
           <span>
             <Icon name="expand" />
           </span>
         </a>
-        <p>{v.caption}</p>
+        <p>
+          {v.caption} <a href={'./' + v.guide + '/'}>{v.name} guide</a>
+        </p>
       </div>
     ))}
   </div>
   <noscript>
-    <a href={jobs.src}>View Jobs screenshot</a>
+    {views.slice(1).map((v) => (
+      <p>
+        <a href={v.image.src}>View {v.name} screenshot</a> ·{' '}
+        <a href={'./' + v.guide + '/'}>{v.name} guide</a>
+      </p>
+    ))}
   </noscript>
   <dialog aria-label="Enlarged screenshot">
     <form method="dialog">
@@ -101,12 +114,13 @@ const views = [
   .views {
     display: flex;
     justify-content: center;
+    flex-wrap: wrap;
     gap: 6px;
     margin-bottom: 16px;
   }
   button {
     border-radius: 8px;
-    padding: 8px 14px;
+    padding: 9px clamp(5px, 1.6vw, 14px);
     color: var(--muted);
     font-size: 15px;
   }

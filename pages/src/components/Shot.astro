@@ -1,0 +1,91 @@
+---
+import { screenshot, type Capture } from '../lib/screenshots';
+interface Props {
+  name: Capture;
+  crop?: 'timeline' | 'filter' | 'editor' | 'streams' | 'jobs' | 'organize';
+}
+const { name, crop } = Astro.props;
+const image = screenshot(name);
+---
+
+<figure>
+  <a href={image.src} class:list={[crop, { crop: !!crop }]} title="Open full screenshot">
+    <img {...image} loading="lazy" />
+  </a>
+  <figcaption>
+    <slot />
+  </figcaption>
+</figure>
+<style>
+  figure {
+    margin: 1.6em 0;
+  }
+  a {
+    display: block;
+    overflow: hidden;
+    border-radius: 10px;
+    box-shadow: 0 0 0 1px var(--line);
+    cursor: zoom-in;
+    background: white;
+  }
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .crop {
+    aspect-ratio: var(--w) / var(--h);
+    max-width: calc(var(--w) * 1px);
+    margin: auto;
+  }
+  .crop img {
+    width: calc(1331 / var(--w, 1331) * 100%);
+    transform: translate(
+      calc(-100% * var(--x, 0) / 1331),
+      calc(-100% * var(--y, 0) / 770)
+    );
+  }
+  /* Regions in the 1331 × 770 release captures, measured from the top left. */
+  .timeline {
+    --w: 760;
+    --h: 258;
+    --x: 334;
+    --y: 472;
+  }
+  .filter {
+    --w: 478;
+    --h: 333;
+    --x: 853;
+    --y: 120;
+  }
+  .editor {
+    --w: 456;
+    --h: 374;
+    --x: 873;
+    --y: 120;
+  }
+  .streams {
+    --w: 328;
+    --h: 374;
+    --x: 537;
+    --y: 120;
+  }
+  .jobs {
+    --w: 1240;
+    --h: 450;
+    --x: 90;
+    --y: 78;
+  }
+  .organize {
+    --w: 590;
+    --h: 388;
+    --x: 741;
+    --y: 64;
+  }
+  figcaption {
+    margin-top: 12px;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.55;
+  }
+</style>

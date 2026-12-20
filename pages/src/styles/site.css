@@ -5,7 +5,7 @@
   --ink: #202124;
   --muted: #545760;
   --line: #dcdedb;
-  --green: #477721;
+  --green: #416e1e;
   --soft: #e6f2d7;
   --wave: #8dc05a;
   font-family: system-ui, sans-serif;
@@ -24,7 +24,7 @@
   --ink: light-dark(#202124, #f1f1f3);
   --muted: light-dark(#545760, #babac4);
   --line: light-dark(#dcdedb, #414149);
-  --green: light-dark(#477721, #a4d76d);
+  --green: light-dark(#416e1e, #a4d76d);
   --soft: light-dark(#e6f2d7, #2f461e);
 }
 * {
@@ -178,6 +178,12 @@ footer {
 footer span {
   margin-right: auto;
 }
+footer small {
+  flex-basis: 100%;
+}
+footer small a {
+  text-decoration: underline;
+}
 @media (max-width: 620px) {
   .repo {
     display: none;
@@ -209,4 +215,21 @@ footer span {
   .brand img {
     display: none;
   }
+}
+.skip {
+  position: absolute;
+  top: -100px;
+  left: 10px;
+  background: var(--panel);
+  padding: 10px;
+  z-index: 2;
+}
+.skip:focus {
+  top: 10px;
+}
+header nav {
+  flex-wrap: wrap;
+}
+header nav a {
+  min-height: 40px;
 }

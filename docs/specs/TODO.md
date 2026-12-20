@@ -12,7 +12,7 @@ See the [product specification](website.md), [architecture](../tech/website.md) 
 1. **Project integration — complete.** Independent Astro and MDX tooling, formatting, type checks and CI.
 2. **Prototype — complete.** Responsive homepage, screenshot gallery, direct downloads and Streams guide.
 3. **Initial deployment — workflow ready.** Configure Pages and manually publish the 1.0.0 site from the default branch. Verify the public routes and downloads. Future releases call the same workflow after publication.
-4. **Content refinement.** Improve the homepage, installation instructions and feature guides. Add real screenshots, check shortcuts, accessibility and mobile layouts, and publish revisions manually.
+4. **Content refinement — ready for review.** The homepage, installation instructions and ten illustrated guides cover v1.0.0. Review the local site and publish the approved revision manually.
 5. **Versioning and release checks.** Aim to freeze the final 1.0 guides before 1.1.0. Track immutable series, shared assets and standalone Latest. Add the version manifest, selector, generation checks, tag-aware pre-push and release CI validation. Switch deployment to the complete tracked site.
 6. **Offline manual.** Package the matching guides and assets, add Help and the local protocol, and verify navigation and themes without a network connection.
 

@@ -1,0 +1,36 @@
+---
+title: Preview
+description: Listen to another soundtrack or watch one translation while editing another.
+order: 4
+---
+
+import Shot from '../components/Shot.astro';
+
+## Choose what you hear
+
+1. Show **Preview** with **Q** and press **Space** to play or pause.
+2. Choose a soundtrack in **Audio**. Press **A** to cycle forward or **Shift+A** to go back. The [Timeline](../timeline/) waveform follows your audio selection.
+3. Adjust the volume with **↑** and **↓**. Press **M** to mute and again to restore the previous level.
+
+If you add a soundtrack from another file, select it here to check its timing against the picture before saving.
+
+## Watch one language and edit another
+
+1. In **Streams**, choose the Spanish subtitle to edit. Show **Timeline** with **R**.
+2. In **Preview → Subtitle**, choose English. The video now gives you a reference while you work on the Spanish cues.
+3. Play the scene, then switch the preview to Spanish to check the result. Choose **none** to hide subtitles. **S** and **Shift+S** cycle through the choices.
+
+<Shot name="preview sub selector">
+  At 00:00:19.458, the video shows English track #2 while the green Timeline block belongs
+  to Spanish track #3. Changing the overlay leaves the editing selection in place.
+</Shot>
+
+Preview reflects cue edits and supports common text styles and ASS positioning. Check the final file in your intended player too, since players and output formats handle styles differently.
+
+## Check a cut frame by frame
+
+Use **←** or **→** to jump, or hold **Ctrl** (**Command** on Mac) for a longer jump. Set both distances under **Settings → Playback**. Use **Alt+←** and **Alt+→** to pause and step one frame at a time. **Home** and **End** take you to the boundaries of the video.
+
+## If a track is silent
+
+Check mute and the audio selection first. If the player cannot decode a track directly, **Settings → Playback → Convert unsupported audio** lets _Take_ prepare a playable copy. Wait for conversion to finish or check the failure message. The converted audio is for preview only. [Saving the video](../jobs/) still uses the source audio.

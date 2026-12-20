@@ -29,16 +29,20 @@ Include installation and portable storage guidance, macOS first-launch caveats f
 
 Each guide explains what the feature does, why it helps and how to complete a real task. Include numbered steps, examples, relevant default shortcuts, annotated explanations of real screenshots, limitations and related tasks. Respect configurable shortcuts and platform differences.
 
-| Guide           | Typical task and reference                                                                 |
-| --------------- | ------------------------------------------------------------------------------------------ |
-| Getting started | Install Take, [set up FFmpeg](ffmpeg.md), [open media](workspace.md) and save a first edit |
-| Streams         | [Inspect, add, remove, reorder and label tracks](streams.md)                               |
-| Preview         | [Choose audio and subtitles during playback](playback.md)                                  |
-| Subtitles       | [Edit, duplicate or merge subtitle cues](subtitles.md)                                     |
-| Timeline        | [Align timing using the waveform and compare tracks](subtitles.md#timeline)                |
-| Organize        | [Apply language and track ordering preferences](streams.md)                                |
-| Jobs            | [Review commands, extract tracks and write edited copies](jobs.md)                         |
-| Settings        | [Configure preferences, storage and shortcuts](settings.md)                                |
+| Guide              | Typical task and reference                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------ |
+| Getting started    | Install Take, [set up FFmpeg](ffmpeg.md), [open media](workspace.md) and save a first edit |
+| Workspace          | [Arrange panels, open recent files and switch videos](workspace.md)                        |
+| Streams            | [Inspect, add, remove, reorder and label tracks](streams.md)                               |
+| Preview            | [Choose audio and subtitles during playback](playback.md)                                  |
+| Subtitles          | [Edit, duplicate or merge subtitle cues](subtitles.md)                                     |
+| Timeline           | [Align timing using the waveform and compare tracks](subtitles.md#timeline)                |
+| Organize           | [Apply language and track ordering preferences](streams.md)                                |
+| Jobs               | [Review commands, extract tracks and write edited copies](jobs.md)                         |
+| Settings           | [Configure preferences, storage and shortcuts](settings.md)                                |
+| Keyboard shortcuts | [Look up and customize key assignments](settings.md#shortcuts)                             |
+
+For the 1.0 manual, check features and default keys against the released `v1.0.0` tag. The linked development specifications also describe later changes. Keep the 1.0 cue movement modes and document newer timing tools and subtitle downloads with their release.
 
 ## Reading and navigation
 

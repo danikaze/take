@@ -43,6 +43,7 @@ For intended user-visible behavior, see the [specification index](#product-speci
 - [Website and offline manual specification](specs/website.md) covers readers, downloads, guides and version navigation.
 - [Website architecture](tech/website.md) covers URLs, generation and offline delivery. See the [deployment procedure](versioning.md#deploy-the-website) and [roadmap](specs/TODO.md#product-website-and-offline-manual).
 - [Website project](../pages/README.md) contains the independent tooling and [agent guide](../pages/AGENTS.md). [Source](../pages/src/) holds [routes, layouts, components, styles and site data](tech/website.md#status-and-phases) and [public files](../pages/public/) are served unchanged.
+- [Manual guides](../pages/src/guides/) supply the guide pages and homepage summaries. [Website captures](../pages/public/assets/) illustrate the released application.
 
 ## Source code
 

@@ -1,0 +1,73 @@
+---
+title: Keyboard shortcuts
+description: Look up the default keys for each task and change or disable a shortcut.
+order: 10
+---
+
+import Shot from '../components/Shot.astro';
+
+These are the defaults for _Take_ 1.0. In the tables, **Mod** means **Ctrl** on Windows and Linux or **Command** on macOS. **Alt** is **Option** on Mac. If you customized a key, **Settings → Shortcuts** shows your current assignment.
+
+## Files and screens
+
+| Keys      | Action               |
+| --------- | -------------------- |
+| Mod+O     | Open media           |
+| Mod+W     | Close media          |
+| Mod+Enter | Run all pending jobs |
+| 1         | Workspace            |
+| 2         | Jobs                 |
+| 3         | Settings             |
+| 9         | Logs                 |
+| 0         | About                |
+
+## Workspace panels
+
+Open a video and return to **Workspace** for the remaining shortcuts. If you're typing in a field, click outside it first so the field doesn't use the keystroke.
+
+| Key | Toggle    |
+| --- | --------- |
+| Q   | Preview   |
+| W   | Streams   |
+| E   | Subtitles |
+| R   | Timeline  |
+
+## Playback and tracks
+
+| Keys          | Action                                         |
+| ------------- | ---------------------------------------------- |
+| Space         | Play or pause                                  |
+| Home / End    | Go to beginning / end                          |
+| ← / →         | Jump back / forward                            |
+| Mod+← / Mod+→ | Long jump back / forward                       |
+| Alt+← / Alt+→ | Previous / next frame                          |
+| ↑ / ↓         | Raise / lower volume by 5%                     |
+| M             | Mute or unmute                                 |
+| A / Shift+A   | Next / previous audio track                    |
+| S / Shift+S   | Next / previous subtitle track, including none |
+
+## Timeline and subtitles
+
+| Keys              | Action                                      |
+| ----------------- | ------------------------------------------- |
+| − / =             | Zoom out / in                               |
+| C                 | Center on the playhead and resume following |
+| Shift+← / Shift+→ | Previous / next cue                         |
+| Z / Shift+Z       | Next / previous cue move mode               |
+| N                 | Add a cue at the playhead                   |
+| Mod+F             | Focus cue search                            |
+
+## Mouse controls
+
+In [Streams](../streams/), **Ctrl-click** a row to toggle it in a selection. **Ctrl-click** on **Extract**, **Merge** or **Organize** starts work immediately. On the [Timeline](../timeline/), scroll to pan and hold **Mod** while scrolling to zoom. The [offset buttons](../subtitles/#shift-an-entire-track) also respond to modifier keys.
+
+## Change a shortcut
+
+1. Open **Settings → Shortcuts** and filter commands by name, such as _Play/pause_.
+2. Select the key beside the command, press the new combination and click outside the field. Press **Escape** to cancel while recording.
+3. If another command already owns the combination, choose a different one. An incomplete or conflicting change leaves the saved binding in place.
+
+<Shot name="settings shortcuts">
+  Use the × beside a command to disable its shortcut. Reset to defaults restores the whole
+  list.
+</Shot>

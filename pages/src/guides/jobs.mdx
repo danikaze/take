@@ -1,0 +1,48 @@
+---
+title: Jobs
+description: Review the FFmpeg command, write an edited copy and recover from a failed run.
+order: 8
+---
+
+import Shot from '../components/Shot.astro';
+
+## Review the plan
+
+A **job** is one change, such as removing a track. A **run** groups work that FFmpeg can do together. The number on **Jobs** can therefore be larger than the number of files you'll get.
+
+1. Press **2** to open **Jobs**. Check the source at the top of the group.
+2. Read each change and its destination. Choose **Discard** beside a change you don't want.
+3. Review the command below the list. You can copy it for reference. _Take_ runs it for you.
+
+<Shot name="jobs" crop="jobs">
+  Removing German stream #4 and editing Spanish subtitle #3 both target the same edited
+  WebM file. One run writes that copy.
+</Shot>
+
+## Choose the output format
+
+**Settings → Files & output → Output format** controls planned edited copies. Leave **Same as input media** selected to keep the container, or choose MKV or MP4. Changing the setting leaves queued runs and separate extractions alone.
+
+- **MKV** keeps compatible subtitle formats and supports independently timed overlapping lines.
+- **MP4** uses MOV text for new subtitles. Overlapping lines can become combined segments. Remove bitmap subtitles or choose MKV to keep them.
+- **WebM** uses WebVTT for new text tracks when you keep the original WebM format.
+
+_Take_ copies audio and video without re-encoding. A container change can fail if the new container cannot hold a source codec. Try keeping the original format in that case.
+
+## Run and monitor jobs
+
+Choose **Run now** for one group or **Run all** for all pending groups, oldest first. **Ctrl+Enter** (**Command+Enter** on Mac) also runs all jobs. **Run jobs** in the Workspace starts them without leaving the video.
+
+When separate outputs share a run, **Run only this** lets you start one output. Changes going into that same output stay together. Runs execute one at a time. Follow progress in the status bar or expand the run log in **Jobs** for details.
+
+## Find your files
+
+An edited copy of `film.mkv` normally appears beside it as `film.edited.mkv`. [Extracted tracks](../streams/#extract-a-track) use the language or track type and number in their names. Check the exact destination in the job. The source stays intact.
+
+**Clear finished** removes successful entries from the list. It leaves the output files on disk.
+
+## Cancel or recover
+
+- **Cancel** returns the group's jobs to pending so you can change the plan. **Discard** removes pending work.
+- If a run fails, read its log. For an existing destination, move or rename the previous output before choosing **Retry**. For incompatible tracks, dismiss the failure and revise the plan.
+- Outputs in the same run succeed or fail together. _Take_ cleans up partial outputs on cancellation or failure. For application-level messages, see [Logs](../settings/#diagnose-a-problem).

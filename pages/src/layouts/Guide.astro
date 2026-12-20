@@ -1,123 +1,181 @@
 ---
 import Site from './Site.astro';
+import { getGuides } from '../lib/guides';
+import type { CollectionEntry } from 'astro:content';
 interface Props {
-  frontmatter: { title: string; description: string };
+  entry: CollectionEntry<'guides'>;
   headings: { depth: number; slug: string; text: string }[];
 }
-const { frontmatter, headings } = Astro.props;
+const { entry, headings } = Astro.props;
+const guides = await getGuides();
+const index = guides.findIndex((g) => g.id === entry.id);
+const previous = guides[index - 1],
+  next = guides[index + 1];
+const { title, description } = entry.data;
 ---
 
-<Site
-  page="streams"
-  title={frontmatter.title + ' · Take guide'}
-  description={frontmatter.description}
->
+<Site page="guide" title={title + ' · Take guide'} description={description}>
   <div class="guide wrap">
     <aside>
-      <nav aria-label="On this page">
-        <strong>On this page</strong>
+      <nav aria-label="User manual">
+        <strong>Take 1.0 manual</strong>
+        {guides.map((g) => (
+          <a
+            href={'../' + g.id + '/'}
+            aria-current={entry.id === g.id ? 'page' : undefined}
+          >
+            {g.data.title}
+          </a>
+        ))}
+      </nav>
+    </aside>
+    <article>
+      <h1>{title}</h1>
+      <p class="lead">{description}</p>
+      <nav aria-label="On this page" class="sections">
         {headings
           .filter((h) => h.depth === 2)
           .map((h) => (
             <a href={'#' + h.slug}>{h.text}</a>
           ))}
       </nav>
-    </aside>
-    <article>
-      <span>Take guide</span>
-      <h1>{frontmatter.title}</h1>
       <slot />
+      <nav aria-label="Adjacent guides" class="adjacent">
+        {previous && <a href={'../' + previous.id + '/'}>← {previous.data.title}</a>}
+        {next && (
+          <a class="next" href={'../' + next.id + '/'}>
+            {next.data.title} →
+          </a>
+        )}
+      </nav>
     </article>
   </div>
 </Site>
 <style>
   .guide {
     display: grid;
-    grid-template-columns: 230px minmax(0, 690px);
-    gap: 7%;
-    padding-top: 58px;
+    grid-template-columns: 215px minmax(0, 740px);
+    gap: 6%;
+    padding-top: 52px;
+  }
+  aside nav {
+    position: sticky;
+    top: 24px;
+    display: grid;
+    gap: 1px;
+    max-height: calc(100dvh - 48px);
+    overflow: auto;
+    padding: 6px;
+  }
+  strong {
+    padding: 0 10px 12px;
   }
   nav {
-    position: sticky;
-    top: 32px;
-    align-items: start;
-    flex-direction: column;
-    gap: 12px;
+    min-height: auto;
   }
   nav a {
+    justify-content: start;
     color: var(--muted);
+    padding: 6px 10px;
+    border-radius: 6px;
     font-weight: 500;
+  }
+  nav a:hover,
+  nav [aria-current] {
+    background: var(--soft);
+    color: var(--green);
+  }
+  nav [aria-current] {
+    font-weight: 700;
+  }
+  .sections,
+  .adjacent {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 14px 0;
+    border-block: 1px solid var(--line);
+  }
+  .sections a,
+  .adjacent a {
+    color: var(--green);
+    text-decoration: underline;
+  }
+  .adjacent {
+    margin-top: 48px;
+    border-bottom: none;
+  }
+  .next {
+    margin-left: auto;
   }
   article {
     font-size: 18px;
-    line-height: 1.75;
-  }
-  span {
-    color: var(--green);
-    font-weight: 600;
+    line-height: 1.72;
+    overflow-wrap: anywhere;
   }
   article :global(h2) {
-    margin-top: 48px;
+    margin-top: 44px;
     scroll-margin-top: 24px;
-    font-size: 30px;
+    font-size: clamp(25px, 4vw, 30px);
   }
-  article :global(kbd),
-  article :global(code) {
+  article :global(li) {
+    margin-block: 10px;
+    padding-left: 4px;
+  }
+  article :global(ol),
+  article :global(ul) {
+    padding-left: 1.35em;
+  }
+  article :global(ol li::marker) {
+    color: var(--green);
+    font-weight: 700;
+  }
+  article :global(code),
+  article :global(kbd) {
     font-size: 0.9em;
     background: var(--paper);
     border: 1px solid var(--line);
     padding: 0.1em 0.3em;
     border-radius: 5px;
   }
-  article :global(li) {
-    margin-block: 12px;
-  }
-  article :global(figure) {
-    margin: 30px 0;
-    display: flex;
-    align-items: center;
-    gap: 24px;
-  }
-  /* Show just the Streams panel from the 1331 × 770 workspace capture. */
-  article :global(.streams-detail a) {
-    display: block;
-    width: min(330px, 100%);
-    aspect-ratio: 330/365;
-    overflow: hidden;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    flex-shrink: 0;
-  }
-  article :global(.streams-detail img) {
-    display: block;
-    width: 403.33%;
-    height: auto;
-    transform: translate(-40.2%, -15.4%);
-  }
-  article :global(figcaption) {
-    color: var(--muted);
+  article :global(table) {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 20px 0;
     font-size: 16px;
   }
-  @media (max-width: 940px) {
+  article :global(th),
+  article :global(td) {
+    text-align: left;
+    vertical-align: top;
+    padding: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  article :global(th) {
+    background: var(--paper);
+  }
+  @media (max-width: 850px) {
     .guide {
       display: block;
-      max-width: 690px;
-      padding-top: 30px;
+      max-width: 740px;
+      padding-top: 20px;
     }
-    nav {
-      flex-direction: row;
+    aside nav {
+      position: static;
+      display: flex;
       flex-wrap: wrap;
-      min-height: auto;
-      gap: 6px 18px;
-      margin-bottom: 32px;
+      max-height: none;
+      margin-bottom: 26px;
     }
-    nav strong {
+    strong {
       width: 100%;
+      padding-bottom: 4px;
     }
-  }
-  @media (max-width: 600px) {
-    article :global(figure) {
-      flex-direction: column;
+    article {
+      font-size: 17px;
+    }
+    nav a {
+      padding: 5px 7px;
     }
   }
 </style>
