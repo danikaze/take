@@ -1,5 +1,6 @@
 {
   "name": "pages",
+  "private": true,
   "type": "module",
   "version": "0.0.1",
   "engines": {
@@ -11,6 +12,7 @@
     "preview": "astro preview",
     "check": "astro check",
     "format": "prettier --write .",
+    "format:files": "prettier --write --ignore-unknown --",
     "format:check": "prettier --check .",
     "astro": "astro"
   },

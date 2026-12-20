@@ -1,5 +1,9 @@
 # Take website
 
+Read the [product specification](../docs/specs/website.md) and
+[architecture and phases](../docs/tech/website.md). The current site is an
+Astro starter. Snapshot generation, offline packaging and deployment are planned.
+
 The Astro site uses its own dependencies and lockfile. Run these commands
 from the repository root, or use the equivalent commands inside `pages/`.
 
@@ -16,3 +20,9 @@ from the repository root, or use the equivalent commands inside `pages/`.
 Root formatting and application lint checks exclude this directory. Run the
 website checks separately. The disposable `.build/` directory keeps local
 builds separate from `dist/`, reserved for versioned release snapshots.
+
+Use the repository Node version and install the website dependencies before
+editing. The root pre-commit hook uses [local rules](lint-staged.config.mjs)
+to format staged website sources with website Prettier and check the project
+when source, scripts or build configuration change. CI checks formatting,
+types and a disposable static build. Public assets and snapshots are never formatted.

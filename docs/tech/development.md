@@ -74,7 +74,11 @@ Hooks live in `.husky/` and are installed by the `prepare` script on every `npm 
 | `pre-commit` | `npx lint-staged` → prettier, `typecheck`, `lint` | Nothing broken, unlinted, or unformatted lands  |
 | `pre-push`   | `npm test` (vitest)                               | Unit tests green before code leaves the machine |
 
-The hook passes `--concurrent false` so the two lint-staged groups run in order:
+The nearest lint-staged config owns each file. [Website rules](../../pages/lint-staged.config.mjs)
+use website Prettier for staged sources and run Astro checks for source and configuration changes.
+They skip generated snapshots. Install the [website dependencies](../../pages/README.md) before editing the site.
+
+The hook passes `--concurrent false` so the application lint-staged groups run in order:
 **prettier first** (`npm run format -- <staged files>` — lint-staged appends the paths
 and re-stages the result), then the checks validate the formatted content. Repo-wide
 formatting is scoped by `.prettierignore` (build outputs, `package-lock.json`, and

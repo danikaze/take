@@ -40,7 +40,9 @@ For intended user-visible behavior, see the [specification index](#product-speci
 
 ## Product website
 
-The [Astro project](../pages/README.md) contains the public website and its independent build and formatting tools.
+- [Website and offline manual specification](specs/website.md) covers readers, downloads, guides and version navigation.
+- [Website architecture and phases](tech/website.md) covers generation, URLs, snapshots, offline delivery and [release integration](versioning.md#website-and-manual-release-plan).
+- [Website project](../pages/README.md) contains the independent tooling and [agent guide](../pages/AGENTS.md). [Source](../pages/src/) holds editable pages and [public files](../pages/public/) are served unchanged.
 
 ## Source code
 

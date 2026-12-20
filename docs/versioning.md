@@ -19,6 +19,8 @@ next build. Electron Builder generates platform package metadata and the
 Windows NSIS and Linux AppImage update manifests during packaging. A version
 bump needs no manual manifest edits or changes to `electron-builder.yml`.
 
+See the [website and manual release plan](#website-and-manual-release-plan) for the additional steps planned before tagging.
+
 To publish the stable release, tag the commit containing the bump after CI
 passes. For `1.0.0`, create and push the tag:
 
@@ -55,3 +57,16 @@ Installed clients fetch these assets anonymously, so the release feed must be pu
 To smoke-test updates, use two packaged versions and a test GitHub Release feed.
 Check discovery, download, and restart on each supported platform, including
 restart with active jobs or unapplied edits.
+
+## Website and manual release plan
+
+**Planned.** Generation and release validation arrive in phase 2, Help packaging in phase 5 and deployment in phase 6. The commands below are proposed and unavailable today. The existing workflow already checks the tag against the root package version.
+
+1. Bump the application version as above. Finish the guides and screenshots for a new major/minor series.
+2. Run `npm run pages:generate` from the root. A release such as 1.2.0 creates the immutable 1.2 snapshot and updates the standalone Latest pages. A patch such as 1.2.1 reuses the 1.2 guides and offline manual. Every stable release refreshes the global download page and manifest.
+3. Run `npm run release:check`. Review the generated changes and include the tracked deployment with the release commit before tagging. The repository owner handles commits, tags and pushes.
+4. Extend Husky pre-push to run release checks only for outgoing stable version tags. Inspect each tag's target commit, including annotated tags. Skip branch updates, unrelated tags and deletions. Keep the existing unit tests. Ordinary development commits can contain newer guide sources than the published snapshot.
+5. Repeat validation in release CI before packaging. Match the tag, package and lockfile versions, confirm the required series, Latest copy, manifest and download links, and verify snapshot integrity. Rebuild new guides to catch stale output. For patches check against the published series. Verify actual download filenames before publishing.
+6. Package only the matching offline manual with Take. After the binaries are public, deploy the complete tracked `pages/dist/` to GitHub Pages. Prevent older releases or reruns from rolling back Latest. CI never commits generated files.
+
+See [website architecture](tech/website.md) for bootstrap, historical integrity and verification details.

@@ -40,6 +40,14 @@
 
 **Current.** Gate the demo on app.isPackaged. Vite DEV was false in baked e2e bundles and hid their demo. Keep a static preload bridge for build labels, and use a fixed take: IPC prefix independent of the app title. Keep one icon master. See [identity](build-info.md).
 
+## Static website and shared manual
+
+**Accepted.** Keep Astro and MDX in an independent npm project. Render one set of feature guides to static HTML for the website and offline Help. Relative guide links and a mirrored asset base let Electron serve packaged content without a backend or duplicate authoring. Separate layouts keep promotion out of the manual. See [website architecture](website.md).
+
+## Immutable documentation by release series
+
+**Accepted.** Track major/minor snapshots and append-only shared assets in `pages/dist/` so older guides retain their appearance without retrieving old builds. A standalone Latest copy keeps bookmarks current. Patch releases reuse the series and update global downloads. A shared manifest lets frozen pages discover later guides independently of binary updater metadata. See [generation and ownership](website.md#generation-and-ownership).
+
 ## React DevTools
 
 **Deferred.** The extension loaded but Components and Profiler never rendered. React DevTools 7 uses Manifest V3 and depends on chrome.scripting.registerContentScripts, unavailable in the Electron versions tried. Devtron uses static content scripts and was unaffected. Revisit when Electron supplies the scripting API or React DevTools ships a compatible build. The standalone react-devtools host with a dev-only renderer script was the proposed fallback. [Electron scripting issue](https://github.com/electron/electron/issues/37876), [Electron compatibility issue](https://github.com/electron/electron/issues/36545), [React issue](https://github.com/facebook/react/issues/25843).

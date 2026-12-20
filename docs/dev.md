@@ -44,7 +44,7 @@ set up by hand:
 
 - **pre-commit** — prettier formats the staged files (fixes are re-staged
   automatically), then `npm run typecheck` + `npm run lint` run when the commit touches
-  code, tsconfig, or `package.json`.
+  application code, tsconfig, or `package.json`. Website sources use [separate checks](../pages/README.md).
 - **pre-push** — `npm test` (vitest unit suite).
 
 lint-staged stashes unstaged work first, so the checks see exactly what you're committing.
@@ -117,7 +117,8 @@ Ubuntu, install the `rpm` and `xz-utils` packages before running `build:linux`.
 ## GitHub Actions
 
 The [Tests workflow](../.github/workflows/tests.yml) runs lint, type checks, and
-unit tests on Windows and Linux using `.nvmrc` and the npm lockfile. It runs on
+unit tests on Windows and Linux using `.nvmrc` and the npm lockfile. A separate
+Linux job checks website formatting, types and static generation using the website lockfile. It runs on
 branch pushes, pull requests, and merge queue checks. Use **Required CI checks**
 as the branch protection check.
 
